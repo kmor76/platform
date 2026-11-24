@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ .Values.common.project }}
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+spec:
+  # Разрешённые источники чартов.
+  sourceRepos:
+    - {{ .Values.icebergMetastore.repoURL }}
+    - {{ .Values.seaweedfs.repoURL }}
+
+  # Разрешённые destination: только указанный namespace кластера.
+  destinations:
+    - name: in-cluster
+      server: https://kubernetes.default.svc
+      namespace: {{ .Values.common.namespace }}
+
+  # Нужно для автоматического создания Namespace (CreateNamespace / наш template)
+  # и cluster-ресурсов чарта seaweedfs (ClusterRole/ClusterRoleBinding для COSI).
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+
+  # Дефолтная роль без доступа для всех; доступ управляется ArgoCD CLI/UI.
+  roles: []

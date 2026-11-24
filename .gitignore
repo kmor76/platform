@@ -1,0 +1,3 @@
+# Секреты / локальные оверлеи — не коммитить
+deploy/argocd/values.local.yaml
+values.local.yaml

@@ -1,0 +1,29 @@
+apiVersion: v2
+name: argocd-iceberg-metastore
+description: |
+  Umbrella chart (app-of-apps) for ArgoCD: deploys the Apache Iceberg REST
+  metastore from the GitFlic OCI helm chart together with SeaweedFS
+  (S3-compatible object storage). Both child charts reference shared values
+  defined once under `common.*`.
+type: application
+
+# Chart version.
+version: 0.1.0
+
+# Iceberg version the metastore image is built from.
+appVersion: "1.12.0"
+
+keywords:
+  - argocd
+  - app-of-apps
+  - iceberg
+  - rest
+  - catalog
+  - metastore
+  - seaweedfs
+  - s3
+  - lakehouse
+
+home: https://gitflic.ru/kmor76/iceberg-metastore-ci
+maintainers:
+  - name: kmor76

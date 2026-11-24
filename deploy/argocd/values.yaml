@@ -1,0 +1,109 @@
+# =============================================================================
+# Umbrella chart (app-of-apps) для ArgoCD.
+#
+# Чарт рендерит два ArgoCD Application:
+#   iceberg-metastore  — Apache Iceberg REST metastore (OCI-чарт GitFlic);
+#   seaweedfs          — S3-совместимый warehouse.
+#
+# ОБЩИЕ ПЕРЕМЕННЫЕ для обоих чартов определены один раз в блоке `common.*`
+# и подставляются в helm.values каждого приложения шаблонами в templates/_helpers.tpl.
+#
+# Секретные значения (s3 ключи, пароль PostgreSQL) НЕ хранятся в git:
+# здесь плейсхолдеры CHANGE_ME. Реальные значения задавайте оверлеем
+# values.local.yaml (см. values.example.yaml).
+# =============================================================================
+
+common:
+  # Namespace, куда деплоятся оба чарта (создаётся этим umbrella-чартом).
+  namespace: iceberg
+  # Имя AppProject (создаётся этим umbrella-чартом).
+  project: iceberg
+  # Secret dockerconfigjson для pull приватного образа iceberg-rest.
+  # Создайте заранее в namespace:
+  #   kubectl -n <namespace> create secret docker-registry regcred \
+  #     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
+  imagePullSecret: regcred
+  # StorageClass для всех PVC (пусто -> дефолтная, e.g. local-path).
+  storageClass: ""
+
+  # --- S3-совместимое хранилище SeaweedFS: ключи читают оба чарта ----------
+  s3:
+    accessKey: CHANGE_ME        # SeaweedFS s3.credentials.admin.accessKey / Iceberg S3FileIO
+    secretKey: CHANGE_ME_8PLUS  # >= 8 символов (требование SeaweedFS S3)
+    # Бакет warehouse: создаётся post-install хуком SeaweedFS (s3.createBuckets),
+    # Iceberg использует его как s3://<bucket>/warehouse.
+    bucket: lakehouse
+    region: us-east-1
+    # ClusterIP сервиса S3-шлюза SeaweedFS (release seaweedfs -> сервис seaweedfs-s3).
+    # Если меняете seaweedfs.releaseName — обновите endpoint.
+    endpoint: http://seaweedfs-s3:8333
+
+  # --- Backend JdbcCatalog: встроенный PostgreSQL из iceberg-чарта ----------
+  postgres:
+    database: iceberg
+    user: iceberg
+    password: CHANGE_ME
+    storageSize: 10Gi
+
+  # --- PVC для SeaweedFS (master/volume/filer) -------------------------------
+  seaweedfsStorage:
+    master: 1Gi
+    volume: 50Gi
+    filer: 5Gi
+
+# -------------------------------------------------------------------------------
+# Источники и версии чартов.
+# -------------------------------------------------------------------------------
+
+icebergMetastore:
+  # Для OCI ArgoCD (v3.x) репозиторий должен указывать на полный путь чарта,
+  # а поле chart дублирует имя (требование валидации Application).
+  repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+  chart: iceberg-metastore
+  targetRevision: 0.1.1
+  # Helm release name (имя приложения по умолчанию = имя Application).
+  releaseName: iceberg-metastore
+  image:
+    # Приватный образ собран из apache/iceberg 1.12.0.
+    repository: registry.gitflic.ru/project/kmor76/iceberg-metastore-ci/iceberg-rest
+    tag: 1.12.0
+  # Дополнительные значения чарта (README в charts/iceberg-metastore).
+  values: {}
+    # replicaCount: 1
+    # ingress:
+    #   enabled: true
+    #   hosts:
+    #     - host: iceberg.example.com
+
+seaweedfs:
+  repoURL: https://seaweedfs.github.io/seaweedfs/helm
+  chart: seaweedfs
+  # 4.53.0: образ chrislusf/seaweedfs:4.53 существует на Docker Hub
+  # (для 4.54.0 тег 4.54 ещё не опубликован).
+  targetRevision: 4.53.0
+  releaseName: seaweedfs
+  # Дополнительные значения чарта seaweedfs (k8s/charts/seaweedfs).
+  values: {}
+    # volume:
+    #   replicas: 3
+
+# -------------------------------------------------------------------------------
+# Синк приложений ArgoCD.
+# -------------------------------------------------------------------------------
+syncPolicy:
+  automated:
+    prune: true
+    selfHeal: true
+  syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+  retry:
+    limit: 10
+    backoff:
+      duration: 30s
+      factor: 2
+      maxDuration: 10m
+
+argocd:
+  # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).
+  namespace: argocd
