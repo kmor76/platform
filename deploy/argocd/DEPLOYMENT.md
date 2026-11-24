@@ -103,7 +103,7 @@ argocd login 89.169.130.142:30090 --username admin --password '<ПАРОЛЬ>' <
 Type `helm`, OCI включён, креды — транспортный токен:
 
 ```bash
-argocd repo add oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci \
+argocd repo add registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci \
   --type helm --enable-oci \
   --name gitflic-iceberg \
   --username kmor76 --password '<ТРАНСПОРТНЫЙ_ТОКЕН>'
