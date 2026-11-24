@@ -39,15 +39,23 @@ CLI лежит внутри образа `quay.io/argoproj/argocd:<версия-
 ```bash
 alias argocd='docker run --rm -it \
   --user "$(id -u):$(id -g)" \
+  -e HOME=/home/argocd \
   -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
   --entrypoint argocd \
   quay.io/argoproj/argocd:v3.6.1'
 ```
 
-> `--user "$(id -u):$(id -g)"` обязателен: в образе CLI бегает под пользователем
-> `argocd` (UID 999), а на хосте ваш UID обычно 1000. Без этого флага логин
-> проходит, но запись конфига падает с
-> `open /home/argocd/.config/argocd/config: permission denied`.
+> Три флага обязательны при работе в Docker, иначе конфиг не сохраняется:
+>
+> - `--user "$(id -u):$(id -g)"` — в образе CLI бегает под пользователем
+>   `argocd` (UID 999), на хосте ваш UID обычно 1000. Без этого — запись конфига
+>   падает: `open /home/argocd/.config/argocd/config: permission denied`.
+> - `-e HOME=/home/argocd` — с `--user 1000:1000` контейнер берёт HOME хоста
+>   (`/home/<ваш-пользователь>`) из passwd, и CLI пишет конфиг **внутрь**
+>   контейнера (теряется при `--rm`). Из-за этого после успешного логина
+>   `argocd app list` падает с `Argo CD server address unspecified`. Явный
+>   `HOME` привязывает конфиг к смонтированной папке.
+> - `-v "$HOME/.config/argocd:..."` — персистентность конфига между запусками.
 
 > Если Docker не может скачать образ (ошибка вроде
 > `failed commit: unexpected commit digest`) — это сбой storage-слоя демона,
@@ -265,3 +273,8 @@ post-install hook SeaweedFS.
   в образе CLI работает под UID 999 (`argocd`), а смонтированная папка на хосте
   принадлежит вашему UID. Добавьте в `docker run` флаг `--user "$(id -u):$(id -g)"`
   (или `chmod 777 ~/.config/argocd` — но лучше первый вариант).
+- **`Argo CD server address unspecified` после успешного логина из Docker** —
+  конфиг записался внутрь контейнера и потерялся при `--rm`. Причина: с
+  `--user $(id -u):$(id -g)` контейнер берёт `HOME` хоста (`/home/<пользователь>`)
+  из passwd. Добавьте `-e HOME=/home/argocd` (см. alias выше) и выполните
+  `argocd login` заново.
