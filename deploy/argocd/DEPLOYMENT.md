@@ -100,22 +100,51 @@ argocd login 89.169.130.142:30090 --username admin --password '<ПАРОЛЬ>' <
 
 ### 1.1. Приватный OCI-реестр GitFlic
 
-Type `helm`, OCI включён, креды — транспортный токен:
+Транспортный токен можно взять из docker-логина:
 
 ```bash
-argocd repo add registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci \
-  --type helm --enable-oci \
-  --name gitflic-iceberg \
-  --username kmor76 --password '<ТРАНСПОРТНЫЙ_ТОКЕН>'
+TOKEN=$(python3 -c "
+import json,base64
+cfg=json.load(open('$HOME/.docker/config.json'))
+print(base64.b64decode(cfg['auths']['registry.gitflic.ru']['auth']).decode().split(':',1)[1])
+")
 ```
 
-> **Про OCI в ArgoCD v3.x.** В `Application` поле `repoURL` указывает на
-> **полный путь чарта**
-> (`oci://.../iceberg-metastore-ci/iceberg-metastore`), а поле `chart` всё равно
-> обязательно (требование валидации). Зарегистрированный в ArgoCD URL должен
-> быть **префиксом** этого пути — как в команде выше.
-> Флаг включения OCI в разных версиях ArgoCD может называться по-разному
-> (`--enable-oci`, либо `--type helm` с автоопределением). Уточните под свою версию.
+**Сначала проверьте, что токен действительно работает с OCI-чартом** (это
+экономит время — если тут 401, ArgoCD точно не сможет):
+
+```bash
+printf '%s' "$TOKEN" | helm registry login registry.gitflic.ru --username kmor76 --password-stdin
+helm pull oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore --version 0.1.1
+```
+
+**Регистрация репозитория — только через repository-Secret** (см. проверено
+ниже). `argocd repo add --enable-oci` НЕ работает: CLI хранит URL без схемы
+`oci://`, и точный матчинг по `repoURL` приложения не срабатывает → ArgoCD ходит
+в реестр анонимно и получает `401 Unauthorized`:
+
+```bash
+kubectl create secret generic repo-gitflic-oci -n argocd \
+  --from-literal=type=helm \
+  --from-literal=name=gitflic-iceberg \
+  --from-literal=url=oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore \
+  --from-literal=enableOCI=true \
+  --from-literal=username=kmor76 \
+  --from-literal=password="$TOKEN"
+kubectl label secret repo-gitflic-oci -n argocd argocd.argoproj.io/secret-type=repository
+```
+
+Ключевые моменты (проверено на ArgoCD v3.6.1):
+
+- `url` должен быть **буквально равен** `repoURL` приложения — включая схему
+  `oci://` и полный путь чарта (у нас совпадает с `icebergMetastore.repoURL`
+  в `values.yaml`).
+- Флаг `--enable-oci` автоматически не ставится вручную — в секрете это поле
+  `enableOCI: true`.
+- Артефакт CLI: `argocd repo list` покажет такой репозиторий со статусом
+  `Failed` и сообщением `OCI Helm repository URL should include hostname and
+  port only`. Это **ложная тревога** CLI-валидации: реальная генерация
+  манифестов и sync работают. Проверяйте не `repo list`, а `argocd app sync`.
 
 ### 1.2. Публичный helm-репозиторий SeaweedFS
 
@@ -269,6 +298,16 @@ post-install hook SeaweedFS.
 - **`argocd-initial-admin-secret` не найден** — это нормально после первой смены
   пароля admin (пароль задан в `argocd-secret`). Используйте свой текущий пароль
   admin; при утере — сброс через `kubectl -n argocd patch secret argocd-secret`.
+- **`401 Unauthorized` при резолве OCI-чарта (`cannot get digest ... response status
+  code 401`)** — креды репозитория не применяются: репозиторий зарегистрирован
+  без схемы `oci://` или CLI-командой. Исправьте секцию 1.1 (repository-Secret с
+  url, буквально равным `repoURL` приложения). После исправления запустите
+  `argocd app sync <app>` — кэш ошибки сам по себе не сбросится.
+- **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
+  транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
+  readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и
+  проверьте `kubectl -n iceberg get pods` (`1/1 Running`) — затем
+  `curl /v1/config`.
 - **`permission denied` при записи `~/.config/argocd/config` из CLI в Docker** —
   в образе CLI работает под UID 999 (`argocd`), а смонтированная папка на хосте
   принадлежит вашему UID. Добавьте в `docker run` флаг `--user "$(id -u):$(id -g)"`
