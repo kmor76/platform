@@ -22,10 +22,63 @@
 
 ## Шаг 0. Предпосылки
 
-- Kubectl с доступом к кластеру, Helm, ArgoCD CLI (`argocd`).
+- Kubectl с доступом к кластеру, Helm.
+- ArgoCD CLI (`argocd`) — установленный бинарь либо запускаемый из Docker
+  (см. раздел «CLI через Docker» ниже).
 - ArgoCD установлен, UI/CLI доступны.
 - Логин `kmor76` и транспортный токен для реестра GitFlic
   (нужен и для OCI-чарта, и для pull приватного образа).
+
+---
+
+## CLI через Docker (рабочий вариант для этого кластера)
+
+CLI лежит внутри образа `quay.io/argoproj/argocd:<версия-сервера>`. Версия
+клиента должна совпадать с версией сервера — у нашего ArgoCD это **v3.6.1**:
+
+```bash
+alias argocd='docker run --rm -it \
+  -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
+  --entrypoint argocd \
+  quay.io/argoproj/argocd:v3.6.1'
+```
+
+> Если Docker не может скачать образ (ошибка вроде
+> `failed commit: unexpected commit digest`) — это сбой storage-слоя демона,
+> лечится `docker system prune -a -f` и повторным `docker pull`.
+
+### Особенности нашего кластера (проверено)
+
+- ArgoCD **v3.6.1**, установлен в namespace `argocd`.
+- Сервис `argocd-server` — тип `NodePort`: `80:30090`, `443:30444`.
+- Сервер запущен с `server.insecure: "true"` → отдаёт **plain HTTP** даже на
+  https-порту. Из-за этого:
+  - извне (89.169.130.142) доступен **только HTTP-нодпорт `30090`**,
+    HTTPS-нодпорт `30444` не маршрутизируется (i/o timeout);
+  - CLI при первом подключении спросит
+    `WARNING: server is not configured with TLS. Proceed (y/n)?` — отвечайте `y`.
+
+### Логин (интерактивно — удобнее всего)
+
+```bash
+argocd login 89.169.130.142:30090
+# 1) на промпт "not configured with TLS. Proceed (y/n)?" — ввести y
+# 2) ввести username (admin) и пароль
+```
+
+### Логин (неинтерактивно, для скриптов)
+
+```bash
+argocd login 89.169.130.142:30090 --username admin --password '<ПАРОЛЬ>' <<< "y"
+```
+
+После успешного логина конфиг сохраняется в смонтированный
+`~/.config/argocd`, и дальше команды идут без флагов (`app list`, `repo add`...).
+
+> Почему не работают `--insecure --grpc-web` без промпта: до логина CLI по
+> умолчанию лезет на `https://...:30090`, а порт отдаёт plain HTTP → получаем
+> `connection reset by peer` / висящий handshake. Нужен либо ответ `y` на промпт,
+> либо уже сохранённый конфиг после успешного логина.
 
 ---
 
@@ -193,3 +246,12 @@ post-install hook SeaweedFS.
   пути. Проверьте `argocd repo list`.
 - **Секрет `regcred` не находится из helm-релиза** — имя в `common.imagePullSecret`
   должно совпадать с созданным секретом.
+- **CLI не коннектится (`i/o timeout` на 30444)** — извне доступен только
+  HTTP-нодпорт `30090`. Проверьте: `kubectl -n argocd get svc argocd-server`
+  (NodePort `80:30090`, `443:30444`).
+- **CLI логинится, но команды падают с `connection reset by peer`** — сначала
+  выполните `argocd login 89.169.130.142:30090` (ответьте `y` на промпт про TLS),
+  дальше конфиг сохранится и команды пойдут по HTTP корректно.
+- **`argocd-initial-admin-secret` не найден** — это нормально после первой смены
+  пароля admin (пароль задан в `argocd-secret`). Используйте свой текущий пароль
+  admin; при утере — сброс через `kubectl -n argocd patch secret argocd-secret`.
