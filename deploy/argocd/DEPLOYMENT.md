@@ -38,10 +38,16 @@ CLI лежит внутри образа `quay.io/argoproj/argocd:<версия-
 
 ```bash
 alias argocd='docker run --rm -it \
+  --user "$(id -u):$(id -g)" \
   -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
   --entrypoint argocd \
   quay.io/argoproj/argocd:v3.6.1'
 ```
+
+> `--user "$(id -u):$(id -g)"` обязателен: в образе CLI бегает под пользователем
+> `argocd` (UID 999), а на хосте ваш UID обычно 1000. Без этого флага логин
+> проходит, но запись конфига падает с
+> `open /home/argocd/.config/argocd/config: permission denied`.
 
 > Если Docker не может скачать образ (ошибка вроде
 > `failed commit: unexpected commit digest`) — это сбой storage-слоя демона,
@@ -255,3 +261,7 @@ post-install hook SeaweedFS.
 - **`argocd-initial-admin-secret` не найден** — это нормально после первой смены
   пароля admin (пароль задан в `argocd-secret`). Используйте свой текущий пароль
   admin; при утере — сброс через `kubectl -n argocd patch secret argocd-secret`.
+- **`permission denied` при записи `~/.config/argocd/config` из CLI в Docker** —
+  в образе CLI работает под UID 999 (`argocd`), а смонтированная папка на хосте
+  принадлежит вашему UID. Добавьте в `docker run` флаг `--user "$(id -u):$(id -g)"`
+  (или `chmod 777 ~/.config/argocd` — но лучше первый вариант).
