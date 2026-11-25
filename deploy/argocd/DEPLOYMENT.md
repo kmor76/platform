@@ -37,15 +37,21 @@ CLI лежит внутри образа `quay.io/argoproj/argocd:<версия-
 клиента должна совпадать с версией сервера — у нашего ArgoCD это **v3.6.1**:
 
 ```bash
+# Запускать docker из КОРНЯ репозитория: тогда $PWD = корень проекта,
+# он монтируется в контейнер как /work (нужно для --values-literal-file
+# и локального рендера). Конфиг ~/.config/argocd монтируется для
+# персистентности логина.
 alias argocd='docker run --rm -it \
   --user "$(id -u):$(id -g)" \
   -e HOME=/home/argocd \
   -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
+  -v "$PWD:/work" \
+  -w /work \
   --entrypoint argocd \
   quay.io/argoproj/argocd:v3.6.1'
 ```
 
-> Три флага обязательны при работе в Docker, иначе конфиг не сохраняется:
+> Флаги в alias обязательны при работе в Docker, иначе конфиг не сохраняется:
 >
 > - `--user "$(id -u):$(id -g)"` — в образе CLI бегает под пользователем
 >   `argocd` (UID 999), на хосте ваш UID обычно 1000. Без этого — запись конфига
@@ -56,6 +62,11 @@ alias argocd='docker run --rm -it \
 >   `argocd app list` падает с `Argo CD server address unspecified`. Явный
 >   `HOME` привязывает конфиг к смонтированной папке.
 > - `-v "$HOME/.config/argocd:..."` — персистентность конфига между запусками.
+> - `-v "$PWD:/work"` + `-w /work` — монтирует корень проекта (docker должен
+>   запускаться из корня репозитория) и делает его рабочей директорией. Благодаря
+>   этому можно передавать локальные файлы (`--values-literal-file
+>   /work/deploy/argocd/values.local.yaml`) и использовать относительные пути
+>   внутри контейнера.
 
 > Если Docker не может скачать образ (ошибка вроде
 > `failed commit: unexpected commit digest`) — это сбой storage-слоя демона,
@@ -237,20 +248,17 @@ argocd app create iceberg-umbrella \
 ```
 
 > **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
-> системы, где работает CLI, поэтому контейнеру нужно примонтировать
-> репозиторий и указывать путь внутри него:
+> системы, где работает CLI. Используйте alias из раздела «CLI через Docker» —
+> он уже монтирует корень проекта как `/work`, поэтому запускайте из корня
+> репозитория и указывайте путь внутри контейнера:
 >
 > ```bash
-> docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/home/argocd \
->   -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
->   -v "/mnt/c/reactor/platform:/work" \
->   --entrypoint argocd quay.io/argoproj/argocd:v3.6.1 \
->   app create iceberg-umbrella \
->     --repo git@gitflic.ru:kmor76/platform.git \
->     --path deploy/argocd --project default \
->     --dest-server https://kubernetes.default.svc --dest-namespace argocd \
->     --sync-policy automated --auto-prune --self-heal \
->     --values-literal-file /work/deploy/argocd/values.local.yaml
+> argocd app create iceberg-umbrella \
+>   --repo git@gitflic.ru:kmor76/platform.git \
+>   --path deploy/argocd --project default \
+>   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
+>   --sync-policy automated --auto-prune --self-heal \
+>   --values-literal-file /work/deploy/argocd/values.local.yaml
 > ```
 >
 > Проверено на ArgoCD v3.6.1: весь файл попадает в
