@@ -34,11 +34,13 @@ REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
 
 1. **ArgoCD** установлен в кластере.
 2. В ArgoCD зарегистрирован **OCI-репозиторий** GitFlic (type `helm`,
-   OCI `true`):
+   OCI `true`) **в виде repository-Secret** — url должен быть буквально равен
+   `repoURL` приложения, включая схему `oci://` и полный путь чарта:
    ```
-   oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci
+   oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
    ```
-   с логином `kmor76` и транспортным токеном (проект/реестр приватные).
+   Точная команда — в `DEPLOYMENT.md`, раздел «Шаг 1.1» (`argocd repo add
+   --enable-oci` не подходит: CLI-URL без схемы не матчится, sync падает с 401).
 3. В ArgoCD зарегистрирован публичный helm-репозиторий:
    `https://seaweedfs.github.io/seaweedfs/helm`.
 4. В namespace (`iceberg`) создан Secret `regcred` для pull приватного

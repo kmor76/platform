@@ -37,15 +37,21 @@ CLI лежит внутри образа `quay.io/argoproj/argocd:<версия-
 клиента должна совпадать с версией сервера — у нашего ArgoCD это **v3.6.1**:
 
 ```bash
+# Запускать docker из КОРНЯ репозитория: тогда $PWD = корень проекта,
+# он монтируется в контейнер как /work (нужно для --values-literal-file
+# и локального рендера). Конфиг ~/.config/argocd монтируется для
+# персистентности логина.
 alias argocd='docker run --rm -it \
   --user "$(id -u):$(id -g)" \
   -e HOME=/home/argocd \
   -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
+  -v "$PWD:/work" \
+  -w /work \
   --entrypoint argocd \
   quay.io/argoproj/argocd:v3.6.1'
 ```
 
-> Три флага обязательны при работе в Docker, иначе конфиг не сохраняется:
+> Флаги в alias обязательны при работе в Docker, иначе конфиг не сохраняется:
 >
 > - `--user "$(id -u):$(id -g)"` — в образе CLI бегает под пользователем
 >   `argocd` (UID 999), на хосте ваш UID обычно 1000. Без этого — запись конфига
@@ -56,6 +62,11 @@ alias argocd='docker run --rm -it \
 >   `argocd app list` падает с `Argo CD server address unspecified`. Явный
 >   `HOME` привязывает конфиг к смонтированной папке.
 > - `-v "$HOME/.config/argocd:..."` — персистентность конфига между запусками.
+> - `-v "$PWD:/work"` + `-w /work` — монтирует корень проекта (docker должен
+>   запускаться из корня репозитория) и делает его рабочей директорией. Благодаря
+>   этому можно передавать локальные файлы (`--values-literal-file
+>   /work/deploy/argocd/values.local.yaml`) и использовать относительные пути
+>   внутри контейнера.
 
 > Если Docker не может скачать образ (ошибка вроде
 > `failed commit: unexpected commit digest`) — это сбой storage-слоя демона,
@@ -100,22 +111,51 @@ argocd login 89.169.130.142:30090 --username admin --password '<ПАРОЛЬ>' <
 
 ### 1.1. Приватный OCI-реестр GitFlic
 
-Type `helm`, OCI включён, креды — транспортный токен:
+Транспортный токен можно взять из docker-логина:
 
 ```bash
-argocd repo add registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci \
-  --type helm --enable-oci \
-  --name gitflic-iceberg \
-  --username kmor76 --password '<ТРАНСПОРТНЫЙ_ТОКЕН>'
+TOKEN=$(python3 -c "
+import json,base64
+cfg=json.load(open('$HOME/.docker/config.json'))
+print(base64.b64decode(cfg['auths']['registry.gitflic.ru']['auth']).decode().split(':',1)[1])
+")
 ```
 
-> **Про OCI в ArgoCD v3.x.** В `Application` поле `repoURL` указывает на
-> **полный путь чарта**
-> (`oci://.../iceberg-metastore-ci/iceberg-metastore`), а поле `chart` всё равно
-> обязательно (требование валидации). Зарегистрированный в ArgoCD URL должен
-> быть **префиксом** этого пути — как в команде выше.
-> Флаг включения OCI в разных версиях ArgoCD может называться по-разному
-> (`--enable-oci`, либо `--type helm` с автоопределением). Уточните под свою версию.
+**Сначала проверьте, что токен действительно работает с OCI-чартом** (это
+экономит время — если тут 401, ArgoCD точно не сможет):
+
+```bash
+printf '%s' "$TOKEN" | helm registry login registry.gitflic.ru --username kmor76 --password-stdin
+helm pull oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore --version 0.1.1
+```
+
+**Регистрация репозитория — только через repository-Secret** (см. проверено
+ниже). `argocd repo add --enable-oci` НЕ работает: CLI хранит URL без схемы
+`oci://`, и точный матчинг по `repoURL` приложения не срабатывает → ArgoCD ходит
+в реестр анонимно и получает `401 Unauthorized`:
+
+```bash
+kubectl create secret generic repo-gitflic-oci -n argocd \
+  --from-literal=type=helm \
+  --from-literal=name=gitflic-iceberg \
+  --from-literal=url=oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore \
+  --from-literal=enableOCI=true \
+  --from-literal=username=kmor76 \
+  --from-literal=password="$TOKEN"
+kubectl label secret repo-gitflic-oci -n argocd argocd.argoproj.io/secret-type=repository
+```
+
+Ключевые моменты (проверено на ArgoCD v3.6.1):
+
+- `url` должен быть **буквально равен** `repoURL` приложения — включая схему
+  `oci://` и полный путь чарта (у нас совпадает с `icebergMetastore.repoURL`
+  в `values.yaml`).
+- Флаг `--enable-oci` автоматически не ставится вручную — в секрете это поле
+  `enableOCI: true`.
+- Артефакт CLI: `argocd repo list` покажет такой репозиторий со статусом
+  `Failed` и сообщением `OCI Helm repository URL should include hostname and
+  port only`. Это **ложная тревога** CLI-валидации: реальная генерация
+  манифестов и sync работают. Проверяйте не `repo list`, а `argocd app sync`.
 
 ### 1.2. Публичный helm-репозиторий SeaweedFS
 
@@ -190,38 +230,54 @@ ArgoCD заметит новые `Application` и синканет их авто
 
 ```bash
 # 1. Зарегистрировать git-репозиторий с umbrella-чартом в ArgoCD
-argocd repo add https://gitflic.ru/kmor76/<repo>.git \
+argocd repo add https://gitflic.ru/project/kmor76/platform.git \
   --name <repo> --username <логин> --password '<токен или SSH-ключ>'
 
-# 2. Создать root-приложение (app-of-apps)
+# 2. Создать root-приложение (app-of-apps).
+#    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
+#    --values-literal-file: CLI читает файл с машины и кладёт его целиком
+#    в spec.source.helm.valuesObject.
 argocd app create iceberg-umbrella \
-  --repo <git-url> \
+  --repo git@gitflic.ru:kmor76/platform.git \
   --path deploy/argocd \
+  --project default \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
-  --helm-set-file values=values.local.yaml   # либо --values values.local.yaml (см. ниже)
+  --sync-policy automated --auto-prune --self-heal \
+  --values-literal-file deploy/argocd/values.local.yaml
 ```
 
-> **Про передачу `values.local.yaml` в root-приложение.** Файл с секретами
-> не должен лежать в git. Два рабочих варианта:
+> **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
+> системы, где работает CLI. Используйте alias из раздела «CLI через Docker» —
+> он уже монтирует корень проекта как `/work`, поэтому запускайте из корня
+> репозитория и указывайте путь внутри контейнера:
 >
-> 1. **Helm-параметр оверлея**: значения секретов передаются через
->    `argocd app set`/`--helm-set` прямо в CLI (например
->    `--helm-set common.s3.accessKey=...`), а `values.local.yaml` оставляется
->    только для локального рендера. Тогда root-приложение использует
->    `values.yaml` + встроенные `helm-set`-параметры.
-> 2. **Отдельный приватный репозиторий/Values-файл**: хранить `values.local.yaml`
->    (или отдельный секретный values) в отдельном приватном git-репо и указать
->    его через `--values`:
->    ```bash
->    argocd app set iceberg-umbrella \
->      --values values.local.yaml \
->      --repo https://.../секретный-репозиторий.git
->    ```
->    (один App может ссылаться на несколько `--values`/`--helm-set` из разных
->    репозиториев, если они зарегистрированы в ArgoCD).
+> ```bash
+> argocd app create iceberg-umbrella \
+>   --repo git@gitflic.ru:kmor76/platform.git \
+>   --path deploy/argocd --project default \
+>   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
+>   --sync-policy automated --auto-prune --self-heal \
+>   --values-literal-file /work/deploy/argocd/values.local.yaml
+> ```
+>
+> Проверено на ArgoCD v3.6.1: весь файл попадает в
+> `spec.source.helm.valuesObject` (секреты и оверлеи применяются при рендере).
+> НЕ путайте с `--helm-set-file` — тот задаёт одно значение, а не весь
+> values-блок.
 
-Указать `--path deploy/argocd`, `--type helm`. После создания:
+Альтернативы для секретов, если не хочется передавать файл целиком:
+
+1. **`--helm-set`** — задать только секретные значения по одному:
+   ```bash
+   --helm-set common.s3.accessKey=... --helm-set common.s3.secretKey=... \
+   --helm-set common.postgres.password=...
+   ```
+2. **Отдельный приватный репозиторий** с `values.local.yaml` + `--values` —
+   файл должен лежать в git-репо, доступном repo-server'у ArgoCD.
+
+Обратите внимание: **флаг `--type` в CLI v3.x отсутствует и не нужен** — тип
+`helm` определяется автоматически по содержимому пути. После создания:
 
 ```bash
 argocd app sync iceberg-umbrella
@@ -269,6 +325,30 @@ post-install hook SeaweedFS.
 - **`argocd-initial-admin-secret` не найден** — это нормально после первой смены
   пароля admin (пароль задан в `argocd-secret`). Используйте свой текущий пароль
   admin; при утере — сброс через `kubectl -n argocd patch secret argocd-secret`.
+- **`401 Unauthorized` при резолве OCI-чарта (`cannot get digest ... response status
+  code 401`)** — креды репозитория не применяются: репозиторий зарегистрирован
+  без схемы `oci://` или CLI-командой. Исправьте секцию 1.1 (repository-Secret с
+  url, буквально равным `repoURL` приложения). После исправления запустите
+  `argocd app sync <app>` — кэш ошибки сам по себе не сбросится.
+- **Приложение зависло в удалении (`kubectl get applications -n argocd`:
+  `deletionTimestamp` задан, объект не исчезает)** — контроллер не может снять
+  финализатор `resources-finalizer.argoproj.io` (типично после каскадного удаления
+  приложений с PVC). Проверьте и снимите финализаторы вручную:
+  ```bash
+  # список зависших
+  kubectl get applications -n argocd -o custom-columns=NAME:.metadata.name,DT:.metadata.deletionTimestamp,FINALIZERS:.metadata.finalizers
+  # снять финализатор у конкретного приложения
+  kubectl patch app <APP_NAME> -n argocd --type=merge -p '{"metadata":{"finalizers":null}}'
+  # после этого объект Application удаляется; ресурсы (если остались) чистите
+  # вручную (PVC/PV, Secrets), затем удалите Namespace/AppProject:
+  kubectl delete appproject <project> -n argocd
+  kubectl delete ns <namespace>
+  ```
+- **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
+  транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
+  readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и
+  проверьте `kubectl -n iceberg get pods` (`1/1 Running`) — затем
+  `curl /v1/config`.
 - **`permission denied` при записи `~/.config/argocd/config` из CLI в Docker** —
   в образе CLI работает под UID 999 (`argocd`), а смонтированная папка на хосте
   принадлежит вашему UID. Добавьте в `docker run` флаг `--user "$(id -u):$(id -g)"`
