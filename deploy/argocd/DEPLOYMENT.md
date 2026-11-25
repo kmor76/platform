@@ -222,33 +222,51 @@ ArgoCD заметит новые `Application` и синканет их авто
 argocd repo add https://gitflic.ru/kmor76/<repo>.git \
   --name <repo> --username <логин> --password '<токен или SSH-ключ>'
 
-# 2. Создать root-приложение (app-of-apps)
+# 2. Создать root-приложение (app-of-apps).
+#    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
+#    --values-literal-file: CLI читает файл с машины и кладёт его целиком
+#    в spec.source.helm.valuesObject.
 argocd app create iceberg-umbrella \
-  --repo <git-url> \
+  --repo git@gitflic.ru:kmor76/platform.git \
   --path deploy/argocd \
+  --project default \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
-  --helm-set-file values=values.local.yaml   # либо --values values.local.yaml (см. ниже)
+  --sync-policy automated --auto-prune --self-heal \
+  --values-literal-file deploy/argocd/values.local.yaml
 ```
 
-> **Про передачу `values.local.yaml` в root-приложение.** Файл с секретами
-> не должен лежать в git. Два рабочих варианта:
+> **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
+> системы, где работает CLI, поэтому контейнеру нужно примонтировать
+> репозиторий и указывать путь внутри него:
 >
-> 1. **Helm-параметр оверлея**: значения секретов передаются через
->    `argocd app set`/`--helm-set` прямо в CLI (например
->    `--helm-set common.s3.accessKey=...`), а `values.local.yaml` оставляется
->    только для локального рендера. Тогда root-приложение использует
->    `values.yaml` + встроенные `helm-set`-параметры.
-> 2. **Отдельный приватный репозиторий/Values-файл**: хранить `values.local.yaml`
->    (или отдельный секретный values) в отдельном приватном git-репо и указать
->    его через `--values`:
->    ```bash
->    argocd app set iceberg-umbrella \
->      --values values.local.yaml \
->      --repo https://.../секретный-репозиторий.git
->    ```
->    (один App может ссылаться на несколько `--values`/`--helm-set` из разных
->    репозиториев, если они зарегистрированы в ArgoCD).
+> ```bash
+> docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/home/argocd \
+>   -v "$HOME/.config/argocd:/home/argocd/.config/argocd" \
+>   -v "/mnt/c/reactor/platform:/work" \
+>   --entrypoint argocd quay.io/argoproj/argocd:v3.6.1 \
+>   app create iceberg-umbrella \
+>     --repo git@gitflic.ru:kmor76/platform.git \
+>     --path deploy/argocd --project default \
+>     --dest-server https://kubernetes.default.svc --dest-namespace argocd \
+>     --sync-policy automated --auto-prune --self-heal \
+>     --values-literal-file /work/deploy/argocd/values.local.yaml
+> ```
+>
+> Проверено на ArgoCD v3.6.1: весь файл попадает в
+> `spec.source.helm.valuesObject` (секреты и оверлеи применяются при рендере).
+> НЕ путайте с `--helm-set-file` — тот задаёт одно значение, а не весь
+> values-блок.
+
+Альтернативы для секретов, если не хочется передавать файл целиком:
+
+1. **`--helm-set`** — задать только секретные значения по одному:
+   ```bash
+   --helm-set common.s3.accessKey=... --helm-set common.s3.secretKey=... \
+   --helm-set common.postgres.password=...
+   ```
+2. **Отдельный приватный репозиторий** с `values.local.yaml` + `--values` —
+   файл должен лежать в git-репо, доступном repo-server'у ArgoCD.
 
 Обратите внимание: **флаг `--type` в CLI v3.x отсутствует и не нужен** — тип
 `helm` определяется автоматически по содержимому пути. После создания:
