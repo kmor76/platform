@@ -230,7 +230,7 @@ ArgoCD заметит новые `Application` и синканет их авто
 
 ```bash
 # 1. Зарегистрировать git-репозиторий с umbrella-чартом в ArgoCD
-argocd repo add https://gitflic.ru/kmor76/<repo>.git \
+argocd repo add https://gitflic.ru/project/kmor76/platform.git \
   --name <repo> --username <логин> --password '<токен или SSH-ключ>'
 
 # 2. Создать root-приложение (app-of-apps).
