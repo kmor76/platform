@@ -250,7 +250,8 @@ argocd app create iceberg-umbrella \
 >    (один App может ссылаться на несколько `--values`/`--helm-set` из разных
 >    репозиториев, если они зарегистрированы в ArgoCD).
 
-Указать `--path deploy/argocd`, `--type helm`. После создания:
+Обратите внимание: **флаг `--type` в CLI v3.x отсутствует и не нужен** — тип
+`helm` определяется автоматически по содержимому пути. После создания:
 
 ```bash
 argocd app sync iceberg-umbrella
