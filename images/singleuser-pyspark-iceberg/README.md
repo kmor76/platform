@@ -33,9 +33,9 @@ images/singleuser-pyspark-iceberg/
 
 ```bash
 cd images/singleuser-pyspark-iceberg
-docker build -t registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg:0.1.0 .
+docker build -t registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.1.0 .
 docker login registry.gitflic.ru            # понадобятся креды (см. ниже)
-docker push registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg:0.1.0
+docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.1.0
 ```
 
 > Реестр и имя образа должны совпадать с `singleuser.image.name` в
@@ -45,14 +45,14 @@ docker push registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg:0.1.0
 Проверить образ локально до пуша:
 
 ```bash
-docker run --rm -it registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg:0.1.0 \
+docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.1.0 \
   python3 -c "import pyspark, pyiceberg; print(pyspark.__version__, pyiceberg.__version__)"
 ```
 
 ### Креды реестра
 
 Образ публикуется в GitFlic registry
-(`registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg`). Креды не лежат в
+(`registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg`). Креды не лежат в
 репозитории. При первой публикации запросите их у владельца реестра и выполните
 `docker login registry.gitflic.ru` (или настройте `imagePullSecret` в кластере,
 если образ приватный — см. `common.imagePullSecret` в

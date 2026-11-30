@@ -51,9 +51,8 @@ jupyterHub:
       image:
         # Кастомный singleuser-образ весит на k8s-singleuser-sample:4.3.5
         # (та же версия jupyterhub, что у hub — см. images/singleuser-pyspark-iceberg),
-        # плюс содержит PySpark + Iceberg. ВАЖНО: тег заменить на реальный после
-        # публикации образа в registry.gitflic.ru.
-        name: registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg
+        # плюс содержит PySpark + Iceberg.
+        name: registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg
         tag: 0.1.0
     hub:
       config:
