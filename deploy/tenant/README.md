@@ -63,6 +63,69 @@ kubectl -n tenant get svc jupyterhub-proxy-public
 argocd app list | grep -E 'tenant|jupyter'
 ```
 
+## Развёртывание через root-приложение (ArgoCD CLI в Docker)
+
+Umbrella-чарт можно «подключить» к ArgoCD как **root-приложение (app-of-apps)**:
+ArgoCD сам применяет чарт из git и синкает дочерние приложения.
+
+Используется Docker-вариант CLI из `deploy/argocd/DEPLOYMENT.md` (alias монтирует
+корень репозитория как `/work`; запускайте из корня репо).
+
+**1. Зарегистрировать источники в ArgoCD:**
+
+```bash
+# публичный helm-репозиторий JupyterHub
+argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
+# git-репозиторий, где лежит umbrella (предположим, уже добавлен; иначе — по HTTPS с кредами)
+argocd repo add https://gitflic.ru/project/kmor76/platform.git --name platform
+```
+
+**2. Создать root-приложение** (путь `deploy/tenant`, тип helm определяется
+автоматически). Секреты (`values.local.yaml`) передаём через `--values-literal-file`:
+
+```bash
+# Важно: --revision должен указывать на ветку, где лежит deploy/tenant
+argocd app create tenant-umbrella \
+  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --path deploy/tenant \
+  --project default \
+  --dest-server https://kubernetes.default.svc \
+  --dest-namespace argocd \
+  --revision feat/tenant-umbrella \
+  --sync-policy automated --auto-prune --self-heal \
+  --values-literal-file /work/deploy/tenant/values.local.yaml
+```
+
+> Флаг `--type` в CLI v3.x не нужен — тип helm определяется автоматически.
+> `--values-literal-file` кладёт весь `values.local.yaml` в
+> `spec.source.helm.valuesObject` (секреты попадают в приложение). Альтернатива —
+> `--helm-set common.jupyterhub.proxySecretToken=...`, если не хотите передавать
+> весь файл.
+
+**3. Sync и проверка:**
+
+```bash
+argocd app sync tenant-umbrella   # создаст Namespace, AppProject, Application jupyterhub
+argocd app list | grep -E 'tenant|jupyter'
+```
+
+## Устранение неполадок
+
+- **`additional properties 'auth' not allowed` / `'storageClass' not allowed`** —
+  свежие версии jupyterhub (4.4.x) валидируют values по схеме: нет топ-левел `auth`
+  (используйте `hub.config.JupyterHub.authenticator_class`) и `storageClass`
+  кладётся в `singleuser.storage.dynamic.storageClass`. Чарт в этом репозитории
+  уже соответствует схеме.
+- **`resource ClusterRole is not permitted in project tenant`** — чарт jupyterhub
+  создаёт cluster-scoped RBAC; в `templates/project.yaml` уже разрешены
+  `ClusterRole`/`ClusterRoleBinding` в `clusterResourceWhitelist`.
+- **Зависшая операция sync** — если после правки AppProject операция продолжает
+  показывать старую ошибку (retry), отмените её и запустите sync заново:
+  ```bash
+  argocd app terminate-op jupyterhub
+  argocd app sync jupyterhub
+  ```
+
 ## Как добавить ещё один Helm-чарт в umbrella
 
 Проще всего повторить паттерн из `deploy/README.md` (раздел «Как добавить ещё
