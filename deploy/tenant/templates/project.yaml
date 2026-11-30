@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ .Values.common.project }}
+  namespace: {{ include "argocd.tenant.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+spec:
+  # Разрешённые источники чартов.
+  sourceRepos:
+    - {{ .Values.jupyterHub.repoURL }}
+
+  # Разрешённые destination: только указанный namespace кластера.
+  destinations:
+    - name: in-cluster
+      server: https://kubernetes.default.svc
+      namespace: {{ .Values.common.namespace }}
+
+  # Нужно для создания Namespace (CreateNamespace / наш template).
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+
+  # Дефолтная роль без доступа для всех; доступ управляется ArgoCD CLI/UI.
+  roles: []
