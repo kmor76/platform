@@ -1,0 +1,23 @@
+# -----------------------------------------------------------------------------
+# Пример оверлея с реальными значениями. Скопируйте в values.local.yaml
+# (файл исключён из git) и передайте при рендере/установке umbrella:
+#
+#   helm template deploy/tenant -f deploy/tenant/values.local.yaml | kubectl apply -f -
+#
+# -----------------------------------------------------------------------------
+common:
+  namespace: tenant
+  storageClass: ""
+  imagePullSecret: ""          # напр. regcred, если образы приватные
+
+  jupyterhub:
+    # >32-символьная случайная hex-строка (openssl rand -hex 32).
+    proxySecretToken: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+# Доп. значения чарта jupyterhub (накладываются поверх дефолтов values.yaml).
+jupyterHub:
+  values:
+    hub:
+      config:
+        JupyterHub:
+          admin_access: true

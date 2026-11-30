@@ -1,0 +1,41 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .Values.jupyterHub.releaseName }}
+  namespace: {{ include "argocd.tenant.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argoproj.io
+spec:
+  # Разрешающий проект (templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный helm-репозиторий JupyterHub.
+  source:
+    repoURL: {{ .Values.jupyterHub.repoURL }}
+    chart: {{ .Values.jupyterHub.chart }}
+    targetRevision: {{ .Values.jupyterHub.targetRevision }}
+    helm:
+      releaseName: {{ .Values.jupyterHub.releaseName }}
+      # Значения собраны из common.* (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.tenant.jupyterhub.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: {{ .Values.syncPolicy.automated.prune }}
+      selfHeal: {{ .Values.syncPolicy.automated.selfHeal }}
+    syncOptions:
+      {{- toYaml .Values.syncPolicy.syncOptions | nindent 6 }}
+    {{- with .Values.syncPolicy.retry }}
+    retry:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}

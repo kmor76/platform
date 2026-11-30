@@ -1,0 +1,83 @@
+# =============================================================================
+# Umbrella chart (app-of-apps) для ArgoCD — tenant.
+#
+# Чарт рендерит одно ArgoCD Application:
+#   jupyterhub — интерактивные ноутбуки.
+#
+# ОБЩИЕ ПЕРЕМЕННЫЕ определены один раз в блоке `common.*` и подставляются в
+# helm.values приложения шаблоном templates/_helpers.tpl.
+#
+# Секретные значения (proxy.secretToken) НЕ хранятся в git: здесь плейсхолдер
+# CHANGE_ME_32PLUS_HEX. Реальные значения задавайте оверлеем values.local.yaml
+# (см. values.example.yaml).
+# =============================================================================
+
+common:
+  # Namespace, куда деплоится приложение (создаётся этим umbrella-чартом).
+  namespace: tenant
+  # Имя AppProject (создаётся этим umbrella-чартом).
+  project: tenant
+  # StorageClass для PVC биндов JupyterHub по умолчанию (пусто -> дефолтная).
+  storageClass: ""
+  # Имя imagePullSecret для приватных образов (пусто -> не используется).
+  imagePullSecret: ""
+
+  # --- Секреты JupyterHub (переопределяются в values.local.yaml) ----------
+  jupyterhub:
+    # proxy.secretToken: случайная hex-строка >= 32 символов (обязательна).
+    proxySecretToken: CHANGE_ME_32PLUS_HEX
+
+# -------------------------------------------------------------------------------
+# Источник и версия чарта jupyterhub.
+# -------------------------------------------------------------------------------
+
+jupyterHub:
+  # Публичный helm-репозиторий JupyterHub.
+  repoURL: https://hub.jupyter.org/helm-chart
+  chart: jupyterhub
+  # Стабильная версия: и hub, и singleuser несут jupyterhub 5.4.6 (проверено),
+  # логин работает ("все хорошо"). Версии hub/singleuser совпадают.
+  targetRevision: 4.3.5
+  # Helm release name (по умолчанию = имя Application).
+  releaseName: jupyterhub
+  # Дополнительные значения чарта jupyterhub. Накладываются поверх всего,
+  # что собрал _helpers.tpl (см. templates/_helpers.tpl и README.md).
+  values:
+    proxy:
+      service:
+        type: ClusterIP
+    singleuser:
+      defaultUrl: /lab
+      image:
+        # singleuser-образ чарта, собранный под ту же версию jupyterhub,
+        # что и hub (k8s-hub:4.3.5 -> jupyterhub 5.4.6). Обычные base-notebook
+        # несут jupyterhub 4.x и дают тут redirect loop / 403.
+        name: quay.io/jupyterhub/k8s-singleuser-sample
+        tag: 4.3.5
+    hub:
+      config:
+        JupyterHub:
+          # dummy — для dev; для реального использования включите OAuth
+          # (например hub.config.GoogleOAuthenticator) и уберите admin_access.
+          authenticator_class: dummy
+
+# -------------------------------------------------------------------------------
+# Синк приложения ArgoCD.
+# -------------------------------------------------------------------------------
+syncPolicy:
+  automated:
+    prune: true
+    selfHeal: true
+  syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+  retry:
+    limit: 10
+    backoff:
+      duration: 30s
+      factor: 2
+      maxDuration: 10m
+
+argocd:
+  # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).
+  namespace: argocd
