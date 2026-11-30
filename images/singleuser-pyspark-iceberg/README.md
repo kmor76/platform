@@ -12,12 +12,14 @@
 | OpenJDK | JVM для Spark | 17 |
 | `pyspark` (pip) | локальный `SparkSession` в ноутбуках | 3.5.1 |
 | `pyiceberg` (pip) | Python-клиент Iceberg | 0.12.0 |
-| `iceberg-spark-runtime-3.5_2.12` | интеграция Iceberg (REST-catalog) со Spark | 1.12.0 |
-| `hadoop-aws` + `aws-java-sdk-bundle` | S3A для Iceberg-warehouse на SeaweedFS | 3.3.4 / 1.12.262 |
+| `iceberg-spark-runtime-3.5_2.12` | интеграция Iceberg (REST-catalog) со Spark; внутри — `org.apache.iceberg.aws.s3.S3FileIO` | 1.12.0 |
+| `software.amazon.awssdk:bundle` + `url-connection-client` | AWS SDK v2 — runtime для нативного S3-клиента Iceberg (`S3FileIO`) | 2.54.17 |
 
-Iceberg-runtime и S3A-jar кладутся в `jars/` установленного pip-пакета `pyspark`,
-поэтому они попадают в classpath Spark автоматически — в коде ноутбука не нужен
-`--packages`.
+Iceberg-runtime и AWSS SDK v2 кладутся в `jars/` установленного pip-пакета
+`pyspark`, поэтому они попадают в classpath Spark автоматически — в коде ноутбука
+не нужен `--packages`. Для работы с S3 (SeaweedFS warehouse) используется
+**нативный клиент Iceberg `S3FileIO`** (схема `s3://`, свойства каталога `s3.*`),
+а **не** Hadoop S3A — классы `hadoop-aws`/`aws-java-sdk` в образ не включены.
 
 ## Структура
 
@@ -26,16 +28,16 @@ images/singleuser-pyspark-iceberg/
 ├── Dockerfile              # сам образ
 ├── requirements.txt        # пинованные pip-зависимости (для справки)
 └── examples/
-    └── iceberg-rest.ipynb  # пример: локальный Spark + Iceberg REST-catalog + S3A
+    └── iceberg-rest.ipynb  # пример: локальный Spark + Iceberg REST-catalog + S3FileIO
 ```
 
 ## Сборка и публикация
 
 ```bash
 cd images/singleuser-pyspark-iceberg
-docker build -t registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.1.0 .
+docker build -t registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.2.0 .
 docker login registry.gitflic.ru            # понадобятся креды (см. ниже)
-docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.1.0
+docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.2.0
 ```
 
 > Реестр и имя образа должны совпадать с `singleuser.image.name` в
@@ -45,7 +47,7 @@ docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-icebe
 Проверить образ локально до пуша:
 
 ```bash
-docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.1.0 \
+docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.2.0 \
   python3 -c "import pyspark, pyiceberg; print(pyspark.__version__, pyiceberg.__version__)"
 ```
 
@@ -72,12 +74,13 @@ spark = (
             "org.apache.iceberg.spark.SparkCatalog")
     .config("spark.sql.catalog.iceberg.type", "rest")
     .config("spark.sql.catalog.iceberg.uri", ICEBERG_REST_URI)
-    .config("spark.sql.catalog.iceberg.warehouse", "s3a://<bucket>/warehouse")
-    .config("spark.sql.catalog.iceberg.io-impl", "org.apache.iceberg.hadoop.HadoopFileIO")
-    .config("spark.hadoop.fs.s3a.endpoint", S3_ENDPOINT)
-    .config("spark.hadoop.fs.s3a.access.key", S3_ACCESS_KEY)
-    .config("spark.hadoop.fs.s3a.secret.key", S3_SECRET_KEY)
-    .config("spark.hadoop.fs.s3a.path.style.access", "true")
+    .config("spark.sql.catalog.iceberg.warehouse", "s3://<bucket>/warehouse")
+    .config("spark.sql.catalog.iceberg.io-impl", "org.apache.iceberg.aws.s3.S3FileIO")
+    .config("spark.sql.catalog.iceberg.s3.endpoint", S3_ENDPOINT)
+    .config("spark.sql.catalog.iceberg.s3.access-key-id", S3_ACCESS_KEY)
+    .config("spark.sql.catalog.iceberg.s3.secret-access-key", S3_SECRET_KEY)
+    .config("spark.sql.catalog.iceberg.s3.path-style-access", "true")
+    .config("spark.sql.catalog.iceberg.s3.region", "us-east-1")
     .getOrCreate()
 )
 
