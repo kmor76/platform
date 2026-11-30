@@ -50,8 +50,12 @@ jupyterHub:
       image:
         name: quay.io/jupyter/base-notebook
         tag: python-3.11.8
-    auth:
-      type: dummy
+    hub:
+      config:
+        JupyterHub:
+          # dummy — для dev; для реального использования включите OAuth
+          # (например hub.config.GoogleOAuthenticator) и уберите admin_access.
+          authenticator_class: dummy
 
 # -------------------------------------------------------------------------------
 # Синк приложения ArgoCD.

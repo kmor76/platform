@@ -15,13 +15,15 @@
 {{- define "argocd.tenant.jupyterhub.values" -}}
 {{- $common := .Values.common -}}
 {{- $jh := .Values.jupyterHub -}}
+{{- $storage := dict -}}
+{{- if $common.storageClass }}
+{{- $storage = mergeOverwrite $storage (dict "dynamic" (dict "storageClass" $common.storageClass)) }}
+{{- end }}
 {{- $yaml := dict
   "proxy" (dict
     "secretToken" $common.jupyterhub.proxySecretToken
   )
-  "singleuser" (dict
-    "storage" (dict "storageClass" $common.storageClass)
-  )
+  "singleuser" (dict "storage" $storage)
 -}}
 {{- if $common.imagePullSecret }}
 {{- $yaml = mergeOverwrite $yaml (dict "imagePullSecrets" (list (dict "name" $common.imagePullSecret))) }}
