@@ -46,16 +46,25 @@ jupyterHub:
       service:
         type: ClusterIP
     singleuser:
-      defaultUrl: /lab
+      defaultUrl: /
       image:
-        name: quay.io/jupyter/base-notebook
-        tag: python-3.11.8
+        # Важно: singleuser-образ должен содержать ТУ ЖЕ версию jupyterhub, что
+        # hub-образ (k8s-hub:4.4.5 собирает jupyterhub 5.5.5). Обычные jupyter
+        # base-notebook несут jupyterhub 4.x -> 500 "Redirect loop detected".
+        # Поэтому по умолчанию берём чарт-совместимый singleuser-образ.
+        # Закомментируйте блок, чтобы вернуть реальный образ после выравнивания
+        # hub на совместимую версию.
+        name: quay.io/jupyterhub/k8s-singleuser-sample
+        tag: 4.4.5
     hub:
       config:
         JupyterHub:
           # dummy — для dev; для реального использования включите OAuth
           # (например hub.config.GoogleOAuthenticator) и уберите admin_access.
           authenticator_class: dummy
+      image:
+        name: quay.io/jupyterhub/k8s-hub
+        tag: 4.4.5
 
 # -------------------------------------------------------------------------------
 # Синк приложения ArgoCD.
