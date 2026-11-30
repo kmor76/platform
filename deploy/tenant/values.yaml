@@ -49,11 +49,12 @@ jupyterHub:
     singleuser:
       defaultUrl: /lab
       image:
-        # singleuser-образ чарта, собранный под ту же версию jupyterhub,
-        # что и hub (k8s-hub:4.3.5 -> jupyterhub 5.4.6). Обычные base-notebook
-        # несут jupyterhub 4.x и дают тут redirect loop / 403.
-        name: quay.io/jupyterhub/k8s-singleuser-sample
-        tag: 4.3.5
+        # Кастомный singleuser-образ весит на k8s-singleuser-sample:4.3.5
+        # (та же версия jupyterhub, что у hub — см. images/singleuser-pyspark-iceberg),
+        # плюс содержит PySpark + Iceberg. ВАЖНО: тег заменить на реальный после
+        # публикации образа в registry.gitflic.ru.
+        name: registry.gitflic.ru/kmor76/singleuser-pyspark-iceberg
+        tag: 0.1.0
     hub:
       config:
         JupyterHub:
