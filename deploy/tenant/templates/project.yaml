@@ -16,10 +16,15 @@ spec:
       server: https://kubernetes.default.svc
       namespace: {{ .Values.common.namespace }}
 
-  # Нужно для создания Namespace (CreateNamespace / наш template).
+  # Нужно для создания Namespace (CreateNamespace / наш template) и
+  # cluster-ресурсов чарта jupyterhub (ClusterRole/ClusterRoleBinding для hub).
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
 
   # Дефолтная роль без доступа для всех; доступ управляется ArgoCD CLI/UI.
   roles: []
