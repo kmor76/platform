@@ -53,7 +53,7 @@ jupyterHub:
         # (та же версия jupyterhub, что у hub — см. images/singleuser-pyspark-iceberg),
         # плюс содержит PySpark + Iceberg.
         name: registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg
-        tag: 0.1.0
+        tag: 0.2.0
       networkPolicy:
         # Чарт по умолчанию блокирует egress singleuser-подов до приватных
         # диапазонов (ClusterIP сервисов), поэтому из ноутбуков нет доступа к
