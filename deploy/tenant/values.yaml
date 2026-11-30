@@ -35,8 +35,9 @@ jupyterHub:
   # Публичный helm-репозиторий JupyterHub.
   repoURL: https://hub.jupyter.org/helm-chart
   chart: jupyterhub
-  # Чарт 4.2.0 — кандидат на jupyterhub 4.x (проверяем версию hub на кластере).
-  targetRevision: 4.2.0
+  # Стабильная версия: и hub, и singleuser несут jupyterhub 5.4.6 (проверено),
+  # логин работает ("все хорошо"). Версии hub/singleuser совпадают.
+  targetRevision: 4.3.5
   # Helm release name (по умолчанию = имя Application).
   releaseName: jupyterhub
   # Дополнительные значения чарта jupyterhub. Накладываются поверх всего,
@@ -48,14 +49,12 @@ jupyterHub:
     singleuser:
       defaultUrl: /lab
       image:
-        # singleuser с jupyterhub 4.1.5 (известная версия), чтобы попытаться
-        # получить пару на jupyterhub 4.x без OAuth-403.
-        name: quay.io/jupyter/base-notebook
-        tag: python-3.11.8
+        # singleuser-образ чарта, собранный под ту же версию jupyterhub,
+        # что и hub (k8s-hub:4.3.5 -> jupyterhub 5.4.6). Обычные base-notebook
+        # несут jupyterhub 4.x и дают тут redirect loop / 403.
+        name: quay.io/jupyterhub/k8s-singleuser-sample
+        tag: 4.3.5
     hub:
-      image:
-        name: quay.io/jupyterhub/k8s-hub
-        tag: 4.2.0
       config:
         JupyterHub:
           # dummy — для dev; для реального использования включите OAuth
