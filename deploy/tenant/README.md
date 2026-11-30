@@ -125,6 +125,13 @@ argocd app list | grep -E 'tenant|jupyter'
   argocd app terminate-op jupyterhub
   argocd app sync jupyterhub
   ```
+- **`500 Internal Server Error` / «Redirect loop detected. Notebook has jupyterhub
+  X, but the Hub expects Y»** — singleuser-образ должен содержать ТУ ЖЕ версию
+  jupyterhub, что hub-образ. `k8s-hub:4.4.5` собирает jupyterhub 5.5.5, а обычные
+  `jupyter/base-notebook` несут jupyterhub 4.x → конфликт. По умолчанию в чарте
+  `singleuser.image` = `quay.io/jupyterhub/k8s-singleuser-sample:4.4.5`
+  (совместимый). Чтобы вернуть базовый notebook — выровняйте hub на совместимую
+  версию (например `hub.image.tag` в 4.x) и уберите override `singleuser.image`.
 
 ## Как добавить ещё один Helm-чарт в umbrella
 
