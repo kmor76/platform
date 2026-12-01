@@ -21,6 +21,13 @@ Iceberg-runtime и AWSS SDK v2 кладутся в `jars/` установлен�
 **нативный клиент Iceberg `S3FileIO`** (схема `s3://`, свойства каталога `s3.*`),
 а **не** Hadoop S3A — классы `hadoop-aws`/`aws-java-sdk` в образ не включены.
 
+> **Регион AWS SDK — только `client.region`.** Свойства `s3.region` не существует
+> (`S3FileIOProperties` его не знает), оно молча игнорируется. Тогда AWS SDK
+> ищет регион через `DefaultAwsRegionProviderChain` (env `AWS_REGION`,
+> `~/.aws/config`, EC2 IMDS) и на узлах без доступа к IMDS падает с
+> `Unable to load region from any of the providers in the chain`. Поэтому всегда
+> задавайте `spark.sql.catalog.iceberg.client.region`.
+
 ## Структура
 
 ```
@@ -70,6 +77,9 @@ from pyspark.sql import SparkSession
 spark = (
     SparkSession.builder
     .master("local[*]")
+    # Расширения Iceberg: MERGE/UPDATE/DELETE, процедуры, таблицы метаданных
+    .config("spark.sql.extensions",
+            "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
     .config("spark.sql.catalog.iceberg",
             "org.apache.iceberg.spark.SparkCatalog")
     .config("spark.sql.catalog.iceberg.type", "rest")
@@ -80,7 +90,8 @@ spark = (
     .config("spark.sql.catalog.iceberg.s3.access-key-id", S3_ACCESS_KEY)
     .config("spark.sql.catalog.iceberg.s3.secret-access-key", S3_SECRET_KEY)
     .config("spark.sql.catalog.iceberg.s3.path-style-access", "true")
-    .config("spark.sql.catalog.iceberg.s3.region", "us-east-1")
+    # Регион AWS SDK — это `client.region`; у S3FileIO НЕТ `s3.region`
+    .config("spark.sql.catalog.iceberg.client.region", "us-east-1")
     .getOrCreate()
 )
 
