@@ -29,6 +29,22 @@ Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **
 Секреты (`proxySecretToken`) в git не хранятся — задаются оверлеем
 `values.local.yaml` (см. `values.example.yaml`).
 
+## Spark-on-Kubernetes: RBAC и сеть
+
+Чтобы из ноутбука можно было запускать Spark в режиме `master=k8s://`
+(драйвер в поде ноутбука, экзекьюторы — отдельные поды), чарт дополнительно
+создаёт `templates/spark-rbac.yaml` (ServiceAccount `spark` + Role/RoleBinding
+`spark-driver` в рамках namespace) и включает в `singleuser`:
+
+- `serviceAccountName: spark` и `KubeSpawner.automount_service_account_token: true`
+  — иначе токен SA в под ноутбука не монтируется (kubespawner по умолчанию его
+  не монтирует) и Spark не сможет создавать поды;
+- `networkPolicy.ingress` на порты `7078/7079/4040` — экзекьюторы должны
+  входящими подключиться к драйверу; штатное правило чарта разрешает только
+  порт `8888`.
+
+Пример — `images/singleuser-pyspark-iceberg/examples/iceberg-rest-k8s.ipynb`.
+
 ## Предпосылки
 
 1. **ArgoCD** установлен в кластере.

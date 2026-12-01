@@ -54,6 +54,10 @@ jupyterHub:
         # плюс содержит PySpark + Iceberg.
         name: registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg
         tag: 0.2.0
+      # ServiceAccount с правами на создание подов — нужен для Spark-on-K8s
+      # (templates/spark-rbac.yaml). Токен по умолчанию НЕ монтируется
+      # (KubeSpawner: automount_service_account_token=False), поэтому включаем.
+      serviceAccountName: spark
       networkPolicy:
         # Чарт по умолчанию блокирует egress singleuser-подов до приватных
         # диапазонов (ClusterIP сервисов), поэтому из ноутбуков нет доступа к
@@ -62,12 +66,29 @@ jupyterHub:
         # singleuser.networkPolicy.egress с namespaceSelector.
         egressAllowRules:
           privateIPs: true
+        # Spark-on-K8s: в режиме master=k8s драйвер живёт в поде ноутбука, а
+        # экзекьюторы (отдельные поды) должны входящими подключиться к драйверу
+        # по RPC/BlockManager/UI. Штатный ingress-правило чарта разрешает только
+        # порт 8888, поэтому явно открываем порты драйвера. Порты фиксированы в
+        # ноутбуке (spark.driver.port=7078, spark.blockManager.port=7079,
+        # spark.ui.port=4040), чтобы правило было детерминированным.
+        ingress:
+          - ports:
+              - port: 7078
+                protocol: TCP
+              - port: 7079
+                protocol: TCP
+              - port: 4040
+                protocol: TCP
     hub:
       config:
         JupyterHub:
           # dummy — для dev; для реального использования включите OAuth
           # (например hub.config.GoogleOAuthenticator) и уберите admin_access.
           authenticator_class: dummy
+        # Монтировать токен ServiceAccount `spark` в под ноутбука (Spark-on-K8s).
+        KubeSpawner:
+          automount_service_account_token: true
 
 # -------------------------------------------------------------------------------
 # Синк приложения ArgoCD.

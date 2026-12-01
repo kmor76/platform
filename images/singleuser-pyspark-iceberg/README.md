@@ -32,11 +32,38 @@ Iceberg-runtime и AWSS SDK v2 кладутся в `jars/` установлен�
 
 ```
 images/singleuser-pyspark-iceberg/
-├── Dockerfile              # сам образ
-├── requirements.txt        # пинованные pip-зависимости (для справки)
+├── Dockerfile                  # сам образ
+├── requirements.txt            # пинованные pip-зависимости (для справки)
 └── examples/
-    └── iceberg-rest.ipynb  # пример: локальный Spark + Iceberg REST-catalog + S3FileIO
+    ├── iceberg-rest.ipynb      # пример: локальный Spark (local[*]) + Iceberg REST + S3FileIO
+    ├── iceberg-rest-k8s.ipynb  # то же, но Spark в master=k8s:// (экзекьюторы — поды)
+    └── spark-k8s-executor-template.yaml  # pod template экзекьютора для k8s-режима
 ```
+
+## Spark-on-Kubernetes (master=k8s://)
+
+Помимо локального режима (`local[*]`) образ позволяет запускать Spark в
+**`master=k8s://`**: драйвер работает внутри пода ноутбука, а экзекьюторы Spark
+создаёт отдельными подами. Полный пример — `examples/iceberg-rest-k8s.ipynb`.
+
+Требуется (настроено в `deploy/tenant`):
+
+| Что | Зачем |
+|---|---|
+| `singleuser.serviceAccountName: spark` + `KubeSpawner.automount_service_account_token: true` | драйверу нужны права создавать поды экзекьюторов |
+| `templates/spark-rbac.yaml` (SA `spark` + Role/RoleBinding `spark-driver`) | pods/services/configmaps/PVC и pods/log в namespace `tenant` |
+| `singleuser.networkPolicy.ingress` на `7078/7079/4040` | экзекьюторы должны достучаться до драйвера (штатно открыт только 8888) |
+| `examples/spark-k8s-executor-template.yaml` | обойти ENTRYPOINT образа и добавить `--add-opens` для JDK 17 |
+
+Две особенности, из-за которых «в лоб» не работает:
+
+* **ENTRYPOINT образа.** `docker-stacks`-образы имеют
+  `ENTRYPOINT ["tini","--"]`, а Spark создаёт под экзекьютора с `args: ["executor"]`
+  и не переопределяет `command` → `[FATAL tini] exec executor failed`. В pod
+  template поэтому явно задан запуск `CoarseGrainedExecutorBackend`.
+* **Java 17.** Spark 3.5 без `--add-opens` падает на
+  `IllegalAccessError: ... does not export sun.nio.ch`; в том же шаблоне
+  выставлен `JAVA_TOOL_OPTIONS`.
 
 ## Сборка и публикация
 
