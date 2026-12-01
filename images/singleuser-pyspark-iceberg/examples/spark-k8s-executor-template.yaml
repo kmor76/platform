@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spark-executor-template
+spec:
+  # Экзекьюторы — отдельные поды в том же namespace. Наш образ — это
+  # jupyter-singleuser с ENTRYPOINT ["tini","--"], а Spark запускает контейнер
+  # с args=["executor"], которые tini пытается выполнить как бинарник
+  # `executor` → "exec executor failed: No such file or directory". Поэтому
+  # переопределяем command/args на явный запуск CoarseGrainedExecutorBackend.
+  containers:
+    - name: spark-kubernetes-executor
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          exec "${SPARK_HOME:-/usr/local/lib/python3.12/site-packages/pyspark}/bin/spark-class" \
+            org.apache.spark.executor.CoarseGrainedExecutorBackend \
+            --driver-url "$SPARK_DRIVER_URL" \
+            --executor-id "$SPARK_EXECUTOR_ID" \
+            --cores "$SPARK_EXECUTOR_CORES" \
+            --app-id "$SPARK_APPLICATION_ID" \
+            --hostname "$SPARK_EXECUTOR_POD_IP" \
+            --resourceProfileId "$SPARK_RESOURCE_PROFILE_ID"
+      env:
+        # Java 17 + Spark 3.5: без этих --add-opens экзекьютор падает с
+        # IllegalAccessError: module java.base does not export sun.nio.ch
+        # (org.apache.spark.storage.StorageUtils$).
+        - name: JAVA_TOOL_OPTIONS
+          value: >-
+            -Dio.netty.tryReflectionSetAccessible=true
+            --add-opens=java.base/java.nio=ALL-UNNAMED
+            --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+            --add-opens=java.base/java.lang=ALL-UNNAMED
+            --add-opens=java.base/java.util=ALL-UNNAMED
+            --add-opens=java.base/sun.util.calendar=ALL-UNNAMED
+            --add-opens=java.base/java.lang.invoke=ALL-UNNAMED

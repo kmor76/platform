@@ -1,0 +1,66 @@
+# =============================================================================
+# RBAC для Spark-on-Kubernetes (master=k8s://...).
+#
+# Драйвер Spark работает внутри singleuser-пода ноутбука и через Kubernetes API
+# сам создаёт/удаляет поды экзекьюторов. Для этого поду нужны:
+#   * ServiceAccount spark (templates/spark-rbac.yaml) — его токен монтируется в
+#     singleuser-под (singleuser.serviceAccountName + automountServiceAccountToken);
+#   * права в namespace tenant на pods/services/configmaps/PVC и чтение их логов.
+#
+# Используется Role (не ClusterRole): доступ ограничен только namespace tenant.
+# =============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark
+  namespace: {{ .Values.common.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spark-driver
+  namespace: {{ .Values.common.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant
+rules:
+  # Поды экзекьюторов: создание, наблюдение за жизненным циклом, удаление.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "delete", "deletecollection", "patch"]
+  # Логи экзекьюторов (для отладки).
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list", "watch"]
+  # Сервисы драйвера/экзекьюторов (Spark может создавать headless service).
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  # ConfigMap с конфигурацией Spark (spark.kubernetes.configMap.*).
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  # PVC, если включён dynamic allocation с volumeClaimTemplates.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark-driver
+  namespace: {{ .Values.common.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spark-driver
+subjects:
+  - kind: ServiceAccount
+    name: spark
+    namespace: {{ .Values.common.namespace }}
