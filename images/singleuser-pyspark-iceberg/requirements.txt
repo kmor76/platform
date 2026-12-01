@@ -1,0 +1,4 @@
+# Пинованные зависимости образа images/singleuser-pyspark-iceberg.
+# Устанавливаются Dockerfile'ом; файл — для справки и external-аудита.
+pyspark==3.5.1
+pyiceberg==0.12.0
