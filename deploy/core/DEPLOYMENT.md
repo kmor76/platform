@@ -251,7 +251,9 @@ ArgoCD заметит новые `Application` и синканет их авто
 
 ```bash
 # 1. Зарегистрировать git-репозиторий с umbrella-чартом в ArgoCD
-argocd repo add https://gitflic.ru/project/kmor76/platform.git \
+#    URL — именно gitflick.ru: gitflic.ru отдаёт 302 на этот домен, а git
+#    не переносит креды при кросс-доменном редиректе («Authentication failed»).
+argocd repo add https://gitflick.ru/project/kmor76/platform.git \
   --name <repo> --username <логин> --password '<токен или SSH-ключ>'
 
 # 2. Создать root-приложение (app-of-apps).
@@ -259,7 +261,7 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
 argocd app create core-umbrella \
-  --repo git@gitflic.ru:kmor76/platform.git \
+  --repo https://gitflick.ru/project/kmor76/platform.git \
   --path deploy/core \
   --project default \
   --dest-server https://kubernetes.default.svc \
@@ -275,7 +277,7 @@ argocd app create core-umbrella \
 >
 > ```bash
 > argocd app create core-umbrella \
->   --repo git@gitflic.ru:kmor76/platform.git \
+>   --repo https://gitflick.ru/project/kmor76/platform.git \
 >   --path deploy/core --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
