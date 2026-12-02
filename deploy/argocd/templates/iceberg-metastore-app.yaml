@@ -22,7 +22,8 @@ spec:
     targetRevision: {{ .Values.icebergMetastore.targetRevision }}
     helm:
       releaseName: {{ .Values.icebergMetastore.releaseName }}
-      # Значения собраны из common.* (см. templates/_helpers.tpl).
+      # Значения: values/iceberg-metastore.yaml (структура чарта) + оверлей
+      # icebergMetastore.values (см. templates/_helpers.tpl).
       values: |-
 {{ include "argocd.iceberg-metastore.values" . | indent 8 }}
 

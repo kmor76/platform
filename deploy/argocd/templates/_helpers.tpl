@@ -4,82 +4,50 @@
 {{- end }}
 
 {{/*
+Универсальный сборщик helm.values дочернего чарта.
+
+Аргументы (dict):
+  file      — путь к values-файлу дочернего чарта внутри umbrella-чарта
+              (например "values/seaweedfs.yaml");
+  app       — имя секции .Values с метаданными и оверлеем чарта
+              (например "seaweedfs");
+  ctx       — корневой контекст umbrella-чарта (.).
+
+Файл values/<chart>.yaml — полная копия default values.yaml дочернего чарта,
+поэтому его структура совпадает с чартом. Файл прогоняется через `tpl` в
+контексте umbrella-чарта: так общие значения подставляются из `common.*`
+без дублирования и без кода-маппинга по путям дочернего чарта.
+
+Поверх отрендеренного файла накладывается оверлей <app>.values
+(mergeOverwrite): секреты и точечные правки из values.local.yaml.
+Внимание: списки mergeOverwrite заменяет целиком, не поэлементно.
+*/}}
+{{- define "argocd.childValues" -}}
+{{- $ctx := .ctx -}}
+{{- $app := index $ctx.Values .app -}}
+{{- $rendered := tpl ($ctx.Files.Get .file) $ctx -}}
+{{- $values := fromYaml $rendered -}}
+{{- if not $values -}}
+{{- fail (printf "argocd.childValues: %s is empty or invalid YAML" .file) -}}
+{{- end -}}
+{{- with $app.values -}}
+{{- $values = mergeOverwrite $values . -}}
+{{- end -}}
+{{- toYaml $values -}}
+{{- end }}
+
+{{/*
 Общие helm.values для приложения iceberg-metastore (OCI-чарт GitFlic).
-Все значения собираются из блока common.* — единый источник для обоих чартов.
-Доп. значения .Values.icebergMetastore.values накладываются поверх (mergeOverwrite).
+Источник — values/iceberg-metastore.yaml, оверлей — icebergMetastore.values.
 */}}
 {{- define "argocd.iceberg-metastore.values" -}}
-{{- $common := .Values.common -}}
-{{- $ic := .Values.icebergMetastore -}}
-{{- $jdbcPassword := $common.postgres.password -}}
-{{- $yaml := dict
-  "image" (dict
-    "repository" $ic.image.repository
-    "tag" $ic.image.tag
-    "pullPolicy" "IfNotPresent"
-  )
-  "imagePullSecrets" (list (dict "name" $common.imagePullSecret))
-  "service" (dict "type" "ClusterIP" "port" 8181)
-  "catalog" (dict
-    "jdbc" (dict "port" 5432 "database" $common.postgres.database "user" $common.postgres.user "password" $jdbcPassword)
-    "s3" (dict
-      "endpoint" $common.s3.endpoint
-      "accessKeyId" $common.s3.accessKey
-      "secretAccessKey" $common.s3.secretKey
-      "pathStyleAccess" true
-      "region" $common.s3.region
-    )
-    "warehouse" (printf "s3://%s/warehouse" $common.s3.bucket)
-  )
-  "postgres" (dict
-    "enabled" true
-    "storage" (dict "size" $common.postgres.storageSize "storageClass" $common.storageClass)
-  )
--}}
-{{- if $ic.values }}
-{{- $yaml = mergeOverwrite $yaml $ic.values }}
-{{- end }}
-{{- toYaml $yaml -}}
+{{- include "argocd.childValues" (dict "file" "values/iceberg-metastore.yaml" "app" "icebergMetastore" "ctx" .) -}}
 {{- end }}
 
 {{/*
 Общие helm.values для приложения seaweedfs (S3-совместимый warehouse).
-Тоже собираются из common.* (S3-ключи, бакет, PVC, imagePullSecret).
-Доп. значения .Values.seaweedfs.values накладываются поверх.
+Источник — values/seaweedfs.yaml, оверлей — seaweedfs.values.
 */}}
 {{- define "argocd.seaweedfs.values" -}}
-{{- $common := .Values.common -}}
-{{- $sw := .Values.seaweedfs -}}
-{{- $yaml := dict
-  "global" (dict
-    "imagePullSecrets" (list (dict "name" $common.imagePullSecret))
-  )
-  "master" (dict
-    "data" (dict "type" "persistentVolumeClaim" "size" $common.seaweedfsStorage.master "storageClass" $common.storageClass)
-  )
-  "volume" (dict
-    "dataDirs" (list (dict
-      "name" "data1"
-      "type" "persistentVolumeClaim"
-      "size" $common.seaweedfsStorage.volume
-      "storageClass" $common.storageClass
-      "maxVolumes" 32
-    ))
-  )
-  "filer" (dict
-    "data" (dict "type" "persistentVolumeClaim" "size" $common.seaweedfsStorage.filer "storageClass" $common.storageClass)
-  )
-  "s3" (dict
-    "enabled" true
-    "enableAuth" true
-    "credentials" (dict
-      "admin" (dict "accessKey" $common.s3.accessKey "secretKey" $common.s3.secretKey)
-    )
-    "createBuckets" (list (dict "name" $common.s3.bucket))
-  )
--}}
-{{- if $sw.values }}
-{{- $yaml = mergeOverwrite $yaml $sw.values }}
-{{- end }}
-{{- toYaml $yaml -}}
+{{- include "argocd.childValues" (dict "file" "values/seaweedfs.yaml" "app" "seaweedfs" "ctx" .) -}}
 {{- end }}

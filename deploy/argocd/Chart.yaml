@@ -3,12 +3,16 @@ name: argocd-iceberg-metastore
 description: |
   Umbrella chart (app-of-apps) for ArgoCD: deploys the Apache Iceberg REST
   metastore from the GitFlic OCI helm chart together with SeaweedFS
-  (S3-compatible object storage). Both child charts reference shared values
-  defined once under `common.*`.
+  (S3-compatible object storage). Each child chart has its own values file
+  under `values/` (structure identical to the child chart's default
+  values.yaml); only truly shared settings live under `common.*`.
 type: application
 
 # Chart version.
-version: 0.1.0
+# 0.2.0 — breaking: child chart values moved to values/<chart>.yaml,
+# common.postgres.* / common.seaweedfsStorage.* / icebergMetastore.image.*
+# were removed.
+version: 0.2.0
 
 # Iceberg version the metastore image is built from.
 appVersion: "1.12.0"

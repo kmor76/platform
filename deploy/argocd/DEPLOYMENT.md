@@ -194,12 +194,26 @@ cp deploy/argocd/values.example.yaml deploy/argocd/values.local.yaml
 $EDITOR deploy/argocd/values.local.yaml
 ```
 
-Здесь заполняется секретное: `s3.accessKey`, `s3.secretKey` (≥ 8 символов),
-`postgres.password`. Остальное (namespace, бакет, endpoint, PVC, storageClass)
-по умолчанию уже задано в `values.yaml`.
+Здесь заполняется секретное: `common.s3.accessKey`, `common.s3.secretKey`
+(≥ 8 символов) и `icebergMetastore.values.catalog.jdbc.password`.
+
+Остальное задаётся в файлах values дочерних чартов и повторяет структуру их
+`values.yaml`:
+
+- `deploy/argocd/values/iceberg-metastore.yaml` — образ/тег, ingress,
+  PostgreSQL, `catalog.*`;
+- `deploy/argocd/values/seaweedfs.yaml` — PVC master/volume/filer, `s3.*`,
+  реплики;
+- `deploy/argocd/values.yaml` — только общее (`common.*`): namespace,
+  storageClass, imagePullSecret, S3-endpoint/бакет/регион и версии чартов.
 
 > **Важно:** `values.local.yaml` содержит секреты — **не коммитить** в git.
 > Рекомендуется добавить в `.gitignore` строку `deploy/argocd/values.local.yaml`.
+>
+> **Миграция с чарта 0.1.0:** ключи `common.postgres.*`,
+> `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
+> PostgreSQL переносится в
+> `icebergMetastore.values.catalog.jdbc.password`.
 
 ---
 
@@ -271,8 +285,10 @@ argocd app create iceberg-umbrella \
 1. **`--helm-set`** — задать только секретные значения по одному:
    ```bash
    --helm-set common.s3.accessKey=... --helm-set common.s3.secretKey=... \
-   --helm-set common.postgres.password=...
+   --helm-set icebergMetastore.values.catalog.jdbc.password=...
    ```
+   Точки в пути трактуются как вложенность, поэтому пароль дочернего чарта
+   задаётся именно так (это путь внутри `valuesObject` umbrella-чарта).
 2. **Отдельный приватный репозиторий** с `values.local.yaml` + `--values` —
    файл должен лежать в git-репо, доступном repo-server'у ArgoCD.
 

@@ -22,7 +22,8 @@ spec:
     targetRevision: {{ .Values.seaweedfs.targetRevision }}
     helm:
       releaseName: {{ .Values.seaweedfs.releaseName }}
-      # Значения собраны из common.* (см. templates/_helpers.tpl).
+      # Значения: values/seaweedfs.yaml (структура чарта) + оверлей
+      # seaweedfs.values (см. templates/_helpers.tpl).
       values: |-
 {{ include "argocd.seaweedfs.values" . | indent 8 }}
 

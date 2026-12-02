@@ -2,13 +2,16 @@
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **Apache Iceberg
 REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
-(S3-совместимый warehouse). Оба чарта ссылаются на **общие переменные**,
-определённые один раз в блоке `common.*`.
+(S3-совместимый warehouse).
 
-| Приложение | Источник | Версия |
-|---|---|---|
-| `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci` (chart `iceberg-metastore`) | `0.1.1` |
-| `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` (chart `seaweedfs`) | `4.53.0` |
+Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
+структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
+только действительно общие значения (`common.*`) и описания источников.
+
+| Приложение | Источник | Версия | Values |
+|---|---|---|---|
+| `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.1` | `values/iceberg-metastore.yaml` |
+| `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` (chart `seaweedfs`) | `4.53.0` | `values/seaweedfs.yaml` |
 
 Что рендерит чарт:
 
@@ -17,18 +20,59 @@ REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
 - два `Application`: `seaweedfs` (sync-wave 1) и `iceberg-metastore`
   (sync-wave 2), с автоматическим синком (`prune`, `selfHeal`).
 
-## Общие переменные
+## Структура values
 
-Блок `common.*` в `values.yaml` — единый источник. Из него шаблоны
-(`templates/_helpers.tpl`) собирают `helm.values` каждого приложения:
+```
+deploy/argocd/
+├── values.yaml                    # только общее: common.*, источники, syncPolicy
+├── values/
+│   ├── iceberg-metastore.yaml     # values чарта iceberg-metastore (полная копия дефолтов)
+│   └── seaweedfs.yaml             # values чарта seaweedfs (полная копия дефолтов)
+├── values.example.yaml            # пример оверлея с реальными значениями
+├── values.local.yaml              # локальный оверлей (НЕ в git)
+└── templates/
+    ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
+    ├── namespace.yaml
+    ├── project.yaml
+    ├── seaweedfs-app.yaml
+    └── iceberg-metastore-app.yaml
+```
+
+Файлы в `values/` — **templated values**: они прогоняются через `tpl` в
+контексте umbrella-чарта, поэтому общие значения подставляются ссылками вида
+`{{ .Values.common.s3.endpoint }}`. Структура файла при этом 1:1 совпадает с
+`values.yaml` дочернего чарта: параметр задаётся на своём «родном» пути
+(`catalog.s3.*`, `master.data.*`, `s3.createBuckets` и т. д.), а не через
+самодельный маппинг в хелперах.
+
+Правки, сделанные относительно upstream, помечены в файлах комментарием
+`LOCAL:`.
+
+### Общие переменные (`common.*`)
+
+Единственный источник для того, что действительно общее:
 
 - **S3** (`accessKey`, `secretKey`, `bucket`, `region`, `endpoint`) —
   используются SeaweedFS (`s3.credentials.admin`, `s3.createBuckets`) и
   Iceberg (`catalog.s3.*`, `catalog.warehouse = s3://<bucket>/warehouse`);
-- **PostgreSQL** (`database`, `user`, `password`, `storageSize`) — для
-  встроенного в iceberg-чарт JdbcCatalog backend;
-- **PVC SeaweedFS** (`seaweedfsStorage.master/volume/filer`);
-- **StorageClass**, **imagePullSecret**, **namespace**.
+- **imagePullSecret** — `iceberg-metastore` (`imagePullSecrets`) и
+  `seaweedfs` (`global.imagePullSecrets`);
+- **StorageClass** — во все PVC обоих чартов;
+- **namespace**, **project**.
+
+Всё остальное (образ и тег iceberg, PVC-размеры SeaweedFS, PostgreSQL) —
+в файлах соответствующих дочерних чартов, потому что это не общие значения.
+
+### Оверлеи и секреты
+
+Секреты в git не хранятся: в файлах `values/*.yaml` стоят плейсхолдеры
+`CHANGE_ME`, реальные значения задаются в `values.local.yaml` через оверлеи
+`icebergMetastore.values` и `seaweedfs.values` (структура — как у дочернего
+чарта). Оверлей накладывается поверх отрендеренного файла через
+`mergeOverwrite`.
+
+> Списки (`volume.dataDirs`, `ingress.hosts`, ...) `mergeOverwrite` заменяет
+> целиком, а не поэлементно.
 
 ## Предпосылки
 
@@ -72,7 +116,28 @@ helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
 `path` = `deploy/argocd`, `type` = `helm`, и то же значение `values`.
 
+> **Миграция с версии чарта 0.1.0.** `common.postgres.*`,
+> `common.seaweedfsStorage.*` и `icebergMetastore.image.*` удалены. Пароль
+> PostgreSQL теперь задаётся как `icebergMetastore.values.catalog.jdbc.password`,
+> размеры PVC SeaweedFS — в `values/seaweedfs.yaml`, образ — в
+> `values/iceberg-metastore.yaml`. Старые ключи в `values.local.yaml`
+> игнорируются, их нужно перенести.
+
 ArgoCD сам синкает приложения; порядок обеспечивается sync-wave.
+
+## Обновление версии дочернего чарта
+
+1. Изменить `targetRevision` в `values.yaml`.
+2. Обновить `values/<chart>.yaml` под новый `values.yaml` чарта. Сверка:
+
+   ```bash
+   deploy/argocd/scripts/sync-child-values.sh seaweedfs 4.54.0
+   deploy/argocd/scripts/sync-child-values.sh iceberg-metastore 0.2.0
+   ```
+
+   Скрипт ничего не перезаписывает: он скачивает upstream-чарт и печатает
+   diff «upstream defaults vs наш файл». Перенесите изменения вручную,
+   сохранив строки, помеченные `LOCAL:`.
 
 ## Проверка после синка
 
