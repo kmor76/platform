@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: {{ .Values.jupyterHub.releaseName }}
+  name: jupyterhub
   namespace: {{ include "argocd.tenant.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
@@ -18,16 +18,23 @@ spec:
   # Разрешающий проект (templates/project.yaml).
   project: {{ .Values.common.project }}
 
-  # Источник: публичный helm-репозиторий JupyterHub.
+  # Источник: публичный Helm-репозиторий JupyterHub.
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
+  # параметры развёртывания, а не работа приложения.
   source:
-    repoURL: {{ .Values.jupyterHub.repoURL }}
-    chart: {{ .Values.jupyterHub.chart }}
-    targetRevision: {{ .Values.jupyterHub.targetRevision }}
+    repoURL: https://hub.jupyter.org/helm-chart
+    chart: jupyterhub
+    # 4.3.5: hub и singleuser несут jupyterhub 5.4.6 (проверено), логин
+    # работает. Версии hub/singleuser совпадают; при смене версии чарта
+    # сверьте values/jupyterhub.yaml скриптом scripts/sync-child-values.sh и
+    # пересоберите singleuser-образ под ту же версию jupyterhub.
+    targetRevision: 4.3.5
     helm:
-      releaseName: {{ .Values.jupyterHub.releaseName }}
-      # Значения собраны из common.* (см. templates/_helpers.tpl).
+      releaseName: jupyterhub
+      # Значения: values/jupyterhub.yaml (структура чарта) + оверлей
+      # jupyterHub.values (см. templates/_helpers.tpl).
       values: |-
-{{ include "argocd.tenant.jupyterhub.values" . | indent 8 }}
+{{ include "argocd.jupyterhub.values" . | indent 8 }}
 
   destination:
     server: https://kubernetes.default.svc
@@ -35,11 +42,14 @@ spec:
 
   syncPolicy:
     automated:
-      prune: {{ .Values.syncPolicy.automated.prune }}
-      selfHeal: {{ .Values.syncPolicy.automated.selfHeal }}
+      prune: true
+      selfHeal: true
     syncOptions:
-      {{- toYaml .Values.syncPolicy.syncOptions | nindent 6 }}
-    {{- with .Values.syncPolicy.retry }}
+      - CreateNamespace=true
+      - ServerSideApply=true
     retry:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

@@ -14,10 +14,12 @@ common:
     # >32-символьная случайная hex-строка (openssl rand -hex 32).
     proxySecretToken: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
-# Доп. значения чарта jupyterhub (накладываются поверх дефолтов values.yaml).
+# Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
+# Здесь обычно только секреты и разовые переопределения — постоянные
+# настройки приложения правьте в values/jupyterhub.yaml.
 jupyterHub:
-  values:
-    hub:
-      config:
-        JupyterHub:
-          admin_access: true
+  values: {}
+    # hub:
+    #   config:
+    #     JupyterHub:
+    #       admin_access: true

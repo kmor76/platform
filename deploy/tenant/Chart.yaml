@@ -2,15 +2,21 @@ apiVersion: v2
 name: argocd-tenant
 description: |
   Umbrella chart (app-of-apps) для ArgoCD: разворачивает JupyterHub
-  (интерактивные ноутбуки) в tenant-неймспейсе. Детские чарты ссылаются на
-  общие переменные, определённые один раз под `common.*`.
+  (интерактивные ноутбуки) в tenant-неймспейсе. Values дочернего чарта
+  лежат в отдельном файле values/<chart>.yaml (структура идентична default
+  values.yaml чарта); в общем values.yaml остались только действительно
+  общие настройки под `common.*`.
 type: application
 
 # Chart version.
-version: 0.1.0
-
-# Версия tenant-стека (не связана с версией чарта jupyterhub).
-appVersion: "0.1.0"
+# 0.2.0 — breaking: values чарта jupyterhub перенесены в
+# values/jupyterhub.yaml с подстановками common.*; метаданные деплоймента
+# (repoURL/chart/targetRevision/releaseName) и syncPolicy перенесены из
+# values.yaml в templates/jupyterhub-app.yaml; AppProject.sourceRepos = "*";
+# common.* больше не содержит прикладных значений (defaultUrl, образ,
+# serviceAccount, networkPolicy, hub.config) — они переехали в
+# values/jupyterhub.yaml.
+version: 0.2.0
 
 keywords:
   - argocd
@@ -20,4 +26,5 @@ keywords:
   - jupyterhub
   - notebooks
 
-home: https://gitflic.ru/kmor76/platform
+maintainers:
+  - name: kmor76

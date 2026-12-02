@@ -6,9 +6,11 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
 spec:
-  # Разрешённые источники чартов.
+  # Разрешённые источники чартов. "*" — как в deploy/core: репозиторий чарта
+  # уже зарегистрирован в ArgoCD, а конкретный URL задан в
+  # templates/jupyterhub-app.yaml.
   sourceRepos:
-    - {{ .Values.jupyterHub.repoURL }}
+    - "*"
 
   # Разрешённые destination: только указанный namespace кластера.
   destinations:

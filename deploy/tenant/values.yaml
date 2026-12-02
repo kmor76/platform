@@ -4,8 +4,21 @@
 # Чарт рендерит одно ArgoCD Application:
 #   jupyterhub — интерактивные ноутбуки.
 #
-# ОБЩИЕ ПЕРЕМЕННЫЕ определены один раз в блоке `common.*` и подставляются в
-# helm.values приложения шаблоном templates/_helpers.tpl.
+# Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
+# управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
+# syncPolicy), задано прямо в манифесте Application:
+#
+#   templates/jupyterhub-app.yaml
+#
+# Values самого чарта jupyterhub вынесены в отдельный файл и повторяют
+# структуру его default values.yaml:
+#
+#   values/jupyterhub.yaml   — values чарта jupyterhub 4.3.5.
+#
+# Файл рендерится в templates/_helpers.tpl (через `tpl`), поэтому в нём можно
+# ссылаться на общий блок `common.*`. Дополнительные/секретные значения
+# задаются оверлеем `jupyterHub.values` (см. values.example.yaml) и
+# накладываются поверх (mergeOverwrite).
 #
 # Секретные значения (proxy.secretToken) НЕ хранятся в git: здесь плейсхолдер
 # CHANGE_ME_32PLUS_HEX. Реальные значения задавайте оверлеем values.local.yaml
@@ -17,96 +30,34 @@ common:
   namespace: tenant
   # Имя AppProject (создаётся этим umbrella-чартом).
   project: tenant
-  # StorageClass для PVC биндов JupyterHub по умолчанию (пусто -> дефолтная).
+  # StorageClass для PVC JupyterHub (пусто -> дефолтная).
+  # Проставляется в singleuser.storage.dynamic.storageClass.
   storageClass: ""
   # Имя imagePullSecret для приватных образов (пусто -> не используется).
+  # Проставляется в top-level imagePullSecrets чарта jupyterhub.
   imagePullSecret: ""
 
   # --- Секреты JupyterHub (переопределяются в values.local.yaml) ----------
   jupyterhub:
-    # proxy.secretToken: случайная hex-строка >= 32 символов (обязательна).
+    # proxy.secretToken: случайная hex-строка >= 32 символов (обязательна:
+    # без неё чарт генерирует новый токен при каждом рендере -> OutOfSync).
     proxySecretToken: CHANGE_ME_32PLUS_HEX
 
 # -------------------------------------------------------------------------------
-# Источник и версия чарта jupyterhub.
+# Оверлей values дочернего чарта (структура — как у самого чарта).
+# Накладывается поверх values/jupyterhub.yaml через mergeOverwrite.
+# Внимание: списки заменяются целиком, не поэлементно.
 # -------------------------------------------------------------------------------
 
 jupyterHub:
-  # Публичный helm-репозиторий JupyterHub.
-  repoURL: https://hub.jupyter.org/helm-chart
-  chart: jupyterhub
-  # Стабильная версия: и hub, и singleuser несут jupyterhub 5.4.6 (проверено),
-  # логин работает ("все хорошо"). Версии hub/singleuser совпадают.
-  targetRevision: 4.3.5
-  # Helm release name (по умолчанию = имя Application).
-  releaseName: jupyterhub
-  # Дополнительные значения чарта jupyterhub. Накладываются поверх всего,
-  # что собрал _helpers.tpl (см. templates/_helpers.tpl и README.md).
-  values:
-    proxy:
-      service:
-        type: ClusterIP
-    singleuser:
-      defaultUrl: /lab
-      image:
-        # Кастомный singleuser-образ весит на k8s-singleuser-sample:4.3.5
-        # (та же версия jupyterhub, что у hub — см. images/singleuser-pyspark-iceberg),
-        # плюс содержит PySpark + Iceberg.
-        name: registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg
-        tag: 0.2.0
-      # ServiceAccount с правами на создание подов — нужен для Spark-on-K8s
-      # (templates/spark-rbac.yaml). Токен по умолчанию НЕ монтируется
-      # (KubeSpawner: automount_service_account_token=False), поэтому включаем.
-      serviceAccountName: spark
-      networkPolicy:
-        # Чарт по умолчанию блокирует egress singleuser-подов до приватных
-        # диапазонов (ClusterIP сервисов), поэтому из ноутбуков нет доступа к
-        # iceberg-metastore.core:8181. Открываем исходящие до всех приватных IP
-        # (гораздо шире, но проще для dev). Для точечного доступа используйте
-        # singleuser.networkPolicy.egress с namespaceSelector.
-        egressAllowRules:
-          privateIPs: true
-        # Spark-on-K8s: в режиме master=k8s драйвер живёт в поде ноутбука, а
-        # экзекьюторы (отдельные поды) должны входящими подключиться к драйверу
-        # по RPC/BlockManager/UI. Штатный ingress-правило чарта разрешает только
-        # порт 8888, поэтому явно открываем порты драйвера. Порты фиксированы в
-        # ноутбуке (spark.driver.port=7078, spark.blockManager.port=7079,
-        # spark.ui.port=4040), чтобы правило было детерминированным.
-        ingress:
-          - ports:
-              - port: 7078
-                protocol: TCP
-              - port: 7079
-                protocol: TCP
-              - port: 4040
-                protocol: TCP
-    hub:
-      config:
-        JupyterHub:
-          # dummy — для dev; для реального использования включите OAuth
-          # (например hub.config.GoogleOAuthenticator) и уберите admin_access.
-          authenticator_class: dummy
-        # Монтировать токен ServiceAccount `spark` в под ноутбука (Spark-on-K8s).
-        KubeSpawner:
-          automount_service_account_token: true
-
-# -------------------------------------------------------------------------------
-# Синк приложения ArgoCD.
-# -------------------------------------------------------------------------------
-syncPolicy:
-  automated:
-    prune: true
-    selfHeal: true
-  syncOptions:
-    - CreateNamespace=true
-    - ServerSideApply=true
-  retry:
-    limit: 10
-    backoff:
-      duration: 30s
-      factor: 2
-      maxDuration: 10m
+  # Секреты и точечные правки, не требующие отдельного коммита:
+  values: {}
+    # singleuser:
+    #   memory:
+    #     guarantee: 2G
+    #     limit: 4G
 
 argocd:
   # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).
+  # Параметр control-plane, но оставлен в values для переопределения --set.
   namespace: argocd

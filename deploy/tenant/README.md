@@ -3,45 +3,83 @@
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **JupyterHub**
 (интерактивные ноутбуки) в tenant-неймспейсе.
 
-| Приложение | Источник | Версия |
-|---|---|---|
-| `jupyterhub` | `https://hub.jupyter.org/helm-chart` (chart `jupyterhub`) | `4.4.5` |
+Values чарта jupyterhub лежат в **отдельном файле** и повторяют структуру
+default `values.yaml` этого чарта. В общем `values.yaml` остались только
+значения, влияющие на работу приложения (`common.*`) и оверлеи.
+Всё, что управляет развёртыванием (источник, версия, releaseName,
+`syncPolicy`), задано в манифесте `templates/jupyterhub-app.yaml`.
+
+| Приложение | Источник | Версия | Values | Где задан источник |
+|---|---|---|---|---|
+| `jupyterhub` | `https://hub.jupyter.org/helm-chart` (chart `jupyterhub`) | `4.3.5` | `values/jupyterhub.yaml` | `templates/jupyterhub-app.yaml` |
 
 Что рендерит чарт:
 
 - `Namespace` (по умолчанию `tenant`);
-- `AppProject` `tenant` (разрешённые источники и destination);
+- `AppProject` `tenant` (разрешённые источники и destination; `sourceRepos: "*"`);
 - `Application jupyterhub` (sync-wave 1) с автоматическим синком
-  (`prune`, `selfHeal`).
+  (`prune`, `selfHeal`);
+- `ServiceAccount`/`Role`/`RoleBinding` `spark` — RBAC для Spark-on-K8s
+  (`templates/spark-rbac.yaml`).
 
 > StarRocks НЕ входит в этот umbrella. Если понадобится — добавьте его
 > по образцу «как добавить чарт» ниже.
 
+## Структура
+
+```
+deploy/tenant/
+  values.yaml                 # common.* + оверлеи (jupyterHub.values)
+  values/jupyterhub.yaml      # копия default values.yaml чарта jupyterhub 4.3.5
+  values.example.yaml         # шаблон для values.local.yaml (не коммитится)
+  scripts/sync-child-values.sh# сверка values/<chart>.yaml с upstream
+  templates/
+    _helpers.tpl              # сборка helm.values (argocd.childValues)
+    jupyterhub-app.yaml       # Application: источник/версия/releaseName/syncPolicy
+    project.yaml              # AppProject
+    namespace.yaml            # Namespace
+    spark-rbac.yaml           # RBAC для Spark-on-K8s
+```
+
 ## Общие переменные
 
-Блок `common.*` в `values.yaml` — единый источник. Из него шаблон
-`templates/_helpers.tpl` собирает `helm.values` приложения:
+Блок `common.*` в `values.yaml` — единый источник. В `values/jupyterhub.yaml`
+он подставляется на «родных» путях чарта (файл рендерится через `tpl`):
 
-- `common.namespace`, `common.project`;
-- `common.storageClass`, `common.imagePullSecret`;
-- `common.jupyterhub.proxySecretToken` — обязательный секрет JupyterHub.
+| `common.*` | Куда попадает |
+|---|---|
+| `common.namespace` | namespace для Namespace/Application/SPARK RBAC и `spec.destination.namespace` |
+| `common.project` | имя AppProject и `spec.project` приложения |
+| `common.storageClass` | `singleuser.storage.dynamic.storageClass` (пусто → `null`, т.е. дефолтная) |
+| `common.imagePullSecret` | top-level `imagePullSecrets` (пусто → `[]`) |
+| `common.jupyterhub.proxySecretToken` | `proxy.secretToken` (обязателен) |
 
 Секреты (`proxySecretToken`) в git не хранятся — задаются оверлеем
-`values.local.yaml` (см. `values.example.yaml`).
+`values.local.yaml` (см. `values.example.yaml`). Токен обязателен: без него
+чарт генерирует новый `randAlphaNum 64` при каждом рендере, и ArgoCD вечно
+показывает OutOfSync.
+
+Остальные настройки jupyterhub (образ, `defaultUrl`, `hub.config`,
+`networkPolicy`, ресурсы, ingress…) задаются в `values/jupyterhub.yaml` на
+путях самого чарта. Места, отличающиеся от upstream, помечены комментарием
+`LOCAL:`. Разовые/секретные правки без коммита — оверлей `jupyterHub.values`.
 
 ## Spark-on-Kubernetes: RBAC и сеть
 
 Чтобы из ноутбука можно было запускать Spark в режиме `master=k8s://`
 (драйвер в поде ноутбука, экзекьюторы — отдельные поды), чарт дополнительно
 создаёт `templates/spark-rbac.yaml` (ServiceAccount `spark` + Role/RoleBinding
-`spark-driver` в рамках namespace) и включает в `singleuser`:
+`spark-driver` в рамках namespace) и включает в `values/jupyterhub.yaml`:
 
-- `serviceAccountName: spark` и `KubeSpawner.automount_service_account_token: true`
+- `singleuser.serviceAccountName: spark` и
+  `hub.config.KubeSpawner.automount_service_account_token: true`
   — иначе токен SA в под ноутбука не монтируется (kubespawner по умолчанию его
   не монтирует) и Spark не сможет создавать поды;
-- `networkPolicy.ingress` на порты `7078/7079/4040` — экзекьюторы должны
-  входящими подключиться к драйверу; штатное правило чарта разрешает только
-  порт `8888`.
+- `singleuser.networkPolicy.ingress` на порты `7078/7079/4040` — экзекьюторы
+  должны входящими подключиться к драйверу; штатное правило чарта разрешает
+  только порт `8888`;
+- `singleuser.networkPolicy.egressAllowRules.privateIPs: true` — доступ из
+  ноутбука к `iceberg-metastore.core:8181`.
 
 Пример — `images/singleuser-pyspark-iceberg/examples/iceberg-rest-k8s.ipynb`.
 
@@ -54,7 +92,11 @@ Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
    ```
 3. (Необязательно) в namespace создан imagePullSecret, если образы приватные;
-   имя задаётся через `common.imagePullSecret`.
+   имя задаётся через `common.imagePullSecret`, например:
+   ```bash
+   kubectl -n tenant create secret docker-registry regcred \
+     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
+   ```
 
 ## Установка
 
@@ -100,14 +142,13 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git --name platform
 автоматически). Секреты (`values.local.yaml`) передаём через `--values-literal-file`:
 
 ```bash
-# Важно: --revision должен указывать на ветку, где лежит deploy/tenant
 argocd app create tenant-umbrella \
   --repo https://gitflic.ru/project/kmor76/platform.git \
   --path deploy/tenant \
   --project default \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
-  --revision feat/tenant-umbrella \
+  --revision master \
   --sync-policy automated --auto-prune --self-heal \
   --values-literal-file /work/deploy/tenant/values.local.yaml
 ```
@@ -125,10 +166,26 @@ argocd app sync tenant-umbrella   # создаст Namespace, AppProject, Applic
 argocd app list | grep -E 'tenant|jupyter'
 ```
 
+## Обновление версии jupyterhub
+
+1. Поднимите версию в `templates/jupyterhub-app.yaml` (`targetRevision`).
+2. Сверьте наш файл с upstream-дефолтами новой версии:
+   ```bash
+   deploy/tenant/scripts/sync-child-values.sh jupyterhub <version>
+   ```
+   Скрипт ничего не перезаписывает: он печатает diff «upstream defaults vs
+   `values/jupyterhub.yaml`». Перенесите в `values/jupyterhub.yaml` значимые
+   изменения, сохранив пометки `LOCAL:`.
+3. **Выровняйте образ ноутбука**: singleuser-образ должен нести ТУ ЖЕ версию
+   jupyterhub, что hub. После смены версии пересоберите
+   `images/singleuser-pyspark-iceberg` и обновите `singleuser.image.tag` в
+   `values/jupyterhub.yaml` (иначе «Redirect loop detected»).
+4. `helm lint` + `helm template` → коммит → sync.
+
 ## Устранение неполадок
 
 - **`additional properties 'auth' not allowed` / `'storageClass' not allowed`** —
-  свежие версии jupyterhub (4.4.x) валидируют values по схеме: нет топ-левел `auth`
+  версии jupyterhub 4.4+ валидируют values по схеме: нет топ-левел `auth`
   (используйте `hub.config.JupyterHub.authenticator_class`) и `storageClass`
   кладётся в `singleuser.storage.dynamic.storageClass`. Чарт в этом репозитории
   уже соответствует схеме.
@@ -143,24 +200,31 @@ argocd app list | grep -E 'tenant|jupyter'
   ```
 - **`500 Internal Server Error` / «Redirect loop detected. Notebook has jupyterhub
   X, but the Hub expects Y»** — singleuser-образ должен содержать ТУ ЖЕ версию
-  jupyterhub, что hub-образ. `k8s-hub:4.4.5` собирает jupyterhub 5.5.5, а обычные
-  `jupyter/base-notebook` несут jupyterhub 4.x → конфликт. По умолчанию в чарте
-  `singleuser.image` = `quay.io/jupyterhub/k8s-singleuser-sample:4.4.5`
-  (совместимый). Чтобы вернуть базовый notebook — выровняйте hub на совместимую
-  версию (например `hub.image.tag` в 4.x) и уберите override `singleuser.image`.
+  jupyterhub, что hub-образ. `k8s-hub:4.3.5` собирает jupyterhub 5.4.6;
+  `singleuser-pyspark-iceberg:0.2.0` собран на базе
+  `k8s-singleuser-sample:4.3.5` и совместим. При смене версии чарта
+  пересоберите образ (см. раздел выше). Чтобы вернуть базовый notebook —
+  выровняйте hub на совместимую версию и уберите override `singleuser.image`.
+- **`OutOfSync` без видимых изменений** — проверьте, что
+  `common.jupyterhub.proxySecretToken` задан: при пустом значении чарт
+  генерирует новый токен при каждом рендере.
 
 ## Как добавить ещё один Helm-чарт в umbrella
 
-Проще всего повторить паттерн из `deploy/README.md` (раздел «Как добавить ещё
-один Helm-чарт»). Коротко:
+Паттерн тот же, что в `deploy/core` (подробнее — `deploy/README.md`,
+раздел «Как добавить ещё один Helm-чарт»):
 
-1. Добавьте источник в `values.yaml` (например `starrocks: { repoURL: ...,
-   chart: ..., targetRevision: ... }`).
-2. Соберите его `helm.values` из `common.*` в `_helpers.tpl`.
-3. Создайте `templates/<name>-app.yaml` по образцу `jupyterhub-app.yaml`
-   (в т.ч. `sync-wave: "2"`, чтобы он шёл после JupyterHub).
-4. Разрешите источник в `templates/project.yaml` → `spec.sourceRepos` и
-   при необходимости cluster-ресурсы в `clusterResourceWhitelist`.
+1. Положите default `values.yaml` нового чарта в `values/<chart>.yaml`
+   (структура — как у чарта), подставьте общие значения ссылками на
+   `common.*`.
+2. Добавьте секцию-оверлей в `values.yaml` (`<chart>: { values: {} }`).
+3. Создайте `templates/<chart>-app.yaml` по образцу `jupyterhub-app.yaml`:
+   `repoURL`/`chart`/`targetRevision`/`releaseName`/`syncPolicy` — константами,
+   `values` — `include "argocd.childValues"` (обёртка — в `_helpers.tpl`).
+4. `templates/project.yaml`: `sourceRepos` уже `"*"`; при необходимости
+   разрешите cluster-ресурсы в `clusterResourceWhitelist`.
+5. Добавьте чарт в `scripts/sync-child-values.sh` (ветка `case` с его
+   репозиторием).
 
 > Подсказка: для чартов с cluster-ресурсами (CRD/операторы) добавляйте их в
 > `spec.clusterResourceWhitelist` проекта, как это сделано в
