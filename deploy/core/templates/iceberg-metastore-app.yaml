@@ -12,7 +12,7 @@ metadata:
   finalizers:
     - resources-finalizer.argoproj.io
 spec:
-  # Разрешающий проект (deploy/argocd/templates/project.yaml).
+  # Разрешающий проект (deploy/core/templates/project.yaml).
   project: {{ .Values.common.project }}
 
   # Источник: OCI Helm-чарт, опубликованный в реестре GitFlic.

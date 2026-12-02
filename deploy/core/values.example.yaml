@@ -2,7 +2,7 @@
 # Пример оверлея с реальными значениями. Скопируйте в values.local.yaml
 # (файл исключён из git) и передайте при рендере/установке umbrella:
 #
-#   helm template deploy/argocd -f values.local.yaml | kubectl apply -f -
+#   helm template deploy/core -f values.local.yaml | kubectl apply -f -
 #
 # Здесь задаются только общие значения (common.*) и оверлеи values дочерних
 # чартов. Дефолты самих чартов лежат в values/iceberg-metastore.yaml и

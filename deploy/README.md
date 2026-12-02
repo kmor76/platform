@@ -1,6 +1,6 @@
 # deploy — развёртывание через ArgoCD
 
-В этой папке лежит **umbrella-чарт (app-of-apps)** `argocd/`, с помощью
+В этой папке лежит **umbrella-чарт (app-of-apps)** `core/`, с помощью
 которого ArgoCD разворачивает в Kubernetes:
 
 - **Apache Iceberg REST metastore** — из Helm-чарта, опубликованного в
@@ -24,7 +24,7 @@ Application как свои объекты и уже сам синкает (ск
 целевые Helm-чарты.
 
 ```
-deploy/argocd/ (Helm chart)
+deploy/core/ (Helm chart)
   │  helm template -> YAML
   ▼
 Namespace (iceberg) ─── AppProject (iceberg)
@@ -43,7 +43,7 @@ Namespace (iceberg) ─── AppProject (iceberg)
    SeaweedFS (master/volume/filer/s3)   Iceberg REST + PostgreSQL
 ```
 
-### Что именно рендерит чарт (`argocd/templates/`)
+### Что именно рендерит чарт (`core/templates/`)
 
 | Файл | Что создаёт |
 |---|---|
@@ -59,10 +59,10 @@ Values каждого дочернего чарта лежат в **отдель
 
 | Файл | Что содержит |
 |---|---|
-| `argocd/values/iceberg-metastore.yaml` | values чарта `iceberg-metastore` |
-| `argocd/values/seaweedfs.yaml` | values чарта `seaweedfs` |
-| `argocd/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
-| `argocd/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
+| `core/values/iceberg-metastore.yaml` | values чарта `iceberg-metastore` |
+| `core/values/seaweedfs.yaml` | values чарта `seaweedfs` |
+| `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
+| `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется обоими чартами — определено один раз в
 `common.*`:
@@ -81,7 +81,7 @@ common:
 ```
 
 Файлы в `values/` прогоняются через `tpl` (см.
-`argocd/templates/_helpers.tpl`), поэтому ссылаются на общее напрямую:
+`core/templates/_helpers.tpl`), поэтому ссылаются на общее напрямую:
 
 ```yaml
 # values/iceberg-metastore.yaml
@@ -136,24 +136,24 @@ S3-шлюз SeaweedFS, затем метастор, которому нужен 
 
 | Значение | Где править |
 |---|---|
-| Namespace, storageClass, imagePullSecret | `common.*` в `argocd/values.yaml` |
-| S3-ключи, pg-пароль (секреты) | **`argocd/values.local.yaml`** (не в git) |
-| Версии чартов, releaseName, `syncPolicy` | `argocd/templates/<chart>-app.yaml` |
-| Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `argocd/values/iceberg-metastore.yaml` |
-| Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `argocd/values/seaweedfs.yaml` |
+| Namespace, storageClass, imagePullSecret | `common.*` в `core/values.yaml` |
+| S3-ключи, pg-пароль (секреты) | **`core/values.local.yaml`** (не в git) |
+| Версии чартов, releaseName, `syncPolicy` | `core/templates/<chart>-app.yaml` |
+| Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `core/values/iceberg-metastore.yaml` |
+| Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `core/values/seaweedfs.yaml` |
 | Точечные правки/секреты чарта | оверлеи `icebergMetastore.values` / `seaweedfs.values` в `values.local.yaml` |
 
 ### 2.2. Стандартный цикл изменения
 
 ```bash
-cd deploy/argocd
+cd deploy/core
 
 # 1. Правьте нужное место:
-#    deploy/argocd/values.yaml                     — общее (common.*)
-#    deploy/argocd/values/iceberg-metastore.yaml   — iceberg-чарт
-#    deploy/argocd/values/seaweedfs.yaml           — seaweedfs-чарт
-#    deploy/argocd/templates/*-app.yaml            — версии/releaseName/syncPolicy
-#    deploy/argocd/values.local.yaml               — секреты (не в git)
+#    deploy/core/values.yaml                     — общее (common.*)
+#    deploy/core/values/iceberg-metastore.yaml   — iceberg-чарт
+#    deploy/core/values/seaweedfs.yaml           — seaweedfs-чарт
+#    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
+#    deploy/core/values.local.yaml               — секреты (не в git)
 $EDITOR values.yaml
 $EDITOR values/iceberg-metastore.yaml
 $EDITOR values/seaweedfs.yaml
@@ -174,7 +174,7 @@ helm template . -f values.local.yaml | kubectl apply -f -
 ### 2.3. Как поменять версию чарта или образ
 
 Например, обновить iceberg-чарт до `0.2.0` — в
-`argocd/templates/iceberg-metastore-app.yaml`:
+`core/templates/iceberg-metastore-app.yaml`:
 
 ```yaml
   source:
@@ -184,18 +184,18 @@ helm template . -f values.local.yaml | kubectl apply -f -
 ```
 
 Если в новой версии меняется образ (например `image.tag: 1.13.0`) — это
-`argocd/values/iceberg-metastore.yaml` → `image.tag`.
+`core/values/iceberg-metastore.yaml` → `image.tag`.
 
-Для SeaweedFS — `argocd/templates/seaweedfs-app.yaml`:
+Для SeaweedFS — `core/templates/seaweedfs-app.yaml`:
 
 ```yaml
     targetRevision: 4.54.0          # когда появится образ 4.54 на Docker Hub
 ```
 
-После смены версии сверьте `argocd/values/<chart>.yaml` с upstream:
+После смены версии сверьте `core/values/<chart>.yaml` с upstream:
 
 ```bash
-deploy/argocd/scripts/sync-child-values.sh seaweedfs 4.54.0
+deploy/core/scripts/sync-child-values.sh seaweedfs 4.54.0
 ```
 
 ### 2.4. Как поменять бакет/ключи
@@ -213,14 +213,14 @@ common:
 ### 2.5. Разворачивание из свежего клона
 
 ```bash
-cp deploy/argocd/values.example.yaml deploy/argocd/values.local.yaml
-$EDITOR deploy/argocd/values.local.yaml   # ключи S3, пароль postgres
+cp deploy/core/values.example.yaml deploy/core/values.local.yaml
+$EDITOR deploy/core/values.local.yaml   # ключи S3, пароль postgres
 
-helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 Предпосылки в кластере (ArgoCD, зарегистрированные репозитории, Secret
-`regcred`) описаны в `deploy/argocd/README.md`.
+`regcred`) описаны в `deploy/core/README.md`.
 
 ---
 
@@ -229,7 +229,7 @@ helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -
 Добавление нового чарта — например `my-service` из репозитория
 `https://charts.example.com` — состоит из 6 шагов.
 
-### Шаг 1. Добавить только оверлей в `argocd/values.yaml`
+### Шаг 1. Добавить только оверлей в `core/values.yaml`
 
 Источник и версия задаются в манифесте Application (шаг 4), поэтому в
 `values.yaml` нужна лишь секция для оверлея значений:
@@ -241,10 +241,10 @@ myService:
   values: {}
 ```
 
-### Шаг 2. Положить values чарта в `argocd/values/my-service.yaml`
+### Шаг 2. Положить values чарта в `core/values/my-service.yaml`
 
 Скопируйте default `values.yaml` нового чарта в
-`argocd/values/my-service.yaml` (структура — как у самого чарта) и
+`core/values/my-service.yaml` (структура — как у самого чарта) и
 подставьте общие значения ссылками на `common.*`:
 
 ```yaml
@@ -274,7 +274,7 @@ imagePullSecrets:
 {{- end }}
 ```
 
-### Шаг 4. Создать `argocd/templates/my-service-app.yaml`
+### Шаг 4. Создать `core/templates/my-service-app.yaml`
 
 Скопируйте по образцу `seaweedfs-app.yaml`. Источник, версия, releaseName и
 `syncPolicy` задаются здесь литералами:
@@ -330,8 +330,8 @@ spec:
 ### Шаг 6. Проверка и применение
 
 ```bash
-helm lint deploy/argocd
-helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -f -
+helm lint deploy/core
+helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 После этого в ArgoCD появится новое приложение, которое синканет

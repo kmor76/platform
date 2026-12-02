@@ -7,7 +7,7 @@
 # дефолты см. в README чарта и в values.yaml самого чарта.
 #
 # Общие для обоих дочерних чартов значения подставляются из блока `common.*`
-# umbrella-чарта (deploy/argocd/values.yaml). Файл рендерится через `tpl` в
+# umbrella-чарта (deploy/core/values.yaml). Файл рендерится через `tpl` в
 # templates/_helpers.tpl, поэтому здесь доступен контекст umbrella-чарта
 # (.Values), но НЕ контекст дочернего чарта.
 #

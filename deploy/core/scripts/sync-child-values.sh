@@ -8,9 +8,9 @@
 # новой версии чарта и какие ключи мы переопределяем (LOCAL).
 #
 # Использование:
-#   deploy/argocd/scripts/sync-child-values.sh <chart> <version>
-#   deploy/argocd/scripts/sync-child-values.sh seaweedfs 4.54.0
-#   deploy/argocd/scripts/sync-child-values.sh iceberg-metastore 0.2.0
+#   deploy/core/scripts/sync-child-values.sh <chart> <version>
+#   deploy/core/scripts/sync-child-values.sh seaweedfs 4.54.0
+#   deploy/core/scripts/sync-child-values.sh iceberg-metastore 0.2.0
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
 # Репозиторий seaweedfs публичный; OCI-чарт iceberg-metastore — приватный,

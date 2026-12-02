@@ -25,7 +25,7 @@ Values каждого дочернего чарта лежат в **отдель
 ## Структура values
 
 ```
-deploy/argocd/
+deploy/core/
 ├── values.yaml                    # только работа приложения: common.* + оверлеи
 ├── values/
 │   ├── iceberg-metastore.yaml     # values чарта iceberg-metastore (полная копия дефолтов)
@@ -104,19 +104,19 @@ deploy/argocd/
 
 ```bash
 # 1. Оверлей с реальными значениями (НЕ коммитить)
-cp deploy/argocd/values.example.yaml deploy/argocd/values.local.yaml
-$EDITOR deploy/argocd/values.local.yaml   # s3 ключи, pg-пароль
+cp deploy/core/values.example.yaml deploy/core/values.local.yaml
+$EDITOR deploy/core/values.local.yaml   # s3 ключи, pg-пароль
 
 # 2. Проверка
-helm lint deploy/argocd
-helm template deploy/argocd -f deploy/argocd/values.local.yaml
+helm lint deploy/core
+helm template deploy/core -f deploy/core/values.local.yaml
 
 # 3. Применить (создаст Namespace, AppProject, 2 Application)
-helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
-`path` = `deploy/argocd`, `type` = `helm`, и то же значение `values`.
+`path` = `deploy/core`, `type` = `helm`, и то же значение `values`.
 
 > **Миграция 0.1.0 → 0.2.0.** `common.postgres.*`,
 > `common.seaweedfsStorage.*` и `icebergMetastore.image.*` удалены. Пароль
@@ -140,8 +140,8 @@ ArgoCD сам синкает приложения; порядок обеспеч
 2. Обновить `values/<chart>.yaml` под новый `values.yaml` чарта. Сверка:
 
    ```bash
-   deploy/argocd/scripts/sync-child-values.sh seaweedfs 4.54.0
-   deploy/argocd/scripts/sync-child-values.sh iceberg-metastore 0.2.0
+   deploy/core/scripts/sync-child-values.sh seaweedfs 4.54.0
+   deploy/core/scripts/sync-child-values.sh iceberg-metastore 0.2.0
    ```
 
    Скрипт ничего не перезаписывает: он скачивает upstream-чарт и печатает

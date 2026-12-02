@@ -49,7 +49,7 @@ Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **
 
 1. **ArgoCD** установлен в кластере.
 2. В ArgoCD зарегистрирован публичный helm-репозиторий JupyterHub
-   (для ArgoCD CLI в Docker — см. `deploy/argocd/DEPLOYMENT.md`):
+   (для ArgoCD CLI в Docker — см. `deploy/core/DEPLOYMENT.md`):
    ```bash
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
    ```
@@ -84,7 +84,7 @@ argocd app list | grep -E 'tenant|jupyter'
 Umbrella-чарт можно «подключить» к ArgoCD как **root-приложение (app-of-apps)**:
 ArgoCD сам применяет чарт из git и синкает дочерние приложения.
 
-Используется Docker-вариант CLI из `deploy/argocd/DEPLOYMENT.md` (alias монтирует
+Используется Docker-вариант CLI из `deploy/core/DEPLOYMENT.md` (alias монтирует
 корень репозитория как `/work`; запускайте из корня репо).
 
 **1. Зарегистрировать источники в ArgoCD:**
@@ -164,4 +164,4 @@ argocd app list | grep -E 'tenant|jupyter'
 
 > Подсказка: для чартов с cluster-ресурсами (CRD/операторы) добавляйте их в
 > `spec.clusterResourceWhitelist` проекта, как это сделано в
-> `deploy/argocd/templates/project.yaml`.
+> `deploy/core/templates/project.yaml`.

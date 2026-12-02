@@ -1,6 +1,6 @@
 # Развёртывание argocd-iceberg-metastore в существующем кластере с ArgoCD
 
-Инструкция по развёртыванию **umbrella-чарта (app-of-apps)** `deploy/argocd`
+Инструкция по развёртыванию **umbrella-чарта (app-of-apps)** `deploy/core`
 в уже существующем Kubernetes-кластере с установленным **ArgoCD**.
 
 Чарт разворачивает совместно:
@@ -65,7 +65,7 @@ alias argocd='docker run --rm -it \
 > - `-v "$PWD:/work"` + `-w /work` — монтирует корень проекта (docker должен
 >   запускаться из корня репозитория) и делает его рабочей директорией. Благодаря
 >   этому можно передавать локальные файлы (`--values-literal-file
->   /work/deploy/argocd/values.local.yaml`) и использовать относительные пути
+>   /work/deploy/core/values.local.yaml`) и использовать относительные пути
 >   внутри контейнера.
 
 > Если Docker не может скачать образ (ошибка вроде
@@ -190,8 +190,8 @@ kubectl -n iceberg create secret docker-registry regcred \
 Скопируйте пример и заполните реальными значениями:
 
 ```bash
-cp deploy/argocd/values.example.yaml deploy/argocd/values.local.yaml
-$EDITOR deploy/argocd/values.local.yaml
+cp deploy/core/values.example.yaml deploy/core/values.local.yaml
+$EDITOR deploy/core/values.local.yaml
 ```
 
 Здесь заполняется секретное: `common.s3.accessKey`, `common.s3.secretKey`
@@ -200,17 +200,17 @@ $EDITOR deploy/argocd/values.local.yaml
 Остальное задаётся в файлах values дочерних чартов и повторяет структуру их
 `values.yaml`:
 
-- `deploy/argocd/values/iceberg-metastore.yaml` — образ/тег, ingress,
+- `deploy/core/values/iceberg-metastore.yaml` — образ/тег, ingress,
   PostgreSQL, `catalog.*`;
-- `deploy/argocd/values/seaweedfs.yaml` — PVC master/volume/filer, `s3.*`,
+- `deploy/core/values/seaweedfs.yaml` — PVC master/volume/filer, `s3.*`,
   реплики;
-- `deploy/argocd/values.yaml` — только общее (`common.*`): namespace,
+- `deploy/core/values.yaml` — только общее (`common.*`): namespace,
   storageClass, imagePullSecret, S3-endpoint/бакет/регион;
-- `deploy/argocd/templates/<chart>-app.yaml` — источник, версия,
+- `deploy/core/templates/<chart>-app.yaml` — источник, версия,
   releaseName и `syncPolicy`.
 
 > **Важно:** `values.local.yaml` содержит секреты — **не коммитить** в git.
-> Рекомендуется добавить в `.gitignore` строку `deploy/argocd/values.local.yaml`.
+> Рекомендуется добавить в `.gitignore` строку `deploy/core/values.local.yaml`.
 >
 > **Миграция 0.1.0 → 0.2.0:** ключи `common.postgres.*`,
 > `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
@@ -229,7 +229,7 @@ $EDITOR deploy/argocd/values.local.yaml
 ### Вариант A — применить вручную (helm template + kubectl)
 
 ```bash
-cd deploy/argocd
+cd deploy/core
 
 # 1. Локальная проверка (без кластера)
 helm lint .
@@ -260,12 +260,12 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 #    в spec.source.helm.valuesObject.
 argocd app create iceberg-umbrella \
   --repo git@gitflic.ru:kmor76/platform.git \
-  --path deploy/argocd \
+  --path deploy/core \
   --project default \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
-  --values-literal-file deploy/argocd/values.local.yaml
+  --values-literal-file deploy/core/values.local.yaml
 ```
 
 > **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
@@ -276,10 +276,10 @@ argocd app create iceberg-umbrella \
 > ```bash
 > argocd app create iceberg-umbrella \
 >   --repo git@gitflic.ru:kmor76/platform.git \
->   --path deploy/argocd --project default \
+>   --path deploy/core --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
->   --values-literal-file /work/deploy/argocd/values.local.yaml
+>   --values-literal-file /work/deploy/core/values.local.yaml
 > ```
 >
 > Проверено на ArgoCD v3.6.1: весь файл попадает в

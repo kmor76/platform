@@ -23,12 +23,12 @@
 # нет фигурных скобок.
 #
 # Общие для обоих дочерних чартов значения подставляются из блока `common.*`
-# umbrella-чарта (deploy/argocd/values.yaml). Файл рендерится через `tpl`
+# umbrella-чарта (deploy/core/values.yaml). Файл рендерится через `tpl`
 # в templates/_helpers.tpl, поэтому здесь доступен контекст umbrella-чарта
 # (.Values), но НЕ контекст дочернего чарта.
 #
 # Обновление до новой версии чарта:
-#   deploy/argocd/scripts/sync-child-values.sh seaweedfs <version>
+#   deploy/core/scripts/sync-child-values.sh seaweedfs <version>
 #   (печатает diff upstream-defaults vs этот файл, ничего не перезаписывая).
 # =============================================================================
 
