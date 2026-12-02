@@ -288,7 +288,9 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"   # после seaweedfs и iceberg
   finalizers:
-    - resources-finalizer.argoproj.io
+    # Именно с доменом .argocd — иначе контроллер не обработает финализатор
+    # и Application застрянет в Terminating.
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: {{ .Values.common.project }}
   source:

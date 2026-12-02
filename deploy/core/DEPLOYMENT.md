@@ -354,9 +354,12 @@ post-install hook SeaweedFS.
   url, буквально равным `repoURL` приложения). После исправления запустите
   `argocd app sync <app>` — кэш ошибки сам по себе не сбросится.
 - **Приложение зависло в удалении (`kubectl get applications -n argocd`:
-  `deletionTimestamp` задан, объект не исчезает)** — контроллер не может снять
-  финализатор `resources-finalizer.argoproj.io` (типично после каскадного удаления
-  приложений с PVC). Проверьте и снимите финализаторы вручную:
+  `deletionTimestamp` задан, объект не исчезает)** — у Application остался
+  финализатор, который контроллер не обрабатывает. Причина — неканонический
+  `resources-finalizer.argoproj.io` (без домена `.argocd`); корректный
+  финализатор — `resources-finalizer.argocd.argoproj.io`. В шаблонах чарта он
+  уже исправлен; если зависло уже созданное приложение, снимите финализатор
+  вручную:
   ```bash
   # список зависших
   kubectl get applications -n argocd -o custom-columns=NAME:.metadata.name,DT:.metadata.deletionTimestamp,FINALIZERS:.metadata.finalizers
@@ -367,6 +370,9 @@ post-install hook SeaweedFS.
   kubectl delete appproject <project> -n argocd
   kubectl delete ns <namespace>
   ```
+  > Второй источник зависания — PVC с финализатором `pvc-protection`:
+  > сначала удалите поды/PVC, дождитесь их исчезновения, и только потом
+  > Namespace.
 - **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
   транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
   readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и

@@ -10,7 +10,11 @@ metadata:
     # После SeaweedFS (wave 1): метастору нужен S3-эндпоинт.
     argocd.argoproj.io/sync-wave: "2"
   finalizers:
-    - resources-finalizer.argoproj.io
+    # Канонический финализатор ArgoCD: контроллер удаляет им созданные этим
+    # Application ресурсы. Без домена (resources-finalizer.argoproj.io)
+    # контроллер его не обрабатывает, и Application навсегда застревает в
+    # Terminating.
+    - resources-finalizer.argocd.argoproj.io
 spec:
   # Разрешающий проект (deploy/core/templates/project.yaml).
   project: {{ .Values.common.project }}
