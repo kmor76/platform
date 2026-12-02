@@ -17,7 +17,7 @@ Values каждого дочернего чарта лежат в **отдель
 
 Что рендерит чарт:
 
-- `Namespace` (по умолчанию `iceberg`);
+- `Namespace` (по умолчанию `core`);
 - `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
 - два `Application`: `seaweedfs` (sync-wave 1) и `iceberg-metastore`
   (sync-wave 2), с автоматическим синком (`prune`, `selfHeal`).
@@ -89,11 +89,11 @@ deploy/core/
    --enable-oci` не подходит: CLI-URL без схемы не матчится, sync падает с 401).
 3. В ArgoCD зарегистрирован публичный helm-репозиторий:
    `https://seaweedfs.github.io/seaweedfs/helm`.
-4. В namespace (`iceberg`) создан Secret `regcred` для pull приватного
+4. В namespace (`core`) создан Secret `regcred` для pull приватного
    образа `iceberg-rest`:
    ```bash
-   kubectl create ns iceberg
-   kubectl -n iceberg create secret docker-registry regcred \
+   kubectl create ns core
+   kubectl -n core create secret docker-registry regcred \
      --docker-server=registry.gitflic.ru \
      --docker-username=<логин> \
      --docker-password=<транспортный токен>
@@ -151,11 +151,11 @@ ArgoCD сам синкает приложения; порядок обеспеч
 ## Проверка после синка
 
 ```bash
-kubectl -n iceberg get pods
-kubectl -n iceberg get svc iceberg-metastore seaweedfs-s3
+kubectl -n core get pods
+kubectl -n core get svc iceberg-metastore seaweedfs-s3
 
 # REST API метастора
-kubectl -n iceberg port-forward svc/iceberg-metastore 8181:8181 &
+kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 ```
 

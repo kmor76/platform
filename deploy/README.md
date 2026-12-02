@@ -27,7 +27,7 @@ Application как свои объекты и уже сам синкает (ск
 deploy/core/ (Helm chart)
   │  helm template -> YAML
   ▼
-Namespace (iceberg) ─── AppProject (iceberg)
+Namespace (core) ───── AppProject (core)
       │                        │  разрешает источники и namespace
       ▼                        ▼
 ┌──────────────────────────┐   ┌──────────────────────────┐
@@ -47,7 +47,7 @@ Namespace (iceberg) ─── AppProject (iceberg)
 
 | Файл | Что создаёт |
 |---|---|
-| `namespace.yaml` | Namespace (по умолчанию `iceberg`) |
+| `namespace.yaml` | Namespace (по умолчанию `core`) |
 | `project.yaml` | `AppProject` — `sourceRepos: "*"` и destination (`namespace`) |
 | `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
 | `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
@@ -69,7 +69,7 @@ Values каждого дочернего чарта лежат в **отдель
 
 ```yaml
 common:
-  namespace: iceberg
+  namespace: core
   imagePullSecret: regcred
   storageClass: ""
   s3:
@@ -110,7 +110,7 @@ spec:
       values: |...                  # из values/<chart>.yaml + оверлей
   destination:
     server: https://kubernetes.default.svc
-    namespace: iceberg
+    namespace: core
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=true, ServerSideApply=true]

@@ -30,7 +30,7 @@
 
 common:
   # Namespace, куда деплоятся оба чарта (создаётся этим umbrella-чартом).
-  namespace: iceberg
+  namespace: core
   # Имя AppProject (создаётся этим umbrella-чартом).
   project: iceberg
   # Secret dockerconfigjson для pull приватного образа iceberg-rest.
