@@ -74,12 +74,24 @@ deploy/tenant/
 - `singleuser.serviceAccountName: spark` и
   `hub.config.KubeSpawner.automount_service_account_token: true`
   — иначе токен SA в под ноутбука не монтируется (kubespawner по умолчанию его
-  не монтирует) и Spark не сможет создавать поды;
-- `singleuser.networkPolicy.ingress` на порты `7078/7079/4040` — экзекьюторы
-  должны входящими подключиться к драйверу; штатное правило чарта разрешает
-  только порт `8888`;
-- `singleuser.networkPolicy.egressAllowRules.privateIPs: true` — доступ из
-  ноутбука к `iceberg-metastore.core:8181`.
+  не монтирует) и Spark не сможет создавать поды.
+
+### NetworkPolicy отключены
+
+Сетевых ограничений в `tenant` нет — это осознанное решение для dev-кластера:
+
+- `hub.networkPolicy.enabled`, `proxy.chp.networkPolicy.enabled`,
+  `proxy.traefik.networkPolicy.enabled`, `singleuser.networkPolicy.enabled` —
+  все `false`, поэтому чарт не создаёт ни одного объекта `NetworkPolicy`;
+- `singleuser.cloudMetadata.blockWithIptables: false` — в поды ноутбуков не
+  добавляется привилегированный initContainer, блокирующий
+  `169.254.169.254:80` через iptables.
+
+Следствия: ноутбуки (и все поды в `tenant`) имеют неограниченный входящий и
+исходящий трафик; изоляция от `core` и `kube-system` отсутствует. На bare-metal
+кластере cloud metadata server недоступен, но **при переезде в облако это
+SSRF-риск** — тогда верните ограничения, выставив `enabled: true` и описав
+нужные правила в `singleuser.networkPolicy.ingress`/`egress`.
 
 Пример — `images/singleuser-pyspark-iceberg/examples/iceberg-rest-k8s.ipynb`.
 

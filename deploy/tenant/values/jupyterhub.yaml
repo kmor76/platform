@@ -148,7 +148,10 @@ hub:
     maxUnavailable:
     minAvailable: 1
   networkPolicy:
-    enabled: true
+    # LOCAL: NetworkPolicy отключены — в tenant нет сетевых ограничений
+    # (dev-кластер). При enabled: false чарт не рендерит объект NetworkPolicy
+    # вовсе; ключи ниже оставлены как upstream-справка на случай возврата.
+    enabled: false
     ingress: []
     egress: []
     egressAllowRules:
@@ -286,7 +289,8 @@ proxy:
     nodeSelector: {}
     tolerations: []
     networkPolicy:
-      enabled: true
+      # LOCAL: NetworkPolicy отключены (см. hub.networkPolicy).
+      enabled: false
       ingress: []
       egress: []
       egressAllowRules:
@@ -340,7 +344,10 @@ proxy:
     tolerations: []
     extraPorts: []
     networkPolicy:
-      enabled: true
+      # LOCAL: NetworkPolicy отключены (см. hub.networkPolicy). Блок относится
+      # к autohttps/traefik; сейчас он не рендерится (proxy.https.enabled:
+      # false), но правка нужна, чтобы включение HTTPS не вернуло ограничения.
+      enabled: false
       ingress: []
       egress: []
       egressAllowRules:
@@ -420,24 +427,18 @@ singleuser:
   cloudMetadata:
     # block set to true will append a privileged initContainer using the
     # iptables to block the sensitive metadata server at the provided ip.
-    blockWithIptables: true
+    # LOCAL: снят iptables-блок metadata-сервера (169.254.169.254:80). При true
+    # KubeSpawner добавляет в каждый под ноутбука привилегированный
+    # initContainer block-cloud-metadata, который делает DROP в OUTPUT.
+    blockWithIptables: false
     ip: 169.254.169.254
   networkPolicy:
-    enabled: true
-    # LOCAL: Spark-on-K8s — драйвер живёт в поде ноутбука, а экзекьюторы
-    # (отдельные поды) должны входящими подключиться к драйверу по
-    # RPC/BlockManager/UI. Штатное правило чарта разрешает только порт 8888,
-    # поэтому явно открываем порты драйвера. Порты фиксированы в ноутбуке
-    # (spark.driver.port=7078, spark.blockManager.port=7079, spark.ui.port=4040),
-    # чтобы правило было детерминированным.
-    ingress:
-      - ports:
-          - port: 7078
-            protocol: TCP
-          - port: 7079
-            protocol: TCP
-          - port: 4040
-            protocol: TCP
+    # LOCAL: NetworkPolicy отключены (см. hub.networkPolicy). При enabled: false
+    # чарт не рендерит объект NetworkPolicy, поэтому сетевые правила для
+    # Spark-on-K8s (порты 7078/7079/4040) и доступ к Iceberg больше не нужны:
+    # весь трафик разрешён.
+    enabled: false
+    ingress: []
     egress: []
     egressAllowRules:
       cloudMetadataServer: false
@@ -445,12 +446,7 @@ singleuser:
       dnsPortsKubeSystemNamespace: true
       dnsPortsPrivateIPs: true
       nonPrivateIPs: true
-      # LOCAL: чарт по умолчанию блокирует egress singleuser-подов до приватных
-      # диапазонов (ClusterIP сервисов), поэтому из ноутбуков нет доступа к
-      # iceberg-metastore.core:8181. Открываем исходящие до всех приватных IP
-      # (гораздо шире, но проще для dev). Для точечного доступа используйте
-      # singleuser.networkPolicy.egress с namespaceSelector.
-      privateIPs: true
+      privateIPs: false
     interNamespaceAccessLabels: ignore
     allowedIngressPorts: []
   events: true

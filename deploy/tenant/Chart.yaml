@@ -16,7 +16,11 @@ type: application
 # common.* больше не содержит прикладных значений (defaultUrl, образ,
 # serviceAccount, networkPolicy, hub.config) — они переехали в
 # values/jupyterhub.yaml.
-version: 0.2.0
+# 0.3.0 — изменение поведения: все NetworkPolicy отключены
+# (hub/proxy.chp/proxy.traefik/singleuser), снят iptables-блок cloud metadata
+# (singleuser.cloudMetadata.blockWithIptables); в tenant больше нет сетевых
+# ограничений между подами.
+version: 0.3.0
 
 keywords:
   - argocd
