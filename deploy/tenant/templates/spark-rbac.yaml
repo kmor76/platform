@@ -36,17 +36,21 @@ rules:
     resources: ["pods/log"]
     verbs: ["get", "list", "watch"]
   # Сервисы драйвера/экзекьюторов (Spark может создавать headless service).
+  # deletecollection нужен Spark'у при завершении приложения: он чистит
+  # ресурсы по label selector (spark-app-selector=...), а не по именам.
   - apiGroups: [""]
     resources: ["services"]
-    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+    verbs: ["get", "list", "watch", "create", "delete", "deletecollection", "patch"]
   # ConfigMap с конфигурацией Spark (spark.kubernetes.configMap.*).
+  # deletecollection — см. выше (cleanup по label selector).
   - apiGroups: [""]
     resources: ["configmaps"]
-    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+    verbs: ["get", "list", "watch", "create", "delete", "deletecollection", "patch"]
   # PVC, если включён dynamic allocation с volumeClaimTemplates.
+  # deletecollection — см. выше (cleanup по label selector).
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
-    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+    verbs: ["get", "list", "watch", "create", "delete", "deletecollection", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
