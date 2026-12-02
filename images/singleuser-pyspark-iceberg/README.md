@@ -127,5 +127,5 @@ spark.sql("INSERT INTO iceberg.db.events VALUES (1, '2026-01-01')")
 spark.sql("SELECT * FROM iceberg.db.events").show()
 ```
 
-Endpoints/ключи — из конфигурации `deploy/argocd` (REST-метастор Iceberg и
+Endpoints/ключи — из конфигурации `deploy/core` (REST-метастор Iceberg и
 SeaweedFS S3). В примере они задаются из переменных окружения с дефолтами-заглушками.

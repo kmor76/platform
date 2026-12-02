@@ -15,7 +15,7 @@
 #     уже есть org.apache.iceberg.aws.s3.S3FileIO (нативный S3-клиент Iceberg);
 #   * AWS SDK v2 (bundle + url-connection-client) — runtime-классы software.
 #     amazon.awssdk, которые нужны S3FileIO для работы с S3-совместимым
-#     warehouse (SeaweedFS из deploy/argocd). Hadoop S3A-клиент не используем.
+#     warehouse (SeaweedFS из deploy/core). Hadoop S3A-клиент не используем.
 # ==============================================================================
 
 ARG BASE_IMAGE=quay.io/jupyterhub/k8s-singleuser-sample:4.3.5

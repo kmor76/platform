@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: seaweedfs
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # S3-шлюз поднимается первым (wave 1), затем метастор (wave 2).
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    # Канонический финализатор ArgoCD: контроллер удаляет им созданные этим
+    # Application ресурсы. Без домена (resources-finalizer.argoproj.io)
+    # контроллер его не обрабатывает, и Application навсегда застревает в
+    # Terminating.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный Helm-репозиторий SeaweedFS.
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
+  # параметры развёртывания, а не работа приложения.
+  source:
+    repoURL: https://seaweedfs.github.io/seaweedfs/helm
+    chart: seaweedfs
+    # 4.53.0: образ chrislusf/seaweedfs:4.53 существует на Docker Hub
+    # (для 4.54.0 тег 4.54 ещё не опубликован).
+    targetRevision: 4.53.0
+    helm:
+      releaseName: seaweedfs
+      # Значения: values/seaweedfs.yaml (структура чарта) + оверлей
+      # seaweedfs.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.seaweedfs.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

@@ -7,9 +7,11 @@ metadata:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
 spec:
   # Разрешённые источники чартов.
+  # Источники и версии заданы в templates/<chart>-app.yaml, поэтому здесь не
+  # дублируем их — проект разрешает любой источник. Ограничение доступа к
+  # реальным репозиториям остаётся на уровне repository-Secret'ов ArgoCD.
   sourceRepos:
-    - {{ .Values.icebergMetastore.repoURL }}
-    - {{ .Values.seaweedfs.repoURL }}
+    - "*"
 
   # Разрешённые destination: только указанный namespace кластера.
   destinations:

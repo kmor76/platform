@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: iceberg-metastore
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # После SeaweedFS (wave 1): метастору нужен S3-эндпоинт.
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    # Канонический финализатор ArgoCD: контроллер удаляет им созданные этим
+    # Application ресурсы. Без домена (resources-finalizer.argoproj.io)
+    # контроллер его не обрабатывает, и Application навсегда застревает в
+    # Terminating.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: OCI Helm-чарт, опубликованный в реестре GitFlic.
+  # Для OCI ArgoCD (v3.x) репозиторий должен указывать на полный путь чарта,
+  # а поле chart дублирует имя (требование валидации Application).
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
+  # параметры развёртывания, а не работа приложения.
+  source:
+    repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+    chart: iceberg-metastore
+    targetRevision: 0.1.1
+    helm:
+      releaseName: iceberg-metastore
+      # Значения: values/iceberg-metastore.yaml (структура чарта) + оверлей
+      # icebergMetastore.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.iceberg-metastore.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

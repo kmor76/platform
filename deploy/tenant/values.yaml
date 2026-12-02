@@ -61,7 +61,7 @@ jupyterHub:
       networkPolicy:
         # Чарт по умолчанию блокирует egress singleuser-подов до приватных
         # диапазонов (ClusterIP сервисов), поэтому из ноутбуков нет доступа к
-        # iceberg-metastore.iceberg:8181. Открываем исходящие до всех приватных IP
+        # iceberg-metastore.core:8181. Открываем исходящие до всех приватных IP
         # (гораздо шире, но проще для dev). Для точечного доступа используйте
         # singleuser.networkPolicy.egress с namespaceSelector.
         egressAllowRules:

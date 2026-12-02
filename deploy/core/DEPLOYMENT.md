@@ -1,6 +1,6 @@
-# Развёртывание argocd-iceberg-metastore в существующем кластере с ArgoCD
+# Развёртывание platform-core в существующем кластере с ArgoCD
 
-Инструкция по развёртыванию **umbrella-чарта (app-of-apps)** `deploy/argocd`
+Инструкция по развёртыванию **umbrella-чарта (app-of-apps)** `deploy/core`
 в уже существующем Kubernetes-кластере с установленным **ArgoCD**.
 
 Чарт разворачивает совместно:
@@ -12,7 +12,7 @@
 
 Образ `iceberg-rest` и OCI-чарт лежат в **приватном** реестре GitFlic.
 
-Умbrella-чарт сам создаёт `Namespace` (`iceberg`), `AppProject` (`iceberg`)
+Умбрелла-чарт сам создаёт `Namespace` (`core`), `AppProject` (`iceberg`)
 и два ArgoCD `Application`, после чего ArgoCD синкает дочерние Helm-чарты:
 
 - `seaweedfs` — sync-wave `1` (поднимает S3-шлюз первым);
@@ -65,7 +65,7 @@ alias argocd='docker run --rm -it \
 > - `-v "$PWD:/work"` + `-w /work` — монтирует корень проекта (docker должен
 >   запускаться из корня репозитория) и делает его рабочей директорией. Благодаря
 >   этому можно передавать локальные файлы (`--values-literal-file
->   /work/deploy/argocd/values.local.yaml`) и использовать относительные пути
+>   /work/deploy/core/values.local.yaml`) и использовать относительные пути
 >   внутри контейнера.
 
 > Если Docker не может скачать образ (ошибка вроде
@@ -148,8 +148,8 @@ kubectl label secret repo-gitflic-oci -n argocd argocd.argoproj.io/secret-type=r
 Ключевые моменты (проверено на ArgoCD v3.6.1):
 
 - `url` должен быть **буквально равен** `repoURL` приложения — включая схему
-  `oci://` и полный путь чарта (у нас совпадает с `icebergMetastore.repoURL`
-  в `values.yaml`).
+  `oci://` и полный путь чарта (у нас совпадает с `repoURL` в
+  `templates/iceberg-metastore-app.yaml`).
 - Флаг `--enable-oci` автоматически не ставится вручную — в секрете это поле
   `enableOCI: true`.
 - Артефакт CLI: `argocd repo list` покажет такой репозиторий со статусом
@@ -168,11 +168,11 @@ argocd repo add https://seaweedfs.github.io/seaweedfs/helm --type helm --name se
 ## Шаг 2. Создать Secret `regcred` для pull приватного образа
 
 Образ `iceberg-rest` (`registry.gitflic.ru/.../iceberg-rest:1.12.0`) приватный.
-Создайте dockerconfigjson-секрет **в целевом namespace** `iceberg`:
+Создайте dockerconfigjson-секрет **в целевом namespace** `core`:
 
 ```bash
-kubectl create ns iceberg
-kubectl -n iceberg create secret docker-registry regcred \
+kubectl create ns core
+kubectl -n core create secret docker-registry regcred \
   --docker-server=registry.gitflic.ru \
   --docker-username=<логин> \
   --docker-password=<транспортный токен>
@@ -190,16 +190,37 @@ kubectl -n iceberg create secret docker-registry regcred \
 Скопируйте пример и заполните реальными значениями:
 
 ```bash
-cp deploy/argocd/values.example.yaml deploy/argocd/values.local.yaml
-$EDITOR deploy/argocd/values.local.yaml
+cp deploy/core/values.example.yaml deploy/core/values.local.yaml
+$EDITOR deploy/core/values.local.yaml
 ```
 
-Здесь заполняется секретное: `s3.accessKey`, `s3.secretKey` (≥ 8 символов),
-`postgres.password`. Остальное (namespace, бакет, endpoint, PVC, storageClass)
-по умолчанию уже задано в `values.yaml`.
+Здесь заполняется секретное: `common.s3.accessKey`, `common.s3.secretKey`
+(≥ 8 символов) и `icebergMetastore.values.catalog.jdbc.password`.
+
+Остальное задаётся в файлах values дочерних чартов и повторяет структуру их
+`values.yaml`:
+
+- `deploy/core/values/iceberg-metastore.yaml` — образ/тег, ingress,
+  PostgreSQL, `catalog.*`;
+- `deploy/core/values/seaweedfs.yaml` — PVC master/volume/filer, `s3.*`,
+  реплики;
+- `deploy/core/values.yaml` — только общее (`common.*`): namespace,
+  storageClass, imagePullSecret, S3-endpoint/бакет/регион;
+- `deploy/core/templates/<chart>-app.yaml` — источник, версия,
+  releaseName и `syncPolicy`.
 
 > **Важно:** `values.local.yaml` содержит секреты — **не коммитить** в git.
-> Рекомендуется добавить в `.gitignore` строку `deploy/argocd/values.local.yaml`.
+> Рекомендуется добавить в `.gitignore` строку `deploy/core/values.local.yaml`.
+>
+> **Миграция 0.1.0 → 0.2.0:** ключи `common.postgres.*`,
+> `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
+> PostgreSQL переносится в
+> `icebergMetastore.values.catalog.jdbc.password`.
+>
+> **Миграция 0.2.0 → 0.3.0:** `icebergMetastore.{repoURL,chart,targetRevision,
+> releaseName}`, `seaweedfs.{...}` и блок `syncPolicy` удалены из
+> `values.yaml` и перенесены в `templates/*-app.yaml`. Переопределения этих
+> ключей в `values.local.yaml` больше не действуют.
 
 ---
 
@@ -208,7 +229,7 @@ $EDITOR deploy/argocd/values.local.yaml
 ### Вариант A — применить вручную (helm template + kubectl)
 
 ```bash
-cd deploy/argocd
+cd deploy/core
 
 # 1. Локальная проверка (без кластера)
 helm lint .
@@ -237,14 +258,14 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 #    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
-argocd app create iceberg-umbrella \
+argocd app create core-umbrella \
   --repo git@gitflic.ru:kmor76/platform.git \
-  --path deploy/argocd \
+  --path deploy/core \
   --project default \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
-  --values-literal-file deploy/argocd/values.local.yaml
+  --values-literal-file deploy/core/values.local.yaml
 ```
 
 > **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
@@ -253,12 +274,12 @@ argocd app create iceberg-umbrella \
 > репозитория и указывайте путь внутри контейнера:
 >
 > ```bash
-> argocd app create iceberg-umbrella \
+> argocd app create core-umbrella \
 >   --repo git@gitflic.ru:kmor76/platform.git \
->   --path deploy/argocd --project default \
+>   --path deploy/core --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
->   --values-literal-file /work/deploy/argocd/values.local.yaml
+>   --values-literal-file /work/deploy/core/values.local.yaml
 > ```
 >
 > Проверено на ArgoCD v3.6.1: весь файл попадает в
@@ -271,8 +292,10 @@ argocd app create iceberg-umbrella \
 1. **`--helm-set`** — задать только секретные значения по одному:
    ```bash
    --helm-set common.s3.accessKey=... --helm-set common.s3.secretKey=... \
-   --helm-set common.postgres.password=...
+   --helm-set icebergMetastore.values.catalog.jdbc.password=...
    ```
+   Точки в пути трактуются как вложенность, поэтому пароль дочернего чарта
+   задаётся именно так (это путь внутри `valuesObject` umbrella-чарта).
 2. **Отдельный приватный репозиторий** с `values.local.yaml` + `--values` —
    файл должен лежать в git-репо, доступном repo-server'у ArgoCD.
 
@@ -280,7 +303,7 @@ argocd app create iceberg-umbrella \
 `helm` определяется автоматически по содержимому пути. После создания:
 
 ```bash
-argocd app sync iceberg-umbrella
+argocd app sync core-umbrella
 ```
 
 Root-приложение применит umbrella, тот создаст `Namespace`, `AppProject`
@@ -293,12 +316,12 @@ Root-приложение применит umbrella, тот создаст `Name
 
 ```bash
 # Состояние приложений
-kubectl -n iceberg get pods
-kubectl -n iceberg get svc iceberg-metastore seaweedfs-s3
+kubectl -n core get pods
+kubectl -n core get svc iceberg-metastore seaweedfs-s3
 argocd app list | grep -E 'seaweedfs|iceberg'
 
 # REST API метастора (должен ответить конфигом)
-kubectl -n iceberg port-forward svc/iceberg-metastore 8181:8181 &
+kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 ```
 
@@ -310,7 +333,7 @@ post-install hook SeaweedFS.
 ## Устранение неполадок
 
 - **Метастор не поднимается (ImagePullBackOff)** — не создан Secret `regcred`
-  или неверный токен. Проверьте `kubectl -n iceberg get secret regcred`.
+  или неверный токен. Проверьте `kubectl -n core get secret regcred`.
 - **Application `OutOfSync`/`ErrImagePull` на iceberg-чарте** — OCI-репозиторий
   не зарегистрирован либо `repoURL` не является префиксом зарегистрированного
   пути. Проверьте `argocd repo list`.
@@ -331,9 +354,12 @@ post-install hook SeaweedFS.
   url, буквально равным `repoURL` приложения). После исправления запустите
   `argocd app sync <app>` — кэш ошибки сам по себе не сбросится.
 - **Приложение зависло в удалении (`kubectl get applications -n argocd`:
-  `deletionTimestamp` задан, объект не исчезает)** — контроллер не может снять
-  финализатор `resources-finalizer.argoproj.io` (типично после каскадного удаления
-  приложений с PVC). Проверьте и снимите финализаторы вручную:
+  `deletionTimestamp` задан, объект не исчезает)** — у Application остался
+  финализатор, который контроллер не обрабатывает. Причина — неканонический
+  `resources-finalizer.argoproj.io` (без домена `.argocd`); корректный
+  финализатор — `resources-finalizer.argocd.argoproj.io`. В шаблонах чарта он
+  уже исправлен; если зависло уже созданное приложение, снимите финализатор
+  вручную:
   ```bash
   # список зависших
   kubectl get applications -n argocd -o custom-columns=NAME:.metadata.name,DT:.metadata.deletionTimestamp,FINALIZERS:.metadata.finalizers
@@ -344,10 +370,13 @@ post-install hook SeaweedFS.
   kubectl delete appproject <project> -n argocd
   kubectl delete ns <namespace>
   ```
+  > Второй источник зависания — PVC с финализатором `pvc-protection`:
+  > сначала удалите поды/PVC, дождитесь их исчезновения, и только потом
+  > Namespace.
 - **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
   транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
   readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и
-  проверьте `kubectl -n iceberg get pods` (`1/1 Running`) — затем
+  проверьте `kubectl -n core get pods` (`1/1 Running`) — затем
   `curl /v1/config`.
 - **`permission denied` при записи `~/.config/argocd/config` из CLI в Docker** —
   в образе CLI работает под UID 999 (`argocd`), а смонтированная папка на хосте

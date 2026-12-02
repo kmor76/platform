@@ -1,0 +1,41 @@
+# -----------------------------------------------------------------------------
+# Пример оверлея с реальными значениями. Скопируйте в values.local.yaml
+# (файл исключён из git) и передайте при рендере/установке umbrella:
+#
+#   helm template deploy/core -f values.local.yaml | kubectl apply -f -
+#
+# Здесь задаются только общие значения (common.*) и оверлеи values дочерних
+# чартов. Дефолты самих чартов лежат в values/iceberg-metastore.yaml и
+# values/seaweedfs.yaml и повторяют структуру их values.yaml.
+# -----------------------------------------------------------------------------
+common:
+  imagePullSecret: regcred
+  storageClass: ""
+
+  # --- S3-совместимое хранилище SeaweedFS (читают оба чарта) ----------------
+  s3:
+    accessKey: my-admin-access-key
+    secretKey: my-long-secret-key-32char-min                   # >= 8 символов
+    bucket: lakehouse
+    region: us-east-1
+    endpoint: http://seaweedfs-s3:8333
+
+# --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
+icebergMetastore:
+  values:
+    catalog:
+      jdbc:
+        password: strong-postgres-password
+
+    # Пример: включить ingress метастора.
+    # ingress:
+    #   enabled: true
+    #   hosts:
+    #     - host: iceberg.example.com
+
+seaweedfs:
+  values: {}
+    # Пример: изменить число реплик volume-сервера.
+    # Внимание: списки (например volume.dataDirs) заменяются целиком.
+    # volume:
+    #   replicas: 3

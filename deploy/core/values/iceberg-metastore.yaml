@@ -1,0 +1,136 @@
+# =============================================================================
+# Values для дочернего чарта `iceberg-metastore` (версия 0.1.1 из OCI-реестра
+# GitFlic).
+#
+# Структура файла 1:1 повторяет default `values.yaml` этого чарта: любой
+# параметр задаётся на своём «родном» пути, список допустимых ключей и их
+# дефолты см. в README чарта и в values.yaml самого чарта.
+#
+# Общие для обоих дочерних чартов значения подставляются из блока `common.*`
+# umbrella-чарта (deploy/core/values.yaml). Файл рендерится через `tpl` в
+# templates/_helpers.tpl, поэтому здесь доступен контекст umbrella-чарта
+# (.Values), но НЕ контекст дочернего чарта.
+#
+# Секреты (пароль PostgreSQL) в git не храним: здесь плейсхолдер CHANGE_ME,
+# реальное значение задаётся оверлеем values.local.yaml:
+#
+#   icebergMetastore:
+#     values:
+#       catalog:
+#         jdbc:
+#           password: <пароль>
+# =============================================================================
+
+# -- Образ метастора (собран из исходников, опубликован в реестр GitFlic).
+image:
+  repository: registry.gitflic.ru/project/kmor76/iceberg-metastore-ci/iceberg-rest
+  # Тег образа. После пересборки образа (напр. с новым pg-драйвером) обновите тег.
+  tag: 1.12.0
+  pullPolicy: IfNotPresent
+
+# -- Секрет для pull изображения из приватного реестра (dockerconfigjson).
+#    Имя берётся из общего common.imagePullSecret.
+imagePullSecrets:
+  - name: "{{ .Values.common.imagePullSecret }}"
+
+# -- Число реплик метастора. Для warehouse на object-storage можно > 1.
+replicaCount: 1
+
+# -- Параметры REST-сервиса.
+service:
+  type: ClusterIP
+  port: 8181
+
+# -- Ingress (опционально). Аннотации для REST-сервера обычно не нужны.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # kubernetes.io/ingress.class: nginx
+  hosts:
+    - host: iceberg.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+    # - secretName: iceberg-tls
+    #   hosts:
+    #     - iceberg.example.com
+
+# -- Настройка каталога (JdbcCatalog). Значения отображаются в env CATALOG_*
+#    (префикс срезается, _ -> '.', __ -> '-', нижний регистр).
+catalog:
+  # Если задано имя существующего Secret (ключи jdbc-password, s3-access-key-id,
+  # s3-secret-access-key) — использовать его и не создавать собственный секрет.
+  credentialsSecret: ""
+  jdbc:
+    # Имя инстанса и порт, где PostgreSQL слушает.
+    # Для встроенного postgres (postgres.enabled=true) host подставляется автоматически.
+    # Для внешнего — задайте через postgres.external.host.
+    port: 5432
+    database: iceberg
+    user: iceberg
+    password: CHANGE_ME  # секрет: задаётся в values.local.yaml
+  # S3-совместимый warehouse (внешнее объектное хранилище: S3/MinIO/SeaweedFS/...).
+  # Обязателен, например: s3://my-bucket/warehouse
+  # Бакет общий с SeaweedFS (создаётся его post-install хуком).
+  warehouse: "s3://{{ .Values.common.s3.bucket }}/warehouse"
+  s3:
+    # Эндпоинт внешнего S3. Обязателен (MinIO в chart не разворачивается),
+    # например https://s3.example.com или http://minio:9000
+    endpoint: "{{ .Values.common.s3.endpoint }}"
+    accessKeyId: "{{ .Values.common.s3.accessKey }}"
+    secretAccessKey: "{{ .Values.common.s3.secretKey }}"
+    pathStyleAccess: true
+    region: "{{ .Values.common.s3.region }}"
+  # Внешние свойства каталога (ключ -> env CATALOG_<KEY_В_ВЕРХНЕМ>).
+  # Точки -> '_', дефисы -> '__'. Например http.client.timeout-ms -> CATALOG_HTTP__CLIENT_TIMEOUT__MS.
+  extraProperties: {}
+    # rest.http.client.connect-timeout-ms: "60000"
+
+# -- Встроенный PostgreSQL. Выключите (enabled=false) и задайте postgres.external.host
+#    для подключения к внешней/управляемой БД.
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  imagePullPolicy: IfNotPresent
+  storage:
+    size: 10Gi
+    storageClass: "{{ .Values.common.storageClass }}"
+  resources: {}
+  # Используется когда postgres.enabled=false:
+  external:
+    host: ""
+    port: 5432
+
+# -- Учётная запись сервиса.
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# -- Ресурсы метастора.
+resources: {}
+  # requests:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # limits:
+  #   cpu: 1000m
+  #   memory: 1Gi
+
+# -- Пробы готовности/живучести метастора (GET /v1/config).
+probes:
+  readiness:
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6
+  liveness:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

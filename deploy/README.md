@@ -1,6 +1,6 @@
 # deploy — развёртывание через ArgoCD
 
-В этой папке лежит **umbrella-чарт (app-of-apps)** `argocd/`, с помощью
+В этой папке лежит **umbrella-чарт (app-of-apps)** `core/`, с помощью
 которого ArgoCD разворачивает в Kubernetes:
 
 - **Apache Iceberg REST metastore** — из Helm-чарта, опубликованного в
@@ -24,10 +24,10 @@ Application как свои объекты и уже сам синкает (ск
 целевые Helm-чарты.
 
 ```
-deploy/argocd/ (Helm chart)
+deploy/core/ (Helm chart)
   │  helm template -> YAML
   ▼
-Namespace (iceberg) ─── AppProject (iceberg)
+Namespace (core) ───── AppProject (core)
       │                        │  разрешает источники и namespace
       ▼                        ▼
 ┌──────────────────────────┐   ┌──────────────────────────┐
@@ -36,53 +36,65 @@ Namespace (iceberg) ─── AppProject (iceberg)
 │   repoURL: helm-repo    │   │   repoURL: oci://.../iceberg-metastore │
 │   chart: seaweedfs      │   │   chart: iceberg-metastore │
 │   targetRevision: 4.53.0│   │   targetRevision: 0.1.1    │
-│   helm.values: из common.*│ │   helm.values: из common.*  │
+│   helm.values: values/*  │ │   helm.values: values/*    │
 └──────────────────────────┘   └──────────────────────────┘
         │                                │
         ▼ sync-wave 1                   ▼ sync-wave 2
    SeaweedFS (master/volume/filer/s3)   Iceberg REST + PostgreSQL
 ```
 
-### Что именно рендерит чарт (`argocd/templates/`)
+### Что именно рендерит чарт (`core/templates/`)
 
 | Файл | Что создаёт |
 |---|---|
-| `namespace.yaml` | Namespace (по умолчанию `iceberg`) |
-| `project.yaml` | `AppProject` — разрешённые источники (`sourceRepos`) и destination (`namespace`) |
-| `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1` |
-| `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2` |
+| `namespace.yaml` | Namespace (по умолчанию `core`) |
+| `project.yaml` | `AppProject` — `sourceRepos: "*"` и destination (`namespace`) |
+| `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 
-### Общие переменные и «два чарта ссылаются на общие переменные»
+### Общие переменные и отдельные values дочерних чартов
 
-Все общие настройки определены **один раз** в `common.*` в
-`argocd/values.yaml`:
+Values каждого дочернего чарта лежат в **отдельном файле**, структура
+которого 1:1 повторяет default `values.yaml` этого чарта:
+
+| Файл | Что содержит |
+|---|---|
+| `core/values/iceberg-metastore.yaml` | values чарта `iceberg-metastore` |
+| `core/values/seaweedfs.yaml` | values чарта `seaweedfs` |
+| `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
+| `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
+
+Общее — то, что реально используется обоими чартами — определено один раз в
+`common.*`:
 
 ```yaml
 common:
-  namespace: iceberg
+  namespace: core
   imagePullSecret: regcred
+  storageClass: ""
   s3:
     accessKey: ...        # используется И SeaweedFS, И Iceberg
     secretKey: ...
     bucket: lakehouse     # SeaweedFS: s3.createBuckets; Iceberg: s3://<bucket>/warehouse
     region: us-east-1
     endpoint: http://seaweedfs-s3:8333
-  postgres: ...
-  seaweedfsStorage: ...
 ```
 
-Шаблон `argocd/templates/_helpers.tpl` собирает **`helm.values` каждого
-Application** из этого блока:
+Файлы в `values/` прогоняются через `tpl` (см.
+`core/templates/_helpers.tpl`), поэтому ссылаются на общее напрямую:
 
-- `argocd.iceberg-metastore.values` → значения iceberg-чарта
-  (`catalog.s3.*`, `catalog.warehouse`, `catalog.jdbc.*`, `postgres.enabled`,
-  `imagePullSecrets`, `image`);
-- `argocd.seaweedfs.values` → значения seaweedfs-чарта
-  (`s3.enabled`, `s3.credentials.admin` = общий ключ, `s3.createBuckets`,
-  PVC master/volume/filer, `global.imagePullSecrets`).
+```yaml
+# values/iceberg-metastore.yaml
+catalog:
+  warehouse: "s3://{{ .Values.common.s3.bucket }}/warehouse"
+  s3:
+    endpoint: {{ .Values.common.s3.endpoint }}
+    accessKeyId: "{{ .Values.common.s3.accessKey }}"
+```
 
-Так один источник значений (`common.*`) автоматически попадает в оба чарта —
-менять приходится одно место.
+Так один источник значений (`common.*`) автоматически попадает в оба чарта,
+а всё неуниверсальное лежит на «родных» путях чарта и не требует кода
+маппинга в хелперах.
 
 ### Ключевые поля Application
 
@@ -95,10 +107,10 @@ spec:
     targetRevision: <версия>
     helm:
       releaseName: ...
-      values: |...                  # собранные из common.*
+      values: |...                  # из values/<chart>.yaml + оверлей
   destination:
     server: https://kubernetes.default.svc
-    namespace: iceberg
+    namespace: core
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=true, ServerSideApply=true]
@@ -124,19 +136,27 @@ S3-шлюз SeaweedFS, затем метастор, которому нужен 
 
 | Значение | Где править |
 |---|---|
-| Namespace, storageClass, imagePullSecret | `common.*` в `argocd/values.yaml` |
-| S3-ключи, pg-пароль (секреты) | **`argocd/values.local.yaml`** (не в git) |
-| Версии чартов, releaseName, image тега | `icebergMetastore.*`, `seaweedfs.*` |
-| Доп. параметры конкретного чарта | `icebergMetastore.values`, `seaweedfs.values` |
-| PVC-размеры SeaweedFS | `common.seaweedfsStorage.*` |
+| Namespace, storageClass, imagePullSecret | `common.*` в `core/values.yaml` |
+| S3-ключи, pg-пароль (секреты) | **`core/values.local.yaml`** (не в git) |
+| Версии чартов, releaseName, `syncPolicy` | `core/templates/<chart>-app.yaml` |
+| Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `core/values/iceberg-metastore.yaml` |
+| Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `core/values/seaweedfs.yaml` |
+| Точечные правки/секреты чарта | оверлеи `icebergMetastore.values` / `seaweedfs.values` в `values.local.yaml` |
 
 ### 2.2. Стандартный цикл изменения
 
 ```bash
-cd deploy/argocd
+cd deploy/core
 
-# 1. Правьте values.yaml (общие/не-секретные) или values.local.yaml (секреты)
+# 1. Правьте нужное место:
+#    deploy/core/values.yaml                     — общее (common.*)
+#    deploy/core/values/iceberg-metastore.yaml   — iceberg-чарт
+#    deploy/core/values/seaweedfs.yaml           — seaweedfs-чарт
+#    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
+#    deploy/core/values.local.yaml               — секреты (не в git)
 $EDITOR values.yaml
+$EDITOR values/iceberg-metastore.yaml
+$EDITOR values/seaweedfs.yaml
 $EDITOR values.local.yaml
 
 # 2. Локальная проверка (без кластера)
@@ -153,23 +173,29 @@ helm template . -f values.local.yaml | kubectl apply -f -
 
 ### 2.3. Как поменять версию чарта или образ
 
-Например, обновить iceberg-чарт до `0.2.0`:
+Например, обновить iceberg-чарт до `0.2.0` — в
+`core/templates/iceberg-metastore-app.yaml`:
 
 ```yaml
-icebergMetastore:
-  repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
-  chart: iceberg-metastore
-  targetRevision: 0.2.0          # <-- новая версия
+  source:
+    repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+    chart: iceberg-metastore
+    targetRevision: 0.2.0          # <-- новая версия
 ```
 
-Если в новой версии меняется образ (например `image.tag: 1.13.0`) — тоже
-здесь, в `icebergMetastore.image.tag`.
+Если в новой версии меняется образ (например `image.tag: 1.13.0`) — это
+`core/values/iceberg-metastore.yaml` → `image.tag`.
 
-Для SeaweedFS:
+Для SeaweedFS — `core/templates/seaweedfs-app.yaml`:
 
 ```yaml
-seaweedfs:
-  targetRevision: 4.54.0          # когда появится образ 4.54 на Docker Hub
+    targetRevision: 4.54.0          # когда появится образ 4.54 на Docker Hub
+```
+
+После смены версии сверьте `core/values/<chart>.yaml` с upstream:
+
+```bash
+deploy/core/scripts/sync-child-values.sh seaweedfs 4.54.0
 ```
 
 ### 2.4. Как поменять бакет/ключи
@@ -187,64 +213,71 @@ common:
 ### 2.5. Разворачивание из свежего клона
 
 ```bash
-cp deploy/argocd/values.example.yaml deploy/argocd/values.local.yaml
-$EDITOR deploy/argocd/values.local.yaml   # ключи S3, пароль postgres
+cp deploy/core/values.example.yaml deploy/core/values.local.yaml
+$EDITOR deploy/core/values.local.yaml   # ключи S3, пароль postgres
 
-helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 Предпосылки в кластере (ArgoCD, зарегистрированные репозитории, Secret
-`regcred`) описаны в `deploy/argocd/README.md`.
+`regcred`) описаны в `deploy/core/README.md`.
 
 ---
 
 ## 3. Как добавить ещё один Helm-чарт в umbrella
 
 Добавление нового чарта — например `my-service` из репозитория
-`https://charts.example.com` — состоит из 4 шагов.
+`https://charts.example.com` — состоит из 6 шагов.
 
-### Шаг 1. Добавить источник в `argocd/values.yaml`
+### Шаг 1. Добавить только оверлей в `core/values.yaml`
+
+Источник и версия задаются в манифесте Application (шаг 4), поэтому в
+`values.yaml` нужна лишь секция для оверлея значений:
 
 ```yaml
 # под секцией seaweedfs:
 myService:
-  repoURL: https://charts.example.com
-  chart: my-service
-  targetRevision: 1.2.3
-  releaseName: my-service
-  # Доп. значения чарта (накладываются поверх собранных в шаге 2):
+  # Оверлей поверх values/my-service.yaml (структура — как у чарта).
   values: {}
 ```
 
-### Шаг 2. Собрать его values из общих переменных в `_helpers.tpl`
+### Шаг 2. Положить values чарта в `core/values/my-service.yaml`
 
-Добавьте шаблон, который из `common.*` соберёт `helm.values` нового чарта:
+Скопируйте default `values.yaml` нового чарта в
+`core/values/my-service.yaml` (структура — как у самого чарта) и
+подставьте общие значения ссылками на `common.*`:
+
+```yaml
+# values/my-service.yaml — копия values.yaml чарта my-service 1.2.3
+namespace: {{ .Values.common.namespace }}
+s3:
+  endpoint: {{ .Values.common.s3.endpoint }}
+  accessKeyId: "{{ .Values.common.s3.accessKey }}"
+  secretAccessKey: "{{ .Values.common.s3.secretKey }}"
+imagePullSecrets:
+  - name: {{ .Values.common.imagePullSecret }}
+```
+
+Файл прогоняется через `tpl`, поэтому ссылки на `common.*` работают. Всё, что
+специфично для чарта, остаётся на его «родных» путях.
+
+> Секреты в файл не пишите: для них есть оверлей `myService.values` в
+> `values.local.yaml`.
+
+### Шаг 3. Добавить хелпер в `_helpers.tpl`
+
+Один вызов универсального сборщика — и values чарта готовы:
 
 ```yaml
 {{- define "argocd.my-service.values" -}}
-{{- $common := .Values.common -}}
-{{- $ms := .Values.myService -}}
-{{- $yaml := dict
-  "namespace" $common.namespace
-  "s3" (dict
-    "endpoint" $common.s3.endpoint
-    "accessKeyId" $common.s3.accessKey
-    "secretAccessKey" $common.s3.secretKey
-  )
--}}
-{{- if $ms.values }}
-{{- $yaml = mergeOverwrite $yaml $ms.values }}
-{{- end }}
-{{- toYaml $yaml -}}
+{{- include "argocd.childValues" (dict "file" "values/my-service.yaml" "app" "myService" "ctx" .) -}}
 {{- end }}
 ```
 
-> Если чарту нужны совсем свои секреты — заведите под них ключи в
-> `values.yaml`/`values.local.yaml` и используйте их здесь же.
+### Шаг 4. Создать `core/templates/my-service-app.yaml`
 
-### Шаг 3. Создать `argocd/templates/my-service-app.yaml`
-
-Скопируйте по образцу `seaweedfs-app.yaml` и укажите источник и values:
+Скопируйте по образцу `seaweedfs-app.yaml`. Источник, версия, releaseName и
+`syncPolicy` задаются здесь литералами:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -255,15 +288,17 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"   # после seaweedfs и iceberg
   finalizers:
-    - resources-finalizer.argoproj.io
+    # Именно с доменом .argocd — иначе контроллер не обработает финализатор
+    # и Application застрянет в Terminating.
+    - resources-finalizer.argocd.argoproj.io
 spec:
   project: {{ .Values.common.project }}
   source:
-    repoURL: {{ .Values.myService.repoURL }}
-    chart: {{ .Values.myService.chart }}
-    targetRevision: {{ .Values.myService.targetRevision }}
+    repoURL: https://charts.example.com
+    chart: my-service
+    targetRevision: 1.2.3
     helm:
-      releaseName: {{ .Values.myService.releaseName }}
+      releaseName: my-service
       values: |-
 {{ include "argocd.my-service.values" . | indent 8 }}
   destination:
@@ -271,31 +306,34 @@ spec:
     namespace: {{ .Values.common.namespace }}
   syncPolicy:
     automated:
-      prune: {{ .Values.syncPolicy.automated.prune }}
-      selfHeal: {{ .Values.syncPolicy.automated.selfHeal }}
+      prune: true
+      selfHeal: true
     syncOptions:
-      {{- toYaml .Values.syncPolicy.syncOptions | nindent 6 }}
-    {{- with .Values.syncPolicy.retry }}
+      - CreateNamespace=true
+      - ServerSideApply=true
     retry:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
 ```
 
-### Шаг 4. Проверить/дополнить `AppProject`
+### Шаг 5. Проверить/дополнить `AppProject`
 
-- **Источник** чарта должен быть разрешён в `AppProject`:
-  `project.yaml` → `spec.sourceRepos` → добавьте
-  `https://charts.example.com`.
+- **Источники**: `project.yaml` → `spec.sourceRepos` уже равен `"*"`,
+  отдельно добавлять репозиторий не нужно. Ограничение доступа остаётся на
+  уровне repository-Secret'ов ArgoCD.
 - **Cluster-ресурсы**: если чарт создаёт ClusterRole/ClusterRoleBinding и т.п.,
   добавьте их в `spec.clusterResourceWhitelist` (как сделано для seaweedfs).
 - Если чарт деплоится в другой namespace — добавьте destination в проект и
   поправьте `destination.namespace` в шаблоне.
 
-### Шаг 5. Проверка и применение
+### Шаг 6. Проверка и применение
 
 ```bash
-helm lint deploy/argocd
-helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -f -
+helm lint deploy/core
+helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 После этого в ArgoCD появится новое приложение, которое синканет
