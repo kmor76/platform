@@ -16,12 +16,16 @@ spec:
   project: {{ .Values.common.project }}
 
   # Источник: публичный Helm-репозиторий SeaweedFS.
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
+  # параметры развёртывания, а не работа приложения.
   source:
-    repoURL: {{ .Values.seaweedfs.repoURL }}
-    chart: {{ .Values.seaweedfs.chart }}
-    targetRevision: {{ .Values.seaweedfs.targetRevision }}
+    repoURL: https://seaweedfs.github.io/seaweedfs/helm
+    chart: seaweedfs
+    # 4.53.0: образ chrislusf/seaweedfs:4.53 существует на Docker Hub
+    # (для 4.54.0 тег 4.54 ещё не опубликован).
+    targetRevision: 4.53.0
     helm:
-      releaseName: {{ .Values.seaweedfs.releaseName }}
+      releaseName: seaweedfs
       # Значения: values/seaweedfs.yaml (структура чарта) + оверлей
       # seaweedfs.values (см. templates/_helpers.tpl).
       values: |-
@@ -33,11 +37,14 @@ spec:
 
   syncPolicy:
     automated:
-      prune: {{ .Values.syncPolicy.automated.prune }}
-      selfHeal: {{ .Values.syncPolicy.automated.selfHeal }}
+      prune: true
+      selfHeal: true
     syncOptions:
-      {{- toYaml .Values.syncPolicy.syncOptions | nindent 6 }}
-    {{- with .Values.syncPolicy.retry }}
+      - CreateNamespace=true
+      - ServerSideApply=true
     retry:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

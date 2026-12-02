@@ -12,7 +12,10 @@ type: application
 # 0.2.0 — breaking: child chart values moved to values/<chart>.yaml,
 # common.postgres.* / common.seaweedfsStorage.* / icebergMetastore.image.*
 # were removed.
-version: 0.2.0
+# 0.3.0 — breaking: deploy metadata (repoURL/chart/targetRevision/releaseName)
+# and syncPolicy moved from values.yaml into templates/<chart>-app.yaml;
+# AppProject.sourceRepos is now "*".
+version: 0.3.0
 
 # Iceberg version the metastore image is built from.
 appVersion: "1.12.0"

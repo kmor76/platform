@@ -148,8 +148,8 @@ kubectl label secret repo-gitflic-oci -n argocd argocd.argoproj.io/secret-type=r
 Ключевые моменты (проверено на ArgoCD v3.6.1):
 
 - `url` должен быть **буквально равен** `repoURL` приложения — включая схему
-  `oci://` и полный путь чарта (у нас совпадает с `icebergMetastore.repoURL`
-  в `values.yaml`).
+  `oci://` и полный путь чарта (у нас совпадает с `repoURL` в
+  `templates/iceberg-metastore-app.yaml`).
 - Флаг `--enable-oci` автоматически не ставится вручную — в секрете это поле
   `enableOCI: true`.
 - Артефакт CLI: `argocd repo list` покажет такой репозиторий со статусом
@@ -205,15 +205,22 @@ $EDITOR deploy/argocd/values.local.yaml
 - `deploy/argocd/values/seaweedfs.yaml` — PVC master/volume/filer, `s3.*`,
   реплики;
 - `deploy/argocd/values.yaml` — только общее (`common.*`): namespace,
-  storageClass, imagePullSecret, S3-endpoint/бакет/регион и версии чартов.
+  storageClass, imagePullSecret, S3-endpoint/бакет/регион;
+- `deploy/argocd/templates/<chart>-app.yaml` — источник, версия,
+  releaseName и `syncPolicy`.
 
 > **Важно:** `values.local.yaml` содержит секреты — **не коммитить** в git.
 > Рекомендуется добавить в `.gitignore` строку `deploy/argocd/values.local.yaml`.
 >
-> **Миграция с чарта 0.1.0:** ключи `common.postgres.*`,
+> **Миграция 0.1.0 → 0.2.0:** ключи `common.postgres.*`,
 > `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
 > PostgreSQL переносится в
 > `icebergMetastore.values.catalog.jdbc.password`.
+>
+> **Миграция 0.2.0 → 0.3.0:** `icebergMetastore.{repoURL,chart,targetRevision,
+> releaseName}`, `seaweedfs.{...}` и блок `syncPolicy` удалены из
+> `values.yaml` и перенесены в `templates/*-app.yaml`. Переопределения этих
+> ключей в `values.local.yaml` больше не действуют.
 
 ---
 

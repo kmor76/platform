@@ -5,9 +5,15 @@
 #   iceberg-metastore  — Apache Iceberg REST metastore (OCI-чарт GitFlic);
 #   seaweedfs          — S3-совместимый warehouse.
 #
-# Здесь лежат ТОЛЬКО общие значения и описания источников. Values самих
-# дочерних чартов вынесены в отдельные файлы и повторяют структуру их
-# default values.yaml:
+# Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
+# управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
+# syncPolicy), задано прямо в манифестах Application:
+#
+#   templates/seaweedfs-app.yaml
+#   templates/iceberg-metastore-app.yaml
+#
+# Values самих дочерних чартов вынесены в отдельные файлы и повторяют
+# структуру их default values.yaml:
 #
 #   values/iceberg-metastore.yaml   — values чарта iceberg-metastore 0.1.1;
 #   values/seaweedfs.yaml           — values чарта seaweedfs 4.53.0.
@@ -49,22 +55,16 @@ common:
     bucket: lakehouse
     region: us-east-1
     # ClusterIP сервиса S3-шлюза SeaweedFS (release seaweedfs -> сервис seaweedfs-s3).
-    # Если меняете seaweedfs.releaseName — обновите endpoint.
+    # Если меняете releaseName в templates/seaweedfs-app.yaml — обновите endpoint.
     endpoint: http://seaweedfs-s3:8333
 
 # -------------------------------------------------------------------------------
-# Источники и версии чартов + оверлеи их values.
+# Оверлеи values дочерних чартов (структура — как у самого чарта).
+# Накладываются поверх values/<chart>.yaml через mergeOverwrite.
+# Внимание: списки заменяются целиком, не поэлементно.
 # -------------------------------------------------------------------------------
 
 icebergMetastore:
-  # Для OCI ArgoCD (v3.x) репозиторий должен указывать на полный путь чарта,
-  # а поле chart дублирует имя (требование валидации Application).
-  repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
-  chart: iceberg-metastore
-  targetRevision: 0.1.1
-  # Helm release name (имя приложения по умолчанию = имя Application).
-  releaseName: iceberg-metastore
-  # Оверлей поверх values/iceberg-metastore.yaml (структура — как у чарта).
   # Секреты и точечные правки, не требующие отдельного коммита:
   values: {}
     # catalog:
@@ -76,35 +76,11 @@ icebergMetastore:
     #     - host: iceberg.example.com
 
 seaweedfs:
-  repoURL: https://seaweedfs.github.io/seaweedfs/helm
-  chart: seaweedfs
-  # 4.53.0: образ chrislusf/seaweedfs:4.53 существует на Docker Hub
-  # (для 4.54.0 тег 4.54 ещё не опубликован).
-  targetRevision: 4.53.0
-  releaseName: seaweedfs
-  # Оверлей поверх values/seaweedfs.yaml (структура — как у чарта).
-  # Внимание: списки в mergeOverwrite заменяются целиком (не поэлементно).
   values: {}
     # volume:
     #   replicas: 3
 
-# -------------------------------------------------------------------------------
-# Синк приложений ArgoCD.
-# -------------------------------------------------------------------------------
-syncPolicy:
-  automated:
-    prune: true
-    selfHeal: true
-  syncOptions:
-    - CreateNamespace=true
-    - ServerSideApply=true
-  retry:
-    limit: 10
-    backoff:
-      duration: 30s
-      factor: 2
-      maxDuration: 10m
-
 argocd:
   # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).
+  # Параметр control-plane, но оставлен в values для переопределения --set.
   namespace: argocd

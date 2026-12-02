@@ -24,7 +24,8 @@
 */}}
 {{- define "argocd.childValues" -}}
 {{- $ctx := .ctx -}}
-{{- $app := index $ctx.Values .app -}}
+{{- /* Секции <app>.values может не быть в values.yaml — тогда оверлея нет. */ -}}
+{{- $app := default dict (index $ctx.Values .app) -}}
 {{- $rendered := tpl ($ctx.Files.Get .file) $ctx -}}
 {{- $values := fromYaml $rendered -}}
 {{- if not $values -}}

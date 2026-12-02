@@ -6,17 +6,19 @@ REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
 
 Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
 структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
-только действительно общие значения (`common.*`) и описания источников.
+только значения, влияющие на работу приложения (`common.*`) и оверлеи.
+Всё, что управляет развёртыванием (источник, версия, releaseName,
+`syncPolicy`), задано в манифестах `templates/*-app.yaml`.
 
-| Приложение | Источник | Версия | Values |
-|---|---|---|---|
-| `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.1` | `values/iceberg-metastore.yaml` |
-| `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` (chart `seaweedfs`) | `4.53.0` | `values/seaweedfs.yaml` |
+| Приложение | Источник | Версия | Values | Где задан источник |
+|---|---|---|---|---|
+| `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.1` | `values/iceberg-metastore.yaml` | `templates/iceberg-metastore-app.yaml` |
+| `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` (chart `seaweedfs`) | `4.53.0` | `values/seaweedfs.yaml` | `templates/seaweedfs-app.yaml` |
 
 Что рендерит чарт:
 
 - `Namespace` (по умолчанию `iceberg`);
-- `AppProject` (разрешённые источники и destination);
+- `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
 - два `Application`: `seaweedfs` (sync-wave 1) и `iceberg-metastore`
   (sync-wave 2), с автоматическим синком (`prune`, `selfHeal`).
 
@@ -24,7 +26,7 @@ Values каждого дочернего чарта лежат в **отдель
 
 ```
 deploy/argocd/
-├── values.yaml                    # только общее: common.*, источники, syncPolicy
+├── values.yaml                    # только работа приложения: common.* + оверлеи
 ├── values/
 │   ├── iceberg-metastore.yaml     # values чарта iceberg-metastore (полная копия дефолтов)
 │   └── seaweedfs.yaml             # values чарта seaweedfs (полная копия дефолтов)
@@ -33,9 +35,9 @@ deploy/argocd/
 └── templates/
     ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
     ├── namespace.yaml
-    ├── project.yaml
-    ├── seaweedfs-app.yaml
-    └── iceberg-metastore-app.yaml
+    ├── project.yaml               # sourceRepos: "*"
+    ├── seaweedfs-app.yaml         # repoURL/chart/targetRevision/releaseName/syncPolicy
+    └── iceberg-metastore-app.yaml # repoURL/chart/targetRevision/releaseName/syncPolicy
 ```
 
 Файлы в `values/` — **templated values**: они прогоняются через `tpl` в
@@ -116,18 +118,25 @@ helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
 `path` = `deploy/argocd`, `type` = `helm`, и то же значение `values`.
 
-> **Миграция с версии чарта 0.1.0.** `common.postgres.*`,
+> **Миграция 0.1.0 → 0.2.0.** `common.postgres.*`,
 > `common.seaweedfsStorage.*` и `icebergMetastore.image.*` удалены. Пароль
 > PostgreSQL теперь задаётся как `icebergMetastore.values.catalog.jdbc.password`,
 > размеры PVC SeaweedFS — в `values/seaweedfs.yaml`, образ — в
 > `values/iceberg-metastore.yaml`. Старые ключи в `values.local.yaml`
 > игнорируются, их нужно перенести.
+>
+> **Миграция 0.2.0 → 0.3.0.** Ключи `icebergMetastore.{repoURL,chart,
+> targetRevision,releaseName}`, `seaweedfs.{...}` и блок `syncPolicy` удалены
+> из `values.yaml` — они перенесены в `templates/*-app.yaml`. Если вы
+> переопределяли версию чарта или syncPolicy через `values.local.yaml`,
+> правьте теперь манифесты соответствующих `Application`.
 
 ArgoCD сам синкает приложения; порядок обеспечивается sync-wave.
 
 ## Обновление версии дочернего чарта
 
-1. Изменить `targetRevision` в `values.yaml`.
+1. Изменить `targetRevision` в манифесте приложения:
+   `templates/seaweedfs-app.yaml` или `templates/iceberg-metastore-app.yaml`.
 2. Обновить `values/<chart>.yaml` под новый `values.yaml` чарта. Сверка:
 
    ```bash

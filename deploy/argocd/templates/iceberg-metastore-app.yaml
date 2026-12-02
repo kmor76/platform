@@ -16,12 +16,16 @@ spec:
   project: {{ .Values.common.project }}
 
   # Источник: OCI Helm-чарт, опубликованный в реестре GitFlic.
+  # Для OCI ArgoCD (v3.x) репозиторий должен указывать на полный путь чарта,
+  # а поле chart дублирует имя (требование валидации Application).
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
+  # параметры развёртывания, а не работа приложения.
   source:
-    repoURL: {{ .Values.icebergMetastore.repoURL }}
-    chart: {{ .Values.icebergMetastore.chart }}
-    targetRevision: {{ .Values.icebergMetastore.targetRevision }}
+    repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+    chart: iceberg-metastore
+    targetRevision: 0.1.1
     helm:
-      releaseName: {{ .Values.icebergMetastore.releaseName }}
+      releaseName: iceberg-metastore
       # Значения: values/iceberg-metastore.yaml (структура чарта) + оверлей
       # icebergMetastore.values (см. templates/_helpers.tpl).
       values: |-
@@ -33,11 +37,14 @@ spec:
 
   syncPolicy:
     automated:
-      prune: {{ .Values.syncPolicy.automated.prune }}
-      selfHeal: {{ .Values.syncPolicy.automated.selfHeal }}
+      prune: true
+      selfHeal: true
     syncOptions:
-      {{- toYaml .Values.syncPolicy.syncOptions | nindent 6 }}
-    {{- with .Values.syncPolicy.retry }}
+      - CreateNamespace=true
+      - ServerSideApply=true
     retry:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

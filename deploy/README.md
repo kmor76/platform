@@ -48,9 +48,9 @@ Namespace (iceberg) ─── AppProject (iceberg)
 | Файл | Что создаёт |
 |---|---|
 | `namespace.yaml` | Namespace (по умолчанию `iceberg`) |
-| `project.yaml` | `AppProject` — разрешённые источники (`sourceRepos`) и destination (`namespace`) |
-| `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1` |
-| `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2` |
+| `project.yaml` | `AppProject` — `sourceRepos: "*"` и destination (`namespace`) |
+| `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 
 ### Общие переменные и отдельные values дочерних чартов
 
@@ -61,7 +61,8 @@ Values каждого дочернего чарта лежат в **отдель
 |---|---|
 | `argocd/values/iceberg-metastore.yaml` | values чарта `iceberg-metastore` |
 | `argocd/values/seaweedfs.yaml` | values чарта `seaweedfs` |
-| `argocd/values.yaml` | только общее (`common.*`), источники, `syncPolicy` |
+| `argocd/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
+| `argocd/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется обоими чартами — определено один раз в
 `common.*`:
@@ -137,7 +138,7 @@ S3-шлюз SeaweedFS, затем метастор, которому нужен 
 |---|---|
 | Namespace, storageClass, imagePullSecret | `common.*` в `argocd/values.yaml` |
 | S3-ключи, pg-пароль (секреты) | **`argocd/values.local.yaml`** (не в git) |
-| Версии чартов, releaseName | `icebergMetastore.*`, `seaweedfs.*` в `argocd/values.yaml` |
+| Версии чартов, releaseName, `syncPolicy` | `argocd/templates/<chart>-app.yaml` |
 | Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `argocd/values/iceberg-metastore.yaml` |
 | Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `argocd/values/seaweedfs.yaml` |
 | Точечные правки/секреты чарта | оверлеи `icebergMetastore.values` / `seaweedfs.values` в `values.local.yaml` |
@@ -151,6 +152,7 @@ cd deploy/argocd
 #    deploy/argocd/values.yaml                     — общее (common.*)
 #    deploy/argocd/values/iceberg-metastore.yaml   — iceberg-чарт
 #    deploy/argocd/values/seaweedfs.yaml           — seaweedfs-чарт
+#    deploy/argocd/templates/*-app.yaml            — версии/releaseName/syncPolicy
 #    deploy/argocd/values.local.yaml               — секреты (не в git)
 $EDITOR values.yaml
 $EDITOR values/iceberg-metastore.yaml
@@ -171,23 +173,23 @@ helm template . -f values.local.yaml | kubectl apply -f -
 
 ### 2.3. Как поменять версию чарта или образ
 
-Например, обновить iceberg-чарт до `0.2.0`:
+Например, обновить iceberg-чарт до `0.2.0` — в
+`argocd/templates/iceberg-metastore-app.yaml`:
 
 ```yaml
-icebergMetastore:
-  repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
-  chart: iceberg-metastore
-  targetRevision: 0.2.0          # <-- новая версия
+  source:
+    repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+    chart: iceberg-metastore
+    targetRevision: 0.2.0          # <-- новая версия
 ```
 
 Если в новой версии меняется образ (например `image.tag: 1.13.0`) — это
 `argocd/values/iceberg-metastore.yaml` → `image.tag`.
 
-Для SeaweedFS:
+Для SeaweedFS — `argocd/templates/seaweedfs-app.yaml`:
 
 ```yaml
-seaweedfs:
-  targetRevision: 4.54.0          # когда появится образ 4.54 на Docker Hub
+    targetRevision: 4.54.0          # когда появится образ 4.54 на Docker Hub
 ```
 
 После смены версии сверьте `argocd/values/<chart>.yaml` с upstream:
@@ -227,16 +229,15 @@ helm template deploy/argocd -f deploy/argocd/values.local.yaml | kubectl apply -
 Добавление нового чарта — например `my-service` из репозитория
 `https://charts.example.com` — состоит из 6 шагов.
 
-### Шаг 1. Добавить источник в `argocd/values.yaml`
+### Шаг 1. Добавить только оверлей в `argocd/values.yaml`
+
+Источник и версия задаются в манифесте Application (шаг 4), поэтому в
+`values.yaml` нужна лишь секция для оверлея значений:
 
 ```yaml
 # под секцией seaweedfs:
 myService:
-  repoURL: https://charts.example.com
-  chart: my-service
-  targetRevision: 1.2.3
-  releaseName: my-service
-  # Доп. значения чарта (накладываются поверх собранных в шаге 2):
+  # Оверлей поверх values/my-service.yaml (структура — как у чарта).
   values: {}
 ```
 
@@ -275,7 +276,8 @@ imagePullSecrets:
 
 ### Шаг 4. Создать `argocd/templates/my-service-app.yaml`
 
-Скопируйте по образцу `seaweedfs-app.yaml` и укажите источник и values:
+Скопируйте по образцу `seaweedfs-app.yaml`. Источник, версия, releaseName и
+`syncPolicy` задаются здесь литералами:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -290,11 +292,11 @@ metadata:
 spec:
   project: {{ .Values.common.project }}
   source:
-    repoURL: {{ .Values.myService.repoURL }}
-    chart: {{ .Values.myService.chart }}
-    targetRevision: {{ .Values.myService.targetRevision }}
+    repoURL: https://charts.example.com
+    chart: my-service
+    targetRevision: 1.2.3
     helm:
-      releaseName: {{ .Values.myService.releaseName }}
+      releaseName: my-service
       values: |-
 {{ include "argocd.my-service.values" . | indent 8 }}
   destination:
@@ -302,21 +304,24 @@ spec:
     namespace: {{ .Values.common.namespace }}
   syncPolicy:
     automated:
-      prune: {{ .Values.syncPolicy.automated.prune }}
-      selfHeal: {{ .Values.syncPolicy.automated.selfHeal }}
+      prune: true
+      selfHeal: true
     syncOptions:
-      {{- toYaml .Values.syncPolicy.syncOptions | nindent 6 }}
-    {{- with .Values.syncPolicy.retry }}
+      - CreateNamespace=true
+      - ServerSideApply=true
     retry:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
 ```
 
 ### Шаг 5. Проверить/дополнить `AppProject`
 
-- **Источник** чарта должен быть разрешён в `AppProject`:
-  `project.yaml` → `spec.sourceRepos` → добавьте
-  `https://charts.example.com`.
+- **Источники**: `project.yaml` → `spec.sourceRepos` уже равен `"*"`,
+  отдельно добавлять репозиторий не нужно. Ограничение доступа остаётся на
+  уровне repository-Secret'ов ArgoCD.
 - **Cluster-ресурсы**: если чарт создаёт ClusterRole/ClusterRoleBinding и т.п.,
   добавьте их в `spec.clusterResourceWhitelist` (как сделано для seaweedfs).
 - Если чарт деплоится в другой namespace — добавьте destination в проект и
