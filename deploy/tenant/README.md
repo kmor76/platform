@@ -93,8 +93,7 @@ ArgoCD сам применяет чарт из git и синкает дочер�
 # публичный helm-репозиторий JupyterHub
 argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
 # git-репозиторий, где лежит umbrella (предположим, уже добавлен; иначе — по HTTPS с кредами)
-# gitflick.ru, а не gitflic.ru: gitflic.ru отдаёт 302, git теряет креды
-argocd repo add https://gitflick.ru/project/kmor76/platform.git --name platform
+argocd repo add https://gitflic.ru/project/kmor76/platform.git --name platform
 ```
 
 **2. Создать root-приложение** (путь `deploy/tenant`, тип helm определяется
@@ -103,7 +102,7 @@ argocd repo add https://gitflick.ru/project/kmor76/platform.git --name platform
 ```bash
 # Важно: --revision должен указывать на ветку, где лежит deploy/tenant
 argocd app create tenant-umbrella \
-  --repo https://gitflick.ru/project/kmor76/platform.git \
+  --repo https://gitflic.ru/project/kmor76/platform.git \
   --path deploy/tenant \
   --project default \
   --dest-server https://kubernetes.default.svc \
