@@ -2,7 +2,8 @@
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **Apache Iceberg
 REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
-(S3-совместимый warehouse).
+(S3-совместимый warehouse), **OpenLDAP** (каталог LDAP) и **Keycloak** (SSO)
+с отдельной **PostgreSQL** для него.
 
 Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
 структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
@@ -14,13 +15,17 @@ Values каждого дочернего чарта лежат в **отдель
 |---|---|---|---|---|
 | `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.1` | `values/iceberg-metastore.yaml` | `templates/iceberg-metastore-app.yaml` |
 | `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` (chart `seaweedfs`) | `4.53.0` | `values/seaweedfs.yaml` | `templates/seaweedfs-app.yaml` |
+| `openldap` | `https://jp-gouin.github.io/helm-openldap` (chart `openldap-stack-ha`) | `4.3.3` | `values/openldap.yaml` | `templates/openldap-app.yaml` |
+| `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (chart `postgres`) | `1.6.10` | `values/keycloak-postgresql.yaml` | `templates/keycloak-postgresql-app.yaml` |
+| `keycloak` | `https://codecentric.github.io/helm-charts` (chart `keycloakx`) | `7.4.0` | `values/keycloak.yaml` | `templates/keycloak-app.yaml` |
 
 Что рендерит чарт:
 
 - `Namespace` (по умолчанию `core`);
 - `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
-- два `Application`: `seaweedfs` (sync-wave 1) и `iceberg-metastore`
-  (sync-wave 2), с автоматическим синком (`prune`, `selfHeal`).
+- пять `Application` с автоматическим синком (`prune`, `selfHeal`):
+  `seaweedfs`, `openldap` и `keycloak-postgresql` — sync-wave 1,
+  `keycloak` и `iceberg-metastore` — sync-wave 2.
 
 ## Структура values
 
@@ -29,7 +34,10 @@ deploy/core/
 ├── values.yaml                    # только работа приложения: common.* + оверлеи
 ├── values/
 │   ├── iceberg-metastore.yaml     # values чарта iceberg-metastore (полная копия дефолтов)
-│   └── seaweedfs.yaml             # values чарта seaweedfs (полная копия дефолтов)
+│   ├── seaweedfs.yaml             # values чарта seaweedfs (полная копия дефолтов)
+│   ├── openldap.yaml              # values чарта openldap-stack-ha (полная копия дефолтов)
+│   ├── keycloak-postgresql.yaml   # values чарта postgres (БД Keycloak)
+│   └── keycloak.yaml              # values чарта keycloakx
 ├── values.example.yaml            # пример оверлея с реальными значениями
 ├── values.local.yaml              # локальный оверлей (НЕ в git)
 └── templates/
@@ -37,7 +45,10 @@ deploy/core/
     ├── namespace.yaml
     ├── project.yaml               # sourceRepos: "*"
     ├── seaweedfs-app.yaml         # repoURL/chart/targetRevision/releaseName/syncPolicy
-    └── iceberg-metastore-app.yaml # repoURL/chart/targetRevision/releaseName/syncPolicy
+    ├── openldap-app.yaml
+    ├── keycloak-postgresql-app.yaml
+    ├── keycloak-app.yaml
+    └── iceberg-metastore-app.yaml
 ```
 
 Файлы в `values/` — **templated values**: они прогоняются через `tpl` в
@@ -58,8 +69,13 @@ deploy/core/
   используются SeaweedFS (`s3.credentials.admin`, `s3.createBuckets`) и
   Iceberg (`catalog.s3.*`, `catalog.warehouse = s3://<bucket>/warehouse`);
 - **imagePullSecret** — `iceberg-metastore` (`imagePullSecrets`) и
-  `seaweedfs` (`global.imagePullSecrets`);
-- **StorageClass** — во все PVC обоих чартов;
+  `seaweedfs` (`global.imagePullSecrets`); остальные чарты тянут публичные
+  образы;
+- **StorageClass** — во все PVC дочерних чартов;
+- **openldap** (`domain`, `adminPassword`, `configPassword`, `storageSize`) —
+  чарт `openldap-stack-ha`;
+- **keycloak** (`adminUser`, `adminPassword`, `database`, `dbUser`,
+  `dbPassword`, `storageSize`) — чарты `keycloakx` и `postgres` для Keycloak;
 - **namespace**, **project**.
 
 Всё остальное (образ и тег iceberg, PVC-размеры SeaweedFS, PostgreSQL) —
@@ -69,7 +85,8 @@ deploy/core/
 
 Секреты в git не хранятся: в файлах `values/*.yaml` стоят плейсхолдеры
 `CHANGE_ME`, реальные значения задаются в `values.local.yaml` через оверлеи
-`icebergMetastore.values` и `seaweedfs.values` (структура — как у дочернего
+`icebergMetastore.values`, `seaweedfs.values`, `openldap.values`,
+`keycloakPostgresql.values` и `keycloak.values` (структура — как у дочернего
 чарта). Оверлей накладывается поверх отрендеренного файла через
 `mergeOverwrite`.
 
@@ -87,8 +104,11 @@ deploy/core/
    ```
    Точная команда — в `DEPLOYMENT.md`, раздел «Шаг 1.1» (`argocd repo add
    --enable-oci` не подходит: CLI-URL без схемы не матчится, sync падает с 401).
-3. В ArgoCD зарегистрирован публичный helm-репозиторий:
-   `https://seaweedfs.github.io/seaweedfs/helm`.
+3. В ArgoCD зарегистрированы публичные helm-репозитории:
+   `https://seaweedfs.github.io/seaweedfs/helm`,
+   `https://jp-gouin.github.io/helm-openldap`,
+   `https://codecentric.github.io/helm-charts`,
+   `https://groundhog2k.github.io/helm-charts`.
 4. В namespace (`core`) создан Secret `regcred` для pull приватного
    образа `iceberg-rest`:
    ```bash
@@ -111,7 +131,7 @@ $EDITOR deploy/core/values.local.yaml   # s3 ключи, pg-пароль
 helm lint deploy/core
 helm template deploy/core -f deploy/core/values.local.yaml
 
-# 3. Применить (создаст Namespace, AppProject, 2 Application)
+# 3. Применить (создаст Namespace, AppProject, 5 Application)
 helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
@@ -142,6 +162,9 @@ ArgoCD сам синкает приложения; порядок обеспеч
    ```bash
    deploy/core/scripts/sync-child-values.sh seaweedfs 4.54.0
    deploy/core/scripts/sync-child-values.sh iceberg-metastore 0.2.0
+   deploy/core/scripts/sync-child-values.sh openldap 4.3.3
+   deploy/core/scripts/sync-child-values.sh keycloak 7.4.0
+   deploy/core/scripts/sync-child-values.sh keycloak-postgresql 1.6.10
    ```
 
    Скрипт ничего не перезаписывает: он скачивает upstream-чарт и печатает
@@ -157,7 +180,18 @@ kubectl -n core get svc iceberg-metastore seaweedfs-s3
 # REST API метастора
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
+
+# Каталог LDAP (bind администратором; пароль — common.openldap.adminPassword)
+kubectl -n core port-forward svc/openldap 389:389 &
+ldapsearch -x -H ldap://localhost:389 -D "cn=admin,dc=<domain>,dc=<tld>" -w '<пароль>' -b "dc=<domain>,dc=<tld>"
+
+# Keycloak (сервис keycloak-http, внутри — порт 80)
+kubectl -n core port-forward svc/keycloak-http 8080:80 &
+curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 ```
+
+`<domain>`/`<tld>` — из `common.openldap.domain` (например `platform.local` →
+`dc=platform,dc=local`).
 
 Данные таблиц пишутся в `s3://lakehouse/warehouse` (бакет создаёт
 post-install hook SeaweedFS).

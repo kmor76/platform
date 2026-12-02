@@ -7,7 +7,10 @@
   OCI-реестре GitFlic
   (`oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore`);
 - **SeaweedFS** — S3-совместимый warehouse из публичного Helm-репозитория
-  (`https://seaweedfs.github.io/seaweedfs/helm`).
+  (`https://seaweedfs.github.io/seaweedfs/helm`);
+- **OpenLDAP** — каталог LDAP (`https://jp-gouin.github.io/helm-openldap`);
+- **Keycloak** — Identity Provider / SSO (`https://codecentric.github.io/helm-charts`)
+  с отдельной **PostgreSQL** (`https://groundhog2k.github.io/helm-charts`).
 
 Ниже описано: как устроен umbrella-чарт, как менять значения и как добавить
 в него ещё один Helm-чарт.
@@ -50,6 +53,9 @@ Namespace (core) ───── AppProject (core)
 | `namespace.yaml` | Namespace (по умолчанию `core`) |
 | `project.yaml` | `AppProject` — `sourceRepos: "*"` и destination (`namespace`) |
 | `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `openldap-app.yaml` | `Application openldap`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `keycloak-postgresql-app.yaml` | `Application keycloak-postgresql`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `keycloak-app.yaml` | `Application keycloak`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 | `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 
 ### Общие переменные и отдельные values дочерних чартов
@@ -61,11 +67,14 @@ Values каждого дочернего чарта лежат в **отдель
 |---|---|
 | `core/values/iceberg-metastore.yaml` | values чарта `iceberg-metastore` |
 | `core/values/seaweedfs.yaml` | values чарта `seaweedfs` |
+| `core/values/openldap.yaml` | values чарта `openldap-stack-ha` |
+| `core/values/keycloak-postgresql.yaml` | values чарта `postgres` (БД Keycloak) |
+| `core/values/keycloak.yaml` | values чарта `keycloakx` |
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
-Общее — то, что реально используется обоими чартами — определено один раз в
-`common.*`:
+Общее — то, что реально используется несколькими чартами — определено один
+раз в `common.*`:
 
 ```yaml
 common:
@@ -78,6 +87,19 @@ common:
     bucket: lakehouse     # SeaweedFS: s3.createBuckets; Iceberg: s3://<bucket>/warehouse
     region: us-east-1
     endpoint: http://seaweedfs-s3:8333
+
+  openldap:
+    domain: platform.local  # LDAP_ROOT = dc=...,dc=...
+    adminPassword: ...      # секрет — оверлей values.local.yaml
+    configPassword: ...
+    storageSize: 2Gi
+  keycloak:
+    adminUser: admin
+    adminPassword: ...      # секрет
+    database: keycloak
+    dbUser: keycloak
+    dbPassword: ...         # секрет
+    storageSize: 5Gi
 ```
 
 Файлы в `values/` прогоняются через `tpl` (см.
@@ -125,8 +147,10 @@ spec:
 
 ### Порядок синка
 
-sync-wave: **seaweedfs = 1 → iceberg-metastore = 2**. Сначала поднимается
-S3-шлюз SeaweedFS, затем метастор, которому нужен `catalog.s3.endpoint`.
+sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
+**2** — `keycloak` и `iceberg-metastore`. Сначала поднимаются S3-шлюз,
+каталог LDAP и БД Keycloak; затем Keycloak (нужна БД) и метастор (нужен
+`catalog.s3.endpoint`).
 
 ---
 
@@ -137,11 +161,14 @@ S3-шлюз SeaweedFS, затем метастор, которому нужен 
 | Значение | Где править |
 |---|---|
 | Namespace, storageClass, imagePullSecret | `common.*` в `core/values.yaml` |
-| S3-ключи, pg-пароль (секреты) | **`core/values.local.yaml`** (не в git) |
+| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`core/values.local.yaml`** (не в git) |
 | Версии чартов, releaseName, `syncPolicy` | `core/templates/<chart>-app.yaml` |
 | Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `core/values/iceberg-metastore.yaml` |
 | Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `core/values/seaweedfs.yaml` |
-| Точечные правки/секреты чарта | оверлеи `icebergMetastore.values` / `seaweedfs.values` в `values.local.yaml` |
+| Параметры openldap-чарта (реплики, persistence, каталог) | `core/values/openldap.yaml` |
+| Параметры PostgreSQL Keycloak | `core/values/keycloak-postgresql.yaml` |
+| Параметры keycloak-чарта (образ, БД, ingress) | `core/values/keycloak.yaml` |
+| Точечные правки/секреты чарта | оверлеи `<app>.values` в `values.local.yaml` |
 
 ### 2.2. Стандартный цикл изменения
 
@@ -152,6 +179,9 @@ cd deploy/core
 #    deploy/core/values.yaml                     — общее (common.*)
 #    deploy/core/values/iceberg-metastore.yaml   — iceberg-чарт
 #    deploy/core/values/seaweedfs.yaml           — seaweedfs-чарт
+#    deploy/core/values/openldap.yaml            — openldap-чарт
+#    deploy/core/values/keycloak-postgresql.yaml — БД Keycloak
+#    deploy/core/values/keycloak.yaml            — keycloak-чарт
 #    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
 #    deploy/core/values.local.yaml               — секреты (не в git)
 $EDITOR values.yaml
@@ -208,7 +238,7 @@ common:
     secretKey: ...
 ```
 
-Менять **в одном месте** — оба чарта подхватят.
+Менять **в одном месте** — SeaweedFS и Iceberg подхватят.
 
 ### 2.5. Разворачивание из свежего клона
 

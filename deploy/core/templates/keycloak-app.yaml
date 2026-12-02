@@ -1,0 +1,50 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # После PostgreSQL (wave 1): Keycloak подключается к БД при старте и ждёт
+    # её готовности (dbchecker).
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. seaweedfs-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный Helm-репозиторий codecentric (chart keycloakx).
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml.
+  source:
+    repoURL: https://codecentric.github.io/helm-charts
+    chart: keycloakx
+    # 7.4.0 — Keycloak 26.8.1 (образ quay.io/keycloak/keycloak).
+    targetRevision: 7.4.0
+    helm:
+      releaseName: keycloak
+      # Значения: values/keycloak.yaml (структура чарта) + оверлей
+      # keycloak.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.keycloak.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

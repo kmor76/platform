@@ -52,3 +52,27 @@
 {{- define "argocd.seaweedfs.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/seaweedfs.yaml" "app" "seaweedfs" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Общие helm.values для приложения openldap (openldap-stack-ha).
+Источник — values/openldap.yaml, оверлей — openldap.values.
+*/}}
+{{- define "argocd.openldap.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/openldap.yaml" "app" "openldap" "ctx" .) -}}
+{{- end }}
+
+{{/*
+Общие helm.values для приложения keycloak-postgresql (groundhog2k/postgres).
+Источник — values/keycloak-postgresql.yaml, оверлей — keycloakPostgresql.values.
+*/}}
+{{- define "argocd.keycloak-postgresql.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/keycloak-postgresql.yaml" "app" "keycloakPostgresql" "ctx" .) -}}
+{{- end }}
+
+{{/*
+Общие helm.values для приложения keycloak (chart keycloakx).
+Источник — values/keycloak.yaml, оверлей — keycloak.values.
+*/}}
+{{- define "argocd.keycloak.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/keycloak.yaml" "app" "keycloak" "ctx" .) -}}
+{{- end }}

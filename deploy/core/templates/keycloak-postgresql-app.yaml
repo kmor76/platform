@@ -1,0 +1,49 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak-postgresql
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # БД поднимается первой (wave 1), Keycloak стартует после неё (wave 2).
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. seaweedfs-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный Helm-репозиторий groundhog2k (chart postgres).
+  # Отдельный инстанс под базу Keycloak; PostgreSQL iceberg-метастора живёт
+  # внутри чарта iceberg-metastore и не затрагивается.
+  source:
+    repoURL: https://groundhog2k.github.io/helm-charts
+    chart: postgres
+    targetRevision: 1.6.10
+    helm:
+      releaseName: keycloak-postgresql
+      # Значения: values/keycloak-postgresql.yaml (структура чарта) + оверлей
+      # keycloakPostgresql.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.keycloak-postgresql.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
