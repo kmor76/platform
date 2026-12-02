@@ -1,4 +1,4 @@
-# argocd-iceberg-metastore
+# platform-core
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **Apache Iceberg
 REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**

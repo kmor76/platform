@@ -1,4 +1,4 @@
-# Развёртывание argocd-iceberg-metastore в существующем кластере с ArgoCD
+# Развёртывание platform-core в существующем кластере с ArgoCD
 
 Инструкция по развёртыванию **umbrella-чарта (app-of-apps)** `deploy/core`
 в уже существующем Kubernetes-кластере с установленным **ArgoCD**.
