@@ -37,6 +37,16 @@ Values каждого дочернего чарта лежат в **отдель
   (`openldap.core`) и StartTLS (`tls: true`, порт 389), поэтому панель
   обязана жить в том же namespace, что и каталог.
 
+Внутри `keycloak` (chart `keycloakx`) дополнительно создаётся:
+
+- `Secret` `keycloak-realm-import` с файлом `platform-realm.json` — описание
+  realm `platform`, в котором включена **LDAP-пользовательская федерация** на
+  OpenLDAP. Secret монтируется в `/opt/keycloak/data/import`, Keycloak
+  стартует с `--import-realm` и импортирует конфигурацию при первом запуске.
+  Пользователи в Keycloak **не копируются** (`importEnabled: false`,
+  `editMode: READ_ONLY`): они читаются из каталога, а пароли проверяются
+  bind'ом в LDAP.
+
 ## Структура values
 
 ```
@@ -50,6 +60,9 @@ deploy/core/
 │   └── keycloak.yaml              # values чарта keycloakx
 ├── values.example.yaml            # пример оверлея с реальными значениями
 ├── values.local.yaml              # локальный оверлей (НЕ в git)
+├── files/
+│   └── keycloak/
+│       └── platform-realm.json    # realm platform + LDAP-федерация (tpl, шаблон)
 └── templates/
     ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
     ├── namespace.yaml
@@ -82,10 +95,12 @@ deploy/core/
   `seaweedfs` (`global.imagePullSecrets`); остальные чарты тянут публичные
   образы;
 - **StorageClass** — во все PVC дочерних чартов;
-- **openldap** (`domain`, `adminPassword`, `configPassword`, `storageSize`) —
-  чарт `openldap-stack-ha` (включая встроенную веб-панель phpLDAPadmin);
-- **keycloak** (`adminUser`, `adminPassword`, `database`, `dbUser`,
-  `dbPassword`, `storageSize`) — чарты `keycloakx` и `postgres` для Keycloak;
+- **openldap** (`domain`, `serviceName`, `adminPassword`, `configPassword`,
+  `storageSize`) — чарт `openldap-stack-ha` (включая встроенную веб-панель
+  phpLDAPadmin). `serviceName` — адрес каталога для LDAP-провайдера Keycloak;
+- **keycloak** (`realm`, `adminUser`, `adminPassword`, `database`, `dbUser`,
+  `dbPassword`, `storageSize`) — чарты `keycloakx` и `postgres` для Keycloak.
+  `realm` — realm с LDAP-федерацией (имя файла импорта тоже собирается из него);
 - **namespace**, **project**.
 
 Всё остальное (образ и тег iceberg, PVC-размеры SeaweedFS, PostgreSQL) —
@@ -212,10 +227,62 @@ kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80 &
 # Keycloak (сервис keycloak-http, внутри — порт 80)
 kubectl -n core port-forward svc/keycloak-http 8080:80 &
 curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
+
+# LDAP-федерация: пользователь каталога должен получить токен Keycloak.
+# В дефолтном каталоге bitnami есть user01/bitnami1 (см. «LDAP-федерация»).
+curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
+  -d client_id=admin-cli -d grant_type=password \
+  -d username=user01 -d password=bitnami1 | head -c 120
 ```
 
 `<domain>`/`<tld>` — из `common.openldap.domain` (например `platform.local` →
 `dc=platform,dc=local`).
+
+### LDAP-федерация в Keycloak
+
+Realm `platform` (имя — `common.keycloak.realm`) создаётся при первом старте
+Keycloak из `files/keycloak/platform-realm.json`. В нём объявлен
+LDAP-провайдер `openldap`:
+
+- адрес — `ldap://<common.openldap.serviceName>:389`;
+- bind — `cn=admin,dc=...` с паролем `common.openldap.adminPassword`;
+- пользователи — `ou=users,dc=...` (атрибут логина `uid`, UUID `entryUUID`);
+- группы — `groupOfNames` в `ou=users` (особенность дефолтного дерева
+  `openldap-stack-ha`: пользователи и группа `readers` лежат в одном OU);
+- `importEnabled: false`, `editMode: READ_ONLY` — **пользователи не
+  импортируются в БД Keycloak**, они читаются из каталога на лету, пароли
+  проверяются bind'ом в LDAP.
+
+Проверка:
+
+```bash
+# список федеративных пользователей (id вида f:<provider-id>:<username>)
+TOKEN=$(curl -s -X POST http://localhost:8080/realms/master/protocol/openid-connect/token \
+  -d client_id=admin-cli -d grant_type=password -d username=admin \
+  -d 'password=<common.keycloak.adminPassword>' | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/admin/realms/platform/users | jq '.[].username'
+```
+
+Ограничения:
+
+- **Импорт realm одноразовый**: `--import-realm` пропускает уже существующий
+  realm, поэтому правки `platform-realm.json` не применятся к живому realm.
+  Чтобы применить — удалить realm `platform` и пересинкать приложение
+  (либо перейти на `keycloak-config-cli`, который обновляет realm
+  идемпотентно).
+- **Пользователи заводятся только в каталоге** (phpLDAPadmin или `ldapadd`);
+  перезапуск Keycloak не нужен.
+- **Дефолтные учётки**: пока в `values/openldap.yaml` не заданы `users`/
+  `userPasswords`, каталог содержит `user01`/`user02` с паролями
+  `bitnami1`/`bitnami2`. Удалите их через phpLDAPadmin или задайте свои
+  значения (только `users` без `userPasswords` задавать нельзя — образ
+  подставит дефолтные пароли).
+- **Мапперы объявлены явно**: при импорте realm Keycloak не создаёт
+  дефолтные LDAP-мапперы, без них федерация падает с
+  `User returned from LDAP has null username`.
+- **Email пустой**: в дефолтном дереве нет атрибута `mail`; при заведении
+  пользователей через phpLDAPadmin добавьте его и маппер `mail → email`.
 
 Данные таблиц пишутся в `s3://lakehouse/warehouse` (бакет создаёт
 post-install hook SeaweedFS).

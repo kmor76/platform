@@ -208,6 +208,11 @@ $EDITOR deploy/core/values.local.yaml
 `common.openldap.adminPassword` / `configPassword` и
 `common.keycloak.adminPassword` / `dbPassword`.
 
+> `common.openldap.adminPassword` используется дважды: как пароль
+> администратора каталога и как `bindCredential` LDAP-провайдера Keycloak
+> (realm `common.keycloak.realm`). Меняя его, помните, что на уже
+> импортированном realm значение не обновится (см. «LDAP-федерация» в Шаге 5).
+
 Остальное задаётся в файлах values дочерних чартов и повторяет структуру их
 `values.yaml`:
 
@@ -219,9 +224,13 @@ $EDITOR deploy/core/values.local.yaml
 - `deploy/core/values/keycloak-postgresql.yaml` — образ PostgreSQL, PVC,
   пользовательская БД;
 - `deploy/core/values/keycloak.yaml` — образ, БД, bootstrap-администратор,
-  HTTP/ingress;
+  HTTP/ingress, импорт realm с LDAP-федерацией;
+- `deploy/core/files/keycloak/platform-realm.json` — шаблон realm `platform`
+  (LDAP-провайдер на OpenLDAP; рендерится через `tpl`, см. `secrets`
+  в `values/keycloak.yaml`);
 - `deploy/core/values.yaml` — только общее (`common.*`): namespace,
-  storageClass, imagePullSecret, S3-endpoint/бакет/регион;
+  storageClass, imagePullSecret, S3-endpoint/бакет/регион, `openldap.serviceName`,
+  `keycloak.realm`;
 - `deploy/core/templates/<chart>-app.yaml` — источник, версия,
   releaseName и `syncPolicy`.
 
@@ -367,6 +376,65 @@ curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 
 > `dc=...` — из `common.openldap.domain` (`platform.local` →
 > `dc=platform,dc=local`).
+
+### LDAP-федерация Keycloak → OpenLDAP
+
+Realm `platform` (`common.keycloak.realm`) создаётся при первом старте Keycloak
+из Secret `keycloak-realm-import` (файл `platform-realm.json` в
+`/opt/keycloak/data/import`, Keycloak запущен с `--import-realm`). В realm
+объявлен LDAP-провайдер `openldap`:
+
+| Параметр | Значение |
+|---|---|
+| connection URL | `ldap://<common.openldap.serviceName>:389` |
+| bind DN / пароль | `cn=admin,dc=...` / `common.openldap.adminPassword` |
+| users DN | `ou=users,dc=...` (`usernameLDAPAttribute: uid`, `uuidLDAPAttribute: entryUUID`) |
+| группы | `groupOfNames` в `ou=users` (дефолтное дерево `openldap-stack-ha`) |
+| режим | `editMode: READ_ONLY`, `importEnabled: false` — **без импорта пользователей** |
+
+Проверка:
+
+```bash
+# пользователи видны как федеративные: id вида f:<provider>:<username>
+TOKEN=$(curl -s -X POST http://localhost:8080/realms/master/protocol/openid-connect/token \
+  -d client_id=admin-cli -d grant_type=password -d username=admin \
+  -d 'password=<common.keycloak.adminPassword>' | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/admin/realms/platform/users | jq -r '.[] | "\(.username) \(.id)"'
+
+# вход пользователем каталога (дефолтная учётка образа — user01/bitnami1)
+curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
+  -d client_id=admin-cli -d grant_type=password \
+  -d username=user01 -d password=bitnami1 | head -c 120
+```
+
+Ожидаемо: в списке — `user01`/`user02` с id `f:...`; вход отдаёт
+`access_token`; неверный пароль — `invalid_grant`.
+
+Ограничения и особенности:
+
+- **Импорт realm одноразовый.** `--import-realm` не перезаписывает
+  существующий realm: после правки `platform-realm.json` изменения не
+  применятся. Чтобы применить, удалите realm `platform` (Admin Console или
+  `DELETE /admin/realms/platform` с токеном master) и пересинкайте приложение
+  `keycloak`. Альтернатива на будущее — `keycloak-config-cli` (обновляет
+  realm идемпотентно, без удаления).
+- **Пользователи не копируются в БД Keycloak** — они читаются из каталога,
+  пароли проверяются bind'ом в LDAP. Новые пользователи, добавленные в
+  phpLDAPadmin, видны сразу, перезапуск Keycloak не нужен.
+- **Дефолтные учётки.** Пока в `values/openldap.yaml` не заданы `users` и
+  `userPasswords`, каталог содержит `user01`/`user02` с паролями
+  `bitnami1`/`bitnami2`. Удалите их через phpLDAPadmin либо задайте свои
+  значения. Задавать только `users` **нельзя**: без `userPasswords` образ
+  подставит дефолтные пароли `bitnami1,bitnami2`.
+- **Мапперы объявлены явно.** При импорте realm Keycloak не создаёт
+  дефолтные LDAP-мапперы; без них федерация падает с ошибкой
+  `User returned from LDAP has null username`.
+- **Email пуст.** В дефолтном дереве нет `mail`; если будете заводить людей
+  через phpLDAPadmin, добавьте `mail` и LDAP-маппер `mail → email`.
+- **Группа в `ou=users`.** Это особенность дефолтного дерева
+  `openldap-stack-ha` (пользователи и группа `readers` создаются в одном OU),
+  поэтому `groups.dn = ou=users,...`. Для `ou=groups` нужен свой LDIF.
 
 Данные таблиц пишутся в `s3://lakehouse/warehouse` — бакет `lakehouse` создаёт
 post-install hook SeaweedFS.
