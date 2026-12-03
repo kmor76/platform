@@ -20,7 +20,11 @@ type: application
 # (hub/proxy.chp/proxy.traefik/singleuser), снят iptables-блок cloud metadata
 # (singleuser.cloudMetadata.blockWithIptables); в tenant больше нет сетевых
 # ограничений между подами.
-version: 0.3.0
+# 0.4.0 — все объекты группы policy отключены: NetworkPolicy (см. 0.3.0) и
+# PodDisruptionBudget (scheduling.userScheduler.pdb.enabled: false,
+# scheduling.userPlaceholder.enabled: false — заодно убран и StatefulSet
+# user-placeholder, который держал 0 реплик).
+version: 0.4.0
 
 keywords:
   - argocd

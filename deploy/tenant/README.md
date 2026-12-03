@@ -93,6 +93,22 @@ deploy/tenant/
 SSRF-риск** — тогда верните ограничения, выставив `enabled: true` и описав
 нужные правила в `singleuser.networkPolicy.ingress`/`egress`.
 
+### PodDisruptionBudget отключены
+
+Объектов группы `policy` в `tenant` тоже нет:
+
+- `scheduling.userScheduler.pdb.enabled: false` — PDB у user-scheduler
+  (`maxUnavailable: 1`) не создаётся;
+- `scheduling.userPlaceholder.enabled: false` — отключает и
+  `PodDisruptionBudget user-placeholder`, и сам `StatefulSet`
+  (отдельного флага для PDB у чарта нет). Placeholder держал 0 реплик и нужен
+  только cluster autoscaler'у, которого в кластере нет;
+- `hub.pdb.enabled`, `proxy.chp.pdb.enabled` — `false` (upstream-дефолт).
+
+Цена: при `kubectl drain` ноды оба пода `user-scheduler` могут эвакуироваться
+одновременно — новые поды ноутбуков на это время будет планировать штатный
+`kube-scheduler` (он остаётся доступен). Для dev-кластера это приемлемо.
+
 Пример — `images/singleuser-pyspark-iceberg/examples/iceberg-rest-k8s.ipynb`.
 
 ## Предпосылки

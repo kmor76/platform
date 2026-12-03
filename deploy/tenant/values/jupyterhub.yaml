@@ -635,7 +635,9 @@ scheduling:
     labels: {}
     annotations: {}
     pdb:
-      enabled: true
+      # LOCAL: PodDisruptionBudget отключён — в tenant не должно быть объектов
+      # policy (см. также *.networkPolicy.enabled: false).
+      enabled: false
       maxUnavailable: 1
       minAvailable:
     resources: {}
@@ -651,7 +653,11 @@ scheduling:
     imagePullerPriority: -5
     userPlaceholderPriority: -10
   userPlaceholder:
-    enabled: true
+    # LOCAL: placeholder и его PodDisruptionBudget отключены. Отдельного флага
+    # для PDB у чарта нет (templates/scheduling/user-placeholder/pdb.yaml
+    # рендерится по этому же enabled), а StatefulSet де-факто держит 0 реплик:
+    # в кластере нет cluster autoscaler.
+    enabled: false
     image:
       name: registry.k8s.io/pause
       # tag is automatically bumped to new patch versions by the
