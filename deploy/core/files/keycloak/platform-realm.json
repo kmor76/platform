@@ -11,6 +11,9 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
 
 Режим — read-only федерация: пользователи и пароли остаются в каталоге,
 в БД Keycloak они не копируются (importEnabled=false, editMode=READ_ONLY).
+Периодического синка нет (он возможен только при importEnabled=true), поэтому
+актуальность данных задаётся кэшем: cachePolicy=MAX_LIFESPAN, maxLifespan=60000
+(изменения в каталоге видны не позже чем через минуту).
 */}}
 {{- $ldap := .Values.common.openldap -}}
 {{- /* platform.local -> dc=platform,dc=local */ -}}
@@ -49,7 +52,8 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
           "batchSizeForSync": ["1000"],
           "fullSyncPeriod": ["-1"],
           "changedSyncPeriod": ["-1"],
-          "cachePolicy": ["DEFAULT"],
+          "cachePolicy": ["MAX_LIFESPAN"],
+          "maxLifespan": ["60000"],
           "allowKerberosAuthentication": ["false"],
           "useKerberosForPasswordAuthentication": ["false"],
           "debug": ["false"]

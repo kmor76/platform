@@ -448,6 +448,35 @@ curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/to
 `full.path=false` — имена без ведущего слеша (`tenant-member`, не
 `/tenant-member`).
 
+### Актуальность данных LDAP
+
+Периодического синка LDAP → Keycloak нет: в Keycloak full/changed sync
+включается только при `importEnabled=true`, а федерация здесь read-only.
+Задержку задаёт кэш пользователей:
+
+- `cachePolicy: MAX_LIFESPAN`, `maxLifespan: 60000` — изменения
+  пользователей и групп в каталоге попадают в токен не позже чем через
+  60 секунд;
+- первый вход пользователя (пока он не в кэше) читает данные из LDAP сразу;
+- `fullSyncPeriod` / `changedSyncPeriod` = `-1` и при `importEnabled=false`
+  не используются.
+
+Сравнение поведения на стенде (Keycloak 26.8.1, изменение состава группы в
+LDAP, затем запрос токена):
+
+| `cachePolicy` | сразу | через 60 с |
+|---|---|---|
+| `MAX_LIFESPAN` + `maxLifespan=60000` | старое значение | новое значение |
+| `NO_CACHE` | новое значение | новое значение |
+| `DEFAULT` | старое | старое (до сброса кэша/рестарта) |
+
+Принудительный сброс кэша:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/admin/realms/platform/clear-user-cache
+```
+
 Ограничения и особенности:
 
 - **`clientScopes` отключает автосоздание встроенных scopes.** Как только
