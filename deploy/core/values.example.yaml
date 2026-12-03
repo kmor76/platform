@@ -5,20 +5,39 @@
 #   helm template deploy/core -f values.local.yaml | kubectl apply -f -
 #
 # Здесь задаются только общие значения (common.*) и оверлеи values дочерних
-# чартов. Дефолты самих чартов лежат в values/iceberg-metastore.yaml и
-# values/seaweedfs.yaml и повторяют структуру их values.yaml.
+# чартов. Дефолты самих чартов лежат в values/<chart>.yaml и повторяют
+# структуру их values.yaml.
 # -----------------------------------------------------------------------------
 common:
   imagePullSecret: regcred
   storageClass: ""
 
-  # --- S3-совместимое хранилище SeaweedFS (читают оба чарта) ----------------
+  # --- S3-совместимое хранилище SeaweedFS (читают SeaweedFS и Iceberg) -------
   s3:
     accessKey: my-admin-access-key
     secretKey: my-long-secret-key-32char-min                   # >= 8 символов
     bucket: lakehouse
     region: us-east-1
     endpoint: http://seaweedfs-s3:8333
+
+  # --- Каталог OpenLDAP ------------------------------------------------------
+  openldap:
+    # LDAP_ROOT = dc=<domain>,dc=<tld>
+    domain: platform.local
+    adminPassword: strong-ldap-admin-password
+    configPassword: strong-ldap-config-admin-password
+    storageSize: 2Gi
+
+  # --- Keycloak (SSO) и его PostgreSQL ---------------------------------------
+  keycloak:
+    # Bootstrap-администратор realm master (создаётся при первом старте).
+    adminUser: admin
+    adminPassword: strong-keycloak-admin-password
+    # Backend-БД Keycloak (отдельный PostgreSQL, см. keycloakPostgresql).
+    database: keycloak
+    dbUser: keycloak
+    dbPassword: strong-keycloak-db-password
+    storageSize: 5Gi
 
 # --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
 icebergMetastore:
@@ -39,3 +58,25 @@ seaweedfs:
     # Внимание: списки (например volume.dataDirs) заменяются целиком.
     # volume:
     #   replicas: 3
+
+openldap:
+  values: {}
+    # Пример HA-каталога: 3 пода с репликацией.
+    # replicaCount: 3
+    # replication:
+    #   enabled: true
+
+keycloak:
+  values: {}
+    # Пример: включить ingress Keycloak.
+    # ingress:
+    #   enabled: true
+    #   hosts:
+    #     - host: keycloak.example.com
+
+keycloakPostgresql:
+  values: {}
+    # resources:
+    #   requests:
+    #     cpu: 100m
+    #     memory: 256Mi

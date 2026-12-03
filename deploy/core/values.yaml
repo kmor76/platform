@@ -1,35 +1,44 @@
 # =============================================================================
 # Umbrella chart (app-of-apps) для ArgoCD.
 #
-# Чарт рендерит два ArgoCD Application:
-#   iceberg-metastore  — Apache Iceberg REST metastore (OCI-чарт GitFlic);
-#   seaweedfs          — S3-совместимый warehouse.
+# Чарт рендерит пять ArgoCD Application:
+#   seaweedfs           — S3-совместимый warehouse;
+#   openldap            — каталог LDAP (openldap-stack-ha);
+#   keycloak-postgresql — PostgreSQL backend для Keycloak (groundhog2k/postgres);
+#   keycloak            — Identity Provider / SSO (keycloakx);
+#   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GitFlic).
 #
 # Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
 # управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
 # syncPolicy), задано прямо в манифестах Application:
 #
 #   templates/seaweedfs-app.yaml
+#   templates/openldap-app.yaml
+#   templates/keycloak-postgresql-app.yaml
+#   templates/keycloak-app.yaml
 #   templates/iceberg-metastore-app.yaml
 #
 # Values самих дочерних чартов вынесены в отдельные файлы и повторяют
 # структуру их default values.yaml:
 #
 #   values/iceberg-metastore.yaml   — values чарта iceberg-metastore 0.1.1;
-#   values/seaweedfs.yaml           — values чарта seaweedfs 4.53.0.
+#   values/seaweedfs.yaml           — values чарта seaweedfs 4.53.0;
+#   values/openldap.yaml            — values чарта openldap-stack-ha 4.3.3;
+#   values/keycloak-postgresql.yaml — values чарта postgres 1.6.10 (БД Keycloak);
+#   values/keycloak.yaml            — values чарта keycloakx 7.4.0.
 #
 # Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них
 # можно ссылаться на общий блок `common.*`. Дополнительные/секретные значения
-# задаются оверлеем `icebergMetastore.values` / `seaweedfs.values` (см.
-# values.example.yaml) и накладываются поверх (mergeOverwrite).
+# задаются оверлеями `<app>.values` (см. values.example.yaml) и накладываются
+# поверх (mergeOverwrite).
 #
-# Секретные значения (s3 ключи, пароль PostgreSQL) НЕ хранятся в git:
-# здесь плейсхолдеры CHANGE_ME. Реальные значения задавайте оверлеем
-# values.local.yaml (см. values.example.yaml).
+# Секретные значения (s3 ключи, пароли PostgreSQL/OpenLDAP/Keycloak) НЕ
+# хранятся в git: здесь плейсхолдеры CHANGE_ME. Реальные значения задавайте
+# оверлеем values.local.yaml (см. values.example.yaml).
 # =============================================================================
 
 common:
-  # Namespace, куда деплоятся оба чарта (создаётся этим umbrella-чартом).
+  # Namespace, куда деплоятся дочерние чарты (создаётся этим umbrella-чартом).
   namespace: core
   # Имя AppProject (создаётся этим umbrella-чартом).
   project: iceberg
@@ -37,11 +46,12 @@ common:
   # Создайте заранее в namespace:
   #   kubectl -n <namespace> create secret docker-registry regcred \
   #     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
-  # Используется обоими чартами: iceberg (imagePullSecrets) и
-  # seaweedfs (global.imagePullSecrets).
+  # Используется чартами, которым нужен приватный образ: iceberg
+  # (imagePullSecrets) и seaweedfs (global.imagePullSecrets). Остальные чарты
+  # (openldap, keycloak, keycloak-postgresql) тянут публичные образы.
   imagePullSecret: regcred
   # StorageClass для всех PVC (пусто -> дефолтная, e.g. local-path).
-  # Проставляется во все PVC обоих чартов.
+  # Проставляется во все PVC дочерних чартов.
   storageClass: ""
 
   # --- S3-совместимое хранилище SeaweedFS: ключи читают оба чарта ----------
@@ -57,6 +67,34 @@ common:
     # ClusterIP сервиса S3-шлюза SeaweedFS (release seaweedfs -> сервис seaweedfs-s3).
     # Если меняете releaseName в templates/seaweedfs-app.yaml — обновите endpoint.
     endpoint: http://seaweedfs-s3:8333
+
+  # --- Каталог OpenLDAP ------------------------------------------------------
+  # Параметры читает чарт openldap-stack-ha (values/openldap.yaml).
+  openldap:
+    # Суффикс каталога: LDAP_ROOT = dc=<domain>,dc=<tld> (например platform.local).
+    domain: platform.local
+    # Пароль администратора каталога (cn=admin,<root>) и пароль config-админа
+    # (cn=admin,cn=config). В git — плейсхолдеры, реальные значения — оверлей
+    # values.local.yaml (common.openldap.adminPassword / configPassword).
+    adminPassword: CHANGE_ME
+    configPassword: CHANGE_ME
+    # PVC под базу каталога (/bitnami/openldap).
+    storageSize: 2Gi
+
+  # --- Keycloak (SSO) и его PostgreSQL ---------------------------------------
+  # Читают чарты keycloakx (values/keycloak.yaml) и postgres для Keycloak
+  # (values/keycloak-postgresql.yaml). Основной PostgreSQL iceberg-метастора
+  # (внутри чарта iceberg-metastore) не затрагивается.
+  keycloak:
+    # Bootstrap-администратор realm master (создаётся при первом старте).
+    adminUser: admin
+    adminPassword: CHANGE_ME
+    # Backend-БД Keycloak (отдельный PostgreSQL, см. keycloakPostgresql).
+    database: keycloak
+    dbUser: keycloak
+    dbPassword: CHANGE_ME
+    # PVC PostgreSQL под базу Keycloak.
+    storageSize: 5Gi
 
 # -------------------------------------------------------------------------------
 # Оверлеи values дочерних чартов (структура — как у самого чарта).
@@ -79,6 +117,33 @@ seaweedfs:
   values: {}
     # volume:
     #   replicas: 3
+
+openldap:
+  # Оверлей поверх values/openldap.yaml (структура — как у чарта).
+  values: {}
+    # replicaCount: 3
+    # replication:
+    #   enabled: true
+    # resources:
+    #   requests:
+    #     cpu: 100m
+    #     memory: 256Mi
+
+keycloak:
+  # Оверлей поверх values/keycloak.yaml (структура — как у чарта keycloakx).
+  values: {}
+    # ingress:
+    #   enabled: true
+    #   hosts:
+    #     - host: keycloak.example.com
+
+keycloakPostgresql:
+  # Оверлей поверх values/keycloak-postgresql.yaml (структура — как у чарта).
+  values: {}
+    # resources:
+    #   requests:
+    #     cpu: 100m
+    #     memory: 256Mi
 
 argocd:
   # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).

@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openldap
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # Каталог независим: поднимается параллельно с SeaweedFS и PostgreSQL
+    # Keycloak (wave 1), раньше самого Keycloak (wave 2).
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    # Канонический финализатор ArgoCD: контроллер удаляет им созданные этим
+    # Application ресурсы. Без домена (resources-finalizer.argoproj.io)
+    # контроллер его не обрабатывает, и Application навсегда застревает в
+    # Terminating.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный Helm-репозиторий openldap-stack-ha.
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
+  # параметры развёртывания, а не работа приложения.
+  source:
+    repoURL: https://jp-gouin.github.io/helm-openldap
+    chart: openldap-stack-ha
+    # 4.3.3 — последняя версия в репозитории (OpenLDAP 2.6.9).
+    targetRevision: 4.3.3
+    helm:
+      releaseName: openldap
+      # Значения: values/openldap.yaml (структура чарта) + оверлей
+      # openldap.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.openldap.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

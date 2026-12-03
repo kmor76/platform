@@ -11,6 +11,9 @@
 #   deploy/core/scripts/sync-child-values.sh <chart> <version>
 #   deploy/core/scripts/sync-child-values.sh seaweedfs 4.54.0
 #   deploy/core/scripts/sync-child-values.sh iceberg-metastore 0.2.0
+#   deploy/core/scripts/sync-child-values.sh openldap 4.3.3
+#   deploy/core/scripts/sync-child-values.sh keycloak 7.4.0
+#   deploy/core/scripts/sync-child-values.sh keycloak-postgresql 1.6.10
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
 # Репозиторий seaweedfs публичный; OCI-чарт iceberg-metastore — приватный,
@@ -18,7 +21,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <iceberg-metastore|seaweedfs> <version>" >&2
+  echo "usage: $0 <iceberg-metastore|seaweedfs|openldap|keycloak|keycloak-postgresql> <version>" >&2
   exit 2
 fi
 
@@ -37,6 +40,8 @@ fi
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "${WORKDIR}"' EXIT
 
+# Имя upstream-чарта (в репозитории) -> имя нашего values-файла.
+UPSTREAM_CHART="${CHART}"
 case "${CHART}" in
   seaweedfs)
     UPSTREAM_REPO="https://seaweedfs.github.io/seaweedfs/helm"
@@ -44,13 +49,25 @@ case "${CHART}" in
   iceberg-metastore)
     UPSTREAM_REPO="oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore"
     ;;
+  openldap)
+    UPSTREAM_REPO="https://jp-gouin.github.io/helm-openldap"
+    UPSTREAM_CHART="openldap-stack-ha"
+    ;;
+  keycloak)
+    UPSTREAM_REPO="https://codecentric.github.io/helm-charts"
+    UPSTREAM_CHART="keycloakx"
+    ;;
+  keycloak-postgresql)
+    UPSTREAM_REPO="https://groundhog2k.github.io/helm-charts"
+    UPSTREAM_CHART="postgres"
+    ;;
   *)
     echo "error: unknown chart '${CHART}'" >&2
     exit 2
     ;;
 esac
 
-echo "Pulling ${CHART} ${VERSION} from ${UPSTREAM_REPO} ..."
+echo "Pulling ${UPSTREAM_CHART} ${VERSION} from ${UPSTREAM_REPO} ..."
 case "${UPSTREAM_REPO}" in
   oci://*)
     helm pull "${UPSTREAM_REPO}" --version "${VERSION}" -d "${WORKDIR}" >/dev/null
@@ -59,18 +76,18 @@ case "${UPSTREAM_REPO}" in
     # Обычный helm-репозиторий: добавляем под временным именем и качаем чарт.
     helm repo add child-values-upstream "${UPSTREAM_REPO}" >/dev/null
     helm repo update child-values-upstream >/dev/null
-    helm pull child-values-upstream/"${CHART}" --version "${VERSION}" -d "${WORKDIR}" >/dev/null
+    helm pull child-values-upstream/"${UPSTREAM_CHART}" --version "${VERSION}" -d "${WORKDIR}" >/dev/null
     helm repo remove child-values-upstream >/dev/null
     ;;
 esac
-tar -xzf "${WORKDIR}/${CHART}-${VERSION}.tgz" -C "${WORKDIR}"
-UPSTREAM_FILE="${WORKDIR}/${CHART}/values.yaml"
+tar -xzf "${WORKDIR}/${UPSTREAM_CHART}-${VERSION}.tgz" -C "${WORKDIR}"
+UPSTREAM_FILE="${WORKDIR}/${UPSTREAM_CHART}/values.yaml"
 
 # Ключи, которые в нашем файле ссылаются на common.* umbrella-чарта, в
 # upstream-копии заменяются на их текущее (umbrella) значение, чтобы дифф
 # показывал только реальные различия.
 echo
-echo "=== diff: upstream ${CHART} ${VERSION} values.yaml  vs  values/${CHART}.yaml ==="
+echo "=== diff: upstream ${UPSTREAM_CHART} ${VERSION} values.yaml  vs  values/${CHART}.yaml ==="
 echo "(слева — upstream defaults, справа — наш файл; '>' = наши правки/LOCAL)"
 echo
 

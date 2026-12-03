@@ -19,8 +19,11 @@ spec:
       server: https://kubernetes.default.svc
       namespace: {{ .Values.common.namespace }}
 
-  # Нужно для автоматического создания Namespace (CreateNamespace / наш template)
-  # и cluster-ресурсов чарта seaweedfs (ClusterRole/ClusterRoleBinding для COSI).
+  # Cluster-scoped ресурсы разрешаем для всех дочерних чартов сразу: чарт
+  # keycloakx при serviceAccount.allowReadPods=true создаёт ClusterRole /
+  # ClusterRoleBinding для KUBE_PING, seaweedfs — для COSI, Namespace нужен
+  # для CreateNamespace (и нашего template). При дефолтных значениях эти
+  # объекты не создаются — whitelist лишь разрешает их появление.
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace

@@ -8,14 +8,20 @@
 | Приложение | Источник | Версия |
 |---|---|---|
 | `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` | `4.53.0` |
+| `openldap` | `https://jp-gouin.github.io/helm-openldap` (`openldap-stack-ha`) | `4.3.3` |
+| `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (`postgres`) | `1.6.10` |
+| `keycloak` | `https://codecentric.github.io/helm-charts` (`keycloakx`) | `7.4.0` |
 | `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` | `0.1.1` |
 
 Образ `iceberg-rest` и OCI-чарт лежат в **приватном** реестре GitFlic.
 
 Умбрелла-чарт сам создаёт `Namespace` (`core`), `AppProject` (`iceberg`)
-и два ArgoCD `Application`, после чего ArgoCD синкает дочерние Helm-чарты:
+и пять ArgoCD `Application`, после чего ArgoCD синкает дочерние Helm-чарты:
 
 - `seaweedfs` — sync-wave `1` (поднимает S3-шлюз первым);
+- `openldap` — sync-wave `1` (каталог независим);
+- `keycloak-postgresql` — sync-wave `1` (БД Keycloak должна быть до него);
+- `keycloak` — sync-wave `2` (подключается к БД при старте);
 - `iceberg-metastore` — sync-wave `2` (метастору нужен `catalog.s3.endpoint`).
 
 ---
@@ -157,10 +163,13 @@ kubectl label secret repo-gitflic-oci -n argocd argocd.argoproj.io/secret-type=r
   port only`. Это **ложная тревога** CLI-валидации: реальная генерация
   манифестов и sync работают. Проверяйте не `repo list`, а `argocd app sync`.
 
-### 1.2. Публичный helm-репозиторий SeaweedFS
+### 1.2. Публичные helm-репозитории
 
 ```bash
 argocd repo add https://seaweedfs.github.io/seaweedfs/helm --type helm --name seaweedfs
+argocd repo add https://jp-gouin.github.io/helm-openldap --type helm --name openldap
+argocd repo add https://codecentric.github.io/helm-charts --type helm --name codecentric
+argocd repo add https://groundhog2k.github.io/helm-charts --type helm --name groundhog2k
 ```
 
 ---
@@ -195,7 +204,9 @@ $EDITOR deploy/core/values.local.yaml
 ```
 
 Здесь заполняется секретное: `common.s3.accessKey`, `common.s3.secretKey`
-(≥ 8 символов) и `icebergMetastore.values.catalog.jdbc.password`.
+(≥ 8 символов), `icebergMetastore.values.catalog.jdbc.password,`
+`common.openldap.adminPassword` / `configPassword` и
+`common.keycloak.adminPassword` / `dbPassword`.
 
 Остальное задаётся в файлах values дочерних чартов и повторяет структуру их
 `values.yaml`:
@@ -204,6 +215,11 @@ $EDITOR deploy/core/values.local.yaml
   PostgreSQL, `catalog.*`;
 - `deploy/core/values/seaweedfs.yaml` — PVC master/volume/filer, `s3.*`,
   реплики;
+- `deploy/core/values/openldap.yaml` — образ, реплики, persistence, каталог;
+- `deploy/core/values/keycloak-postgresql.yaml` — образ PostgreSQL, PVC,
+  пользовательская БД;
+- `deploy/core/values/keycloak.yaml` — образ, БД, bootstrap-администратор,
+  HTTP/ingress;
 - `deploy/core/values.yaml` — только общее (`common.*`): namespace,
   storageClass, imagePullSecret, S3-endpoint/бакет/регион;
 - `deploy/core/templates/<chart>-app.yaml` — источник, версия,
@@ -234,14 +250,15 @@ cd deploy/core
 # 1. Локальная проверка (без кластера)
 helm lint .
 helm template . -f values.local.yaml > /tmp/umbrella.yaml
-#   /tmp/umbrella.yaml содержит Namespace, AppProject, 2 Application — просмотрите его
+#   /tmp/umbrella.yaml содержит Namespace, AppProject и 5 Application — просмотрите его
 
 # 2. Применить в кластер
 helm template . -f values.local.yaml | kubectl apply -f -
 ```
 
 ArgoCD заметит новые `Application` и синканет их автоматически
-(порядок — через sync-wave: SeaweedFS, затем metastore).
+(порядок — через sync-wave: сначала wave 1 — SeaweedFS, OpenLDAP и PostgreSQL
+Keycloak, затем wave 2 — Keycloak и metastore).
 
 ### Вариант B — подключить как root-приложение ArgoCD (рекомендуется)
 
@@ -258,6 +275,11 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 #    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
+#    --set-finalizer вешает на Application финализатор
+#    resources-finalizer.argocd.argoproj.io: при удалении root-приложения
+#    ArgoCD каскадно удалит управляемые им объекты (Namespace, AppProject,
+#    дочерние Application), а те — свои (PVC, Secrets, StatefulSet). Без него
+#    kubectl delete app core-umbrella оставит все приложения в кластере.
 argocd app create core-umbrella \
   --repo git@gitflic.ru:kmor76/platform.git \
   --path deploy/core \
@@ -265,6 +287,7 @@ argocd app create core-umbrella \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
+  --set-finalizer \
   --values-literal-file deploy/core/values.local.yaml
 ```
 
@@ -279,6 +302,7 @@ argocd app create core-umbrella \
 >   --path deploy/core --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
+>   --set-finalizer \
 >   --values-literal-file /work/deploy/core/values.local.yaml
 > ```
 >
@@ -307,7 +331,8 @@ argocd app sync core-umbrella
 ```
 
 Root-приложение применит umbrella, тот создаст `Namespace`, `AppProject`
-и два дочерних `Application` (`seaweedfs`, `iceberg-metastore`), которые ArgoCD
+и пять дочерних `Application` (`seaweedfs`, `openldap`,
+`keycloak-postgresql`, `keycloak`, `iceberg-metastore`), которые ArgoCD
 синканет автоматически.
 
 ---
@@ -317,16 +342,74 @@ Root-приложение применит umbrella, тот создаст `Name
 ```bash
 # Состояние приложений
 kubectl -n core get pods
-kubectl -n core get svc iceberg-metastore seaweedfs-s3
-argocd app list | grep -E 'seaweedfs|iceberg'
+kubectl -n core get svc iceberg-metastore seaweedfs-s3 openldap keycloak-http keycloak-postgresql openldap-phpldapadmin
+argocd app list | grep -E 'seaweedfs|openldap|keycloak|iceberg'
 
 # REST API метастора (должен ответить конфигом)
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
+
+# Каталог LDAP
+kubectl -n core port-forward svc/openldap 389:389 &
+ldapsearch -x -H ldap://localhost:389 \
+  -D "cn=admin,dc=platform,dc=local" -w '<common.openldap.adminPassword>' \
+  -b "dc=platform,dc=local" -s base
+
+# Веб-панель каталога (phpLDAPadmin)
+kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80 &
+# http://localhost:8080/ — логин "cn=admin,dc=platform,dc=local",
+# пароль common.openldap.adminPassword
+
+# Keycloak
+kubectl -n core port-forward svc/keycloak-http 8080:80 &
+curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 ```
+
+> `dc=...` — из `common.openldap.domain` (`platform.local` →
+> `dc=platform,dc=local`).
 
 Данные таблиц пишутся в `s3://lakehouse/warehouse` — бакет `lakehouse` создаёт
 post-install hook SeaweedFS.
+
+---
+
+## Удаление приложений `core`
+
+Если root-приложение создано с `--set-finalizer` (см. Шаг 4), достаточно
+удалить его — ArgoCD каскадно уберёт всё остальное:
+
+```bash
+# ArgoCD удалит Namespace, AppProject и дочерние Application,
+# а те (через свои ресурс-финализаторы) — StatefulSet/Deployment,
+# Services, ConfigMap/Secret и PVC. PV уходят по reclaimPolicy: Delete.
+kubectl -n argocd delete app core-umbrella
+```
+
+Проверка, что ничего не осталось:
+
+```bash
+kubectl -n argocd get app
+kubectl get ns
+kubectl get pv            # PV из core должны исчезнуть (reclaimPolicy: Delete)
+```
+
+Если root-приложение создавалось **без** `--set-finalizer`, каскада не будет:
+удалятся только `Namespace`/`AppProject`/`Application`-объекты, а сами
+приложения останутся `Synced`. Тогда удалите их явно — у дочерних
+Application финализатор уже стоит в шаблонах:
+
+```bash
+kubectl -n argocd delete app openldap keycloak keycloak-postgresql \
+  seaweedfs iceberg-metastore
+kubectl delete ns core
+kubectl -n argocd delete appproject iceberg
+```
+
+> **Внимание: PVC удаляются вместе с namespace, данные не восстановить.**
+> Политика `Delete` у `local-path`-PV означает, что каталог на ноде тоже
+> удаляется. Для сохранения данных сделайте бэкап (LDAP — `slapcat`,
+> Keycloak/PostgreSQL — `pg_dump`) или предварительно смените
+> `persistentVolumeReclaimPolicy` на `Retain`.
 
 ---
 
@@ -373,6 +456,27 @@ post-install hook SeaweedFS.
   > Второй источник зависания — PVC с финализатором `pvc-protection`:
   > сначала удалите поды/PVC, дождитесь их исчезновения, и только потом
   > Namespace.
+- **Keycloak в `CrashLoopBackOff` (БД/`Connection refused`)** — PostgreSQL
+  (`keycloak-postgresql`) ещё не готова или не совпали пароли
+  `common.keycloak.dbPassword` в БД и в Keycloak. Первый старт БД занимает
+  время (init-скрипт создаёт пользовательскую БД); `dbchecker` ждёт порт, но
+  не права. Проверьте `kubectl -n core logs keycloak-postgresql-0` и
+  `kubectl -n core logs statefulset/keycloak`.
+- **OpenLDAP не стартует / пустой каталог** — проверьте, что
+  `common.openldap.domain` задан без опечаток (это `LDAP_ROOT`), а пароли в
+  `values.local.yaml` совпадают с теми, которыми вы биндитесь. При смене
+  домена/пароля на уже существующем PVC старые данные сохраняются: либо
+  подключайтесь старыми кредами, либо пересоздайте PVC.
+- **phpLDAPadmin: «Could not start TLS» / не видит сервер** — подчарт
+  подключается к `<release>.<namespace>` (`openldap.core`) по StartTLS на 389
+  и не даёт переопределить адрес. Проверьте, что `openldap` и
+  `openldap-phpldapadmin` в одном namespace, а в каталоге включён StartTLS
+  (`LDAP_ENABLE_TLS`). Если сервер отвергает StartTLS, панель логином не
+  пользуется — проверьте `kubectl -n core logs deploy/openldap-phpldapadmin`.
+- **phpLDAPadmin: вход admin'ом не проходит** — логин должен быть **полным
+  DN** (`cn=admin,dc=platform,dc=local`), а не `admin`: в каталоге запись
+  админа — `cn=admin` без `uid`/`posixAccount`. Пароль —
+  `common.openldap.adminPassword`.
 - **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
   транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
   readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и
