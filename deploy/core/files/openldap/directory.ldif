@@ -1,0 +1,85 @@
+{{/*
+Демо-каталог OpenLDAP: 4 группы и по одному пользователю в каждой.
+
+Файл рендерится через `tpl` в контексте umbrella-чарта и попадает в
+customLdifFiles (values/openldap.yaml), откуда образ монтирует его в /ldifs.
+При наличии customLdifFiles Bitnami НЕ создаёт дефолтное дерево (user01,
+user02, readers) и НЕ создаёт корневой объект — поэтому он здесь явно.
+
+Пароль каждого пользователя равен его логину (демонстрационные учётки).
+Группы groupOfNames требуют минимум одного member.
+
+Изменения применяются только к пустому PVC каталога: LDIF выполняется
+один раз при инициализации базы.
+*/}}
+{{- $baseDn := printf "dc=%s" .Values.common.openldap.domain | replace "." ",dc=" -}}
+{{- $domain := .Values.common.openldap.domain -}}
+dn: {{ $baseDn }}
+objectClass: dcObject
+objectClass: organization
+dc: {{ $domain | splitList "." | first }}
+o: Platform
+
+dn: ou=users,{{ $baseDn }}
+objectClass: organizationalUnit
+ou: users
+
+dn: ou=groups,{{ $baseDn }}
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=tenant-member,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: tenant-member
+cn: Tenant Member
+givenName: Tenant
+sn: Member
+mail: tenant-member@{{ $domain }}
+userPassword: tenant-member
+
+dn: uid=tenant-consumer,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: tenant-consumer
+cn: Tenant Consumer
+givenName: Tenant
+sn: Consumer
+mail: tenant-consumer@{{ $domain }}
+userPassword: tenant-consumer
+
+dn: uid=tenant2-member,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: tenant2-member
+cn: Tenant2 Member
+givenName: Tenant2
+sn: Member
+mail: tenant2-member@{{ $domain }}
+userPassword: tenant2-member
+
+dn: uid=tenant2-consumer,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: tenant2-consumer
+cn: Tenant2 Consumer
+givenName: Tenant2
+sn: Consumer
+mail: tenant2-consumer@{{ $domain }}
+userPassword: tenant2-consumer
+
+dn: cn=tenant-member,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant-member
+member: uid=tenant-member,ou=users,{{ $baseDn }}
+
+dn: cn=tenant-consumer,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant-consumer
+member: uid=tenant-consumer,ou=users,{{ $baseDn }}
+
+dn: cn=tenant2-member,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant2-member
+member: uid=tenant2-member,ou=users,{{ $baseDn }}
+
+dn: cn=tenant2-consumer,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant2-consumer
+member: uid=tenant2-consumer,ou=users,{{ $baseDn }}

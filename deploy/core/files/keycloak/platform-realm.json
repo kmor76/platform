@@ -36,7 +36,7 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
           "usersDn": [{{ printf "ou=users,%s" $baseDn | toJson }}],
           "userObjectClasses": ["inetOrgPerson, organizationalPerson"],
           "usernameLDAPAttribute": ["uid"],
-          "rdnLDAPAttribute": ["cn"],
+          "rdnLDAPAttribute": ["uid"],
           "uuidLDAPAttribute": ["entryUUID"],
           "editMode": ["READ_ONLY"],
           "importEnabled": ["false"],
@@ -71,7 +71,7 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
               "name": "first name",
               "providerId": "user-attribute-ldap-mapper",
               "config": {
-                "ldap.attribute": ["cn"],
+                "ldap.attribute": ["givenName"],
                 "user.model.attribute": ["firstName"],
                 "read.only": ["true"],
                 "always.read.value.from.ldap": ["true"],
@@ -90,10 +90,21 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
               }
             },
             {
+              "name": "email",
+              "providerId": "user-attribute-ldap-mapper",
+              "config": {
+                "ldap.attribute": ["mail"],
+                "user.model.attribute": ["email"],
+                "read.only": ["true"],
+                "always.read.value.from.ldap": ["true"],
+                "is.mandatory.in.ldap": ["false"]
+              }
+            },
+            {
               "name": "groups",
               "providerId": "group-ldap-mapper",
               "config": {
-                "groups.dn": [{{ printf "ou=users,%s" $baseDn | toJson }}],
+                "groups.dn": [{{ printf "ou=groups,%s" $baseDn | toJson }}],
                 "group.name.ldap.attribute": ["cn"],
                 "group.object.classes": ["groupOfNames"],
                 "membership.ldap.attribute": ["member"],
