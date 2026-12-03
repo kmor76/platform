@@ -148,6 +148,15 @@ helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
 `path` = `deploy/core`, `type` = `helm`, и то же значение `values`.
 
+> **Финализатор root-приложения.** При создании через CLI добавьте
+> `--set-finalizer`: тогда у `core-umbrella` появится
+> `resources-finalizer.argocd.argoproj.io` и удаление root-приложения
+> каскадно снесёт Namespace, AppProject, дочерние Application и их ресурсы.
+> Без этого флага (и без `metadata.finalizers` в манифесте, если создаёте
+> `kubectl apply`) `kubectl delete app core-umbrella` удалит только сам
+> объект Application. Подробности и порядок ручной очистки —
+> `DEPLOYMENT.md`, раздел «Удаление приложений `core`».
+
 > **Миграция 0.1.0 → 0.2.0.** `common.postgres.*`,
 > `common.seaweedfsStorage.*` и `icebergMetastore.image.*` удалены. Пароль
 > PostgreSQL теперь задаётся как `icebergMetastore.values.catalog.jdbc.password`,

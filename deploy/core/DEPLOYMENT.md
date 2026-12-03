@@ -275,6 +275,11 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 #    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
+#    --set-finalizer вешает на Application финализатор
+#    resources-finalizer.argocd.argoproj.io: при удалении root-приложения
+#    ArgoCD каскадно удалит управляемые им объекты (Namespace, AppProject,
+#    дочерние Application), а те — свои (PVC, Secrets, StatefulSet). Без него
+#    kubectl delete app core-umbrella оставит все приложения в кластере.
 argocd app create core-umbrella \
   --repo git@gitflic.ru:kmor76/platform.git \
   --path deploy/core \
@@ -282,6 +287,7 @@ argocd app create core-umbrella \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
+  --set-finalizer \
   --values-literal-file deploy/core/values.local.yaml
 ```
 
@@ -296,6 +302,7 @@ argocd app create core-umbrella \
 >   --path deploy/core --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
+>   --set-finalizer \
 >   --values-literal-file /work/deploy/core/values.local.yaml
 > ```
 >
@@ -363,6 +370,46 @@ curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 
 Данные таблиц пишутся в `s3://lakehouse/warehouse` — бакет `lakehouse` создаёт
 post-install hook SeaweedFS.
+
+---
+
+## Удаление приложений `core`
+
+Если root-приложение создано с `--set-finalizer` (см. Шаг 4), достаточно
+удалить его — ArgoCD каскадно уберёт всё остальное:
+
+```bash
+# ArgoCD удалит Namespace, AppProject и дочерние Application,
+# а те (через свои ресурс-финализаторы) — StatefulSet/Deployment,
+# Services, ConfigMap/Secret и PVC. PV уходят по reclaimPolicy: Delete.
+kubectl -n argocd delete app core-umbrella
+```
+
+Проверка, что ничего не осталось:
+
+```bash
+kubectl -n argocd get app
+kubectl get ns
+kubectl get pv            # PV из core должны исчезнуть (reclaimPolicy: Delete)
+```
+
+Если root-приложение создавалось **без** `--set-finalizer`, каскада не будет:
+удалятся только `Namespace`/`AppProject`/`Application`-объекты, а сами
+приложения останутся `Synced`. Тогда удалите их явно — у дочерних
+Application финализатор уже стоит в шаблонах:
+
+```bash
+kubectl -n argocd delete app openldap keycloak keycloak-postgresql \
+  seaweedfs iceberg-metastore
+kubectl delete ns core
+kubectl -n argocd delete appproject iceberg
+```
+
+> **Внимание: PVC удаляются вместе с namespace, данные не восстановить.**
+> Политика `Delete` у `local-path`-PV означает, что каталог на ноде тоже
+> удаляется. Для сохранения данных сделайте бэкап (LDAP — `slapcat`,
+> Keycloak/PostgreSQL — `pg_dump`) или предварительно смените
+> `persistentVolumeReclaimPolicy` на `Retain`.
 
 ---
 
