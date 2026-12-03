@@ -225,6 +225,13 @@ initialSchema: "cosine,inetorgperson,nis"
 
 # Custom openldap configuration files used to override default settings
 # DO NOT FORGET to put the Root Organisation object as it won't be created while using customLdifFiles
+# LOCAL: каталог создаётся из files/openldap/directory.ldif (рендерится tpl в
+# контексте umbrella-чарта: 4 группы + по одному пользователю в каждой, пароль
+# равен логину). Несовместимо с users/userPasswords/group — они остаются
+# закомментированными. Применяется только к пустому PVC каталога.
+customLdifFiles:
+  10-directory.ldif: |-
+{{ tpl (.Files.Get "files/openldap/directory.ldif") . | indent 4 }}
 # customLdifFiles:
 #   00-root.ldif: |-
 #     # Root creation
