@@ -26,7 +26,10 @@ type: application
 # 0.7.0 — feature: demo LDAP directory from files/openldap/directory.ldif:
 # 4 groups (tenant-member, tenant-consumer, tenant2-member, tenant2-consumer)
 # with one user each, unique email, password = username.
-version: 0.7.0
+# 0.8.0 — feature: LDAP groups in tokens of realm platform (client scope groups
+# with oidc-group-membership-mapper, full.path=false; built-in OIDC scopes
+# declared explicitly because clientScopes disables their auto-creation).
+version: 0.8.0
 
 keywords:
   - argocd

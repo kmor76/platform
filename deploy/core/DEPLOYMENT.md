@@ -429,8 +429,34 @@ curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/to
 группа `/tenant-member`, `/tenant-consumer`, `/tenant2-member`,
 `/tenant2-consumer` соответственно.
 
+### Группы LDAP в токене
+
+Scope `groups` (`oidc-group-membership-mapper`) входит в
+`defaultDefaultClientScopes`, поэтому claim `groups` присутствует в access и
+id token любого клиента realm:
+
+```bash
+curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
+  -d client_id=<client> -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member \
+  -d scope="openid email profile groups" \
+  | jq -r '.access_token' | cut -d. -f2 | tr '_-' '+/' \
+  | base64 -d 2>/dev/null | jq '{groups, email, preferred_username}'
+# {"groups":["tenant-member"],"email":"tenant-member@<domain>","preferred_username":"tenant-member"}
+```
+
+`full.path=false` — имена без ведущего слеша (`tenant-member`, не
+`/tenant-member`).
+
 Ограничения и особенности:
 
+- **`clientScopes` отключает автосоздание встроенных scopes.** Как только
+  в realm JSON появляется блок `clientScopes`, Keycloak не создаёт
+  `profile`, `email`, `roles`, `basic`, `web-origins`, `acr` автоматически.
+  Их нужно описывать явно (сделано в `platform-realm.json`); иначе из
+  токена пропадут `email`, `name`, `preferred_username`, `realm_access`.
+  Объявление встроенного scope одним именем (`{"name":"email"}`) создаёт
+  его пустым, без мапперов — тоже не работает.
 - **Импорт realm одноразовый.** `--import-realm` не перезаписывает
   существующий realm: после правки `platform-realm.json` изменения не
   применятся. Чтобы применить, удалите realm `platform` (Admin Console или
