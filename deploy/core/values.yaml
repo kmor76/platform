@@ -73,9 +73,14 @@ common:
   openldap:
     # Суффикс каталога: LDAP_ROOT = dc=<domain>,dc=<tld> (например platform.local).
     domain: platform.local
+    # Имя Service каталога (= releaseName в templates/openldap-app.yaml).
+    # Keycloak ходит в каталог по ldap://<serviceName>:389.
+    serviceName: openldap
     # Пароль администратора каталога (cn=admin,<root>) и пароль config-админа
     # (cn=admin,cn=config). В git — плейсхолдеры, реальные значения — оверлей
     # values.local.yaml (common.openldap.adminPassword / configPassword).
+    # adminPassword также используется как bindCredential LDAP-провайдера
+    # Keycloak (realm <common.keycloak.realm>).
     adminPassword: CHANGE_ME
     configPassword: CHANGE_ME
     # PVC под базу каталога (/bitnami/openldap).
@@ -86,6 +91,9 @@ common:
   # (values/keycloak-postgresql.yaml). Основной PostgreSQL iceberg-метастора
   # (внутри чарта iceberg-metastore) не затрагивается.
   keycloak:
+    # Realm, в котором включается LDAP-федерация на OpenLDAP. Из этого же
+    # значения собирается имя файла импорта (<realm>-realm.json).
+    realm: platform
     # Bootstrap-администратор realm master (создаётся при первом старте).
     adminUser: admin
     adminPassword: CHANGE_ME

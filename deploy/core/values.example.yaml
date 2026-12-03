@@ -24,12 +24,17 @@ common:
   openldap:
     # LDAP_ROOT = dc=<domain>,dc=<tld>
     domain: platform.local
+    # Service каталога (= releaseName в templates/openldap-app.yaml);
+    # Keycloak подключается по ldap://<serviceName>:389.
+    serviceName: openldap
     adminPassword: strong-ldap-admin-password
     configPassword: strong-ldap-config-admin-password
     storageSize: 2Gi
 
   # --- Keycloak (SSO) и его PostgreSQL ---------------------------------------
   keycloak:
+    # Realm с LDAP-федерацией; из него же собирается имя файла импорта.
+    realm: platform
     # Bootstrap-администратор realm master (создаётся при первом старте).
     adminUser: admin
     adminPassword: strong-keycloak-admin-password

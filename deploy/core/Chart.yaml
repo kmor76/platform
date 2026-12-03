@@ -20,7 +20,10 @@ type: application
 # Applications (common.openldap.* / common.keycloak.* added).
 # 0.5.0 — feature: phpLDAPadmin (bundled in openldap-stack-ha) enabled as the
 # LDAP web UI (Deployment/Service openldap-phpldapadmin, no Ingress).
-version: 0.5.0
+# 0.6.0 — feature: Keycloak realm platform with LDAP user federation against
+# OpenLDAP (read-only, no user import; realm imported at startup from
+# files/keycloak/platform-realm.json via --import-realm).
+version: 0.6.0
 
 keywords:
   - argocd

@@ -155,7 +155,11 @@ command:
   - start
 
 ## Overrides the default args for the Keycloak container
-args: []
+# LOCAL: --import-realm — при старте импортировать realm из
+# /opt/keycloak/data/import (см. extraVolumes/extraVolumeMounts ниже и
+# secrets.realm-import). Уже существующий realm не перезаписывается.
+args:
+  - --import-realm
 
 # Additional environment variables for Keycloak
 # LOCAL: bootstrap-администратор master-realm и отключение строгой проверки
@@ -214,7 +218,12 @@ resources:
     memory: 1Gi
 
 # Add additional volumes, e. g. for custom themes
-extraVolumes: ""
+# LOCAL: realm platform с LDAP-федерацией на OpenLDAP (см. secrets ниже).
+# Secret монтируется в штатный каталог импорта Keycloak.
+extraVolumes: |
+  - name: realm-import
+    secret:
+      secretName: keycloak-realm-import
 
 # Add volume claim templates to the StatefulSet, e. g. for dynamic provisioning
 volumeClaimTemplates: ""
@@ -228,7 +237,11 @@ volumeClaimTemplates: ""
   #         storage: 1Gi
 
 # Add additional volumes mounts, e. g. for custom themes
-extraVolumeMounts: ""
+# LOCAL: каталог импорта realm (ключ должен совпадать с extraVolumes выше).
+extraVolumeMounts: |
+  - name: realm-import
+    mountPath: /opt/keycloak/data/import
+    readOnly: true
 
 # Add additional ports, e. g. for admin console or exposing JGroups ports
 extraPorts: []
@@ -245,7 +258,15 @@ statefulsetAnnotations: {}
 statefulsetLabels: {}
 
 # Configuration for secrets that should be created
-secrets: {}
+secrets:
+  # LOCAL: realm platform с LDAP-пользовательской федерацией на OpenLDAP.
+  # Имя файла обязано быть <realm>-realm.json — иначе Keycloak его не увидит.
+  # JSON рендерится из files/keycloak/platform-realm.json через tpl (доступны
+  # .Values.common.*), поэтому в git не нужно дублировать DN/адрес каталога.
+  realm-import:
+    stringData:
+      {{ .Values.common.keycloak.realm }}-realm.json: |-
+{{ tpl (.Files.Get "files/keycloak/platform-realm.json") . | indent 8 }}
   # mysecret:
   #   type: {}
   #   annotations: {}
