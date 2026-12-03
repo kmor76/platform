@@ -41,7 +41,7 @@ common:
   # Namespace, куда деплоятся дочерние чарты (создаётся этим umbrella-чартом).
   namespace: core
   # Имя AppProject (создаётся этим umbrella-чартом).
-  project: iceberg
+  project: core
   # Secret dockerconfigjson для pull приватного образа iceberg-rest.
   # Создайте заранее в namespace:
   #   kubectl -n <namespace> create secret docker-registry regcred \
