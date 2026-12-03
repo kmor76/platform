@@ -268,6 +268,66 @@ LDAP-провайдер `openldap`:
 Каждый пользователь состоит ровно в одноимённой группе. Учётные записи
 демонстрационные: пароль совпадает с логином, `mail` — `<uid>@<domain>`.
 
+### Группы LDAP в токене (`groups`)
+
+В realm объявлен client scope `groups` с маппером
+`oidc-group-membership-mapper`, и он входит в `defaultDefaultClientScopes`.
+Поэтому группы из каталога попадают в оба токена любого клиента realm
+без явного запроса scope:
+
+| claim | значение |
+|---|---|
+| `groups` | `["tenant-member"]` (имя без слеша, `full.path=false`) |
+| `email` | `tenant-member@<domain>` |
+| `name` | `Tenant Member` |
+| `preferred_username` | `tenant-member` |
+| `given_name` / `family_name` | `Tenant` / `Member` |
+| `sub` | `f:<provider-id>:tenant-member` |
+
+Проверка (нужен клиент с `direct access grants`):
+
+```bash
+curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
+  -d client_id=<client> -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member \
+  -d scope="openid email profile groups" \
+  | jq -r '.access_token' | cut -d. -f2 | tr '_-' '/+' \
+  | base64 -d 2>/dev/null | jq '.groups'
+# ["tenant-member"]
+```
+
+Ограничения:
+
+- **`clientScopes` в realm JSON отключает создание встроенных scopes.**
+  Если объявить в JSON хотя бы один scope, Keycloak не создаст `profile`,
+  `email`, `roles` и остальные автоматически — их нужно описать явно
+  (они перечислены в `platform-realm.json`). Без этого из токена пропадут
+  `email`, `name`, `preferred_username` и `realm_access`.
+- **Формат групп** задаётся `full.path`: `false` → `tenant-member`,
+  `true` → `/tenant-member`. Сейчас используется `false`.
+
+### Актуальность данных LDAP
+
+Синхронизации «по расписанию» между LDAP и Keycloak здесь нет: периодический
+full/changed sync в Keycloak включается только вместе с `importEnabled=true`,
+а у нас федерация read-only. Вместо неё работает кэш пользователей:
+
+- `cachePolicy: MAX_LIFESPAN`, `maxLifespan: 60000` — запись кэша живёт
+  60 секунд, поэтому изменения пользователей и групп в каталоге видны в
+  токене не позже чем через минуту;
+- пока пользователь не закэширован (первый вход), данные читаются из LDAP
+  сразу;
+- `fullSyncPeriod` / `changedSyncPeriod` оставлены `-1` — при
+  `importEnabled=false` они не используются.
+
+Ускорить отклик можно через `cachePolicy: NO_CACHE` (каждый запрос идёт в
+LDAP) или принудительно сбросить кэш:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/admin/realms/platform/clear-user-cache
+```
+
 Проверка:
 
 ```bash

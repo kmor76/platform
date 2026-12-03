@@ -429,8 +429,63 @@ curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/to
 группа `/tenant-member`, `/tenant-consumer`, `/tenant2-member`,
 `/tenant2-consumer` соответственно.
 
+### Группы LDAP в токене
+
+Scope `groups` (`oidc-group-membership-mapper`) входит в
+`defaultDefaultClientScopes`, поэтому claim `groups` присутствует в access и
+id token любого клиента realm:
+
+```bash
+curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
+  -d client_id=<client> -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member \
+  -d scope="openid email profile groups" \
+  | jq -r '.access_token' | cut -d. -f2 | tr '_-' '+/' \
+  | base64 -d 2>/dev/null | jq '{groups, email, preferred_username}'
+# {"groups":["tenant-member"],"email":"tenant-member@<domain>","preferred_username":"tenant-member"}
+```
+
+`full.path=false` — имена без ведущего слеша (`tenant-member`, не
+`/tenant-member`).
+
+### Актуальность данных LDAP
+
+Периодического синка LDAP → Keycloak нет: в Keycloak full/changed sync
+включается только при `importEnabled=true`, а федерация здесь read-only.
+Задержку задаёт кэш пользователей:
+
+- `cachePolicy: MAX_LIFESPAN`, `maxLifespan: 60000` — изменения
+  пользователей и групп в каталоге попадают в токен не позже чем через
+  60 секунд;
+- первый вход пользователя (пока он не в кэше) читает данные из LDAP сразу;
+- `fullSyncPeriod` / `changedSyncPeriod` = `-1` и при `importEnabled=false`
+  не используются.
+
+Сравнение поведения на стенде (Keycloak 26.8.1, изменение состава группы в
+LDAP, затем запрос токена):
+
+| `cachePolicy` | сразу | через 60 с |
+|---|---|---|
+| `MAX_LIFESPAN` + `maxLifespan=60000` | старое значение | новое значение |
+| `NO_CACHE` | новое значение | новое значение |
+| `DEFAULT` | старое | старое (до сброса кэша/рестарта) |
+
+Принудительный сброс кэша:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/admin/realms/platform/clear-user-cache
+```
+
 Ограничения и особенности:
 
+- **`clientScopes` отключает автосоздание встроенных scopes.** Как только
+  в realm JSON появляется блок `clientScopes`, Keycloak не создаёт
+  `profile`, `email`, `roles`, `basic`, `web-origins`, `acr` автоматически.
+  Их нужно описывать явно (сделано в `platform-realm.json`); иначе из
+  токена пропадут `email`, `name`, `preferred_username`, `realm_access`.
+  Объявление встроенного scope одним именем (`{"name":"email"}`) создаёт
+  его пустым, без мапперов — тоже не работает.
 - **Импорт realm одноразовый.** `--import-realm` не перезаписывает
   существующий realm: после правки `platform-realm.json` изменения не
   применятся. Чтобы применить, удалите realm `platform` (Admin Console или
