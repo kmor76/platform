@@ -335,7 +335,7 @@ Root-приложение применит umbrella, тот создаст `Name
 ```bash
 # Состояние приложений
 kubectl -n core get pods
-kubectl -n core get svc iceberg-metastore seaweedfs-s3 openldap keycloak-http keycloak-postgresql
+kubectl -n core get svc iceberg-metastore seaweedfs-s3 openldap keycloak-http keycloak-postgresql openldap-phpldapadmin
 argocd app list | grep -E 'seaweedfs|openldap|keycloak|iceberg'
 
 # REST API метастора (должен ответить конфигом)
@@ -347,6 +347,11 @@ kubectl -n core port-forward svc/openldap 389:389 &
 ldapsearch -x -H ldap://localhost:389 \
   -D "cn=admin,dc=platform,dc=local" -w '<common.openldap.adminPassword>' \
   -b "dc=platform,dc=local" -s base
+
+# Веб-панель каталога (phpLDAPadmin)
+kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80 &
+# http://localhost:8080/ — логин "cn=admin,dc=platform,dc=local",
+# пароль common.openldap.adminPassword
 
 # Keycloak
 kubectl -n core port-forward svc/keycloak-http 8080:80 &
@@ -415,6 +420,16 @@ post-install hook SeaweedFS.
   `values.local.yaml` совпадают с теми, которыми вы биндитесь. При смене
   домена/пароля на уже существующем PVC старые данные сохраняются: либо
   подключайтесь старыми кредами, либо пересоздайте PVC.
+- **phpLDAPadmin: «Could not start TLS» / не видит сервер** — подчарт
+  подключается к `<release>.<namespace>` (`openldap.core`) по StartTLS на 389
+  и не даёт переопределить адрес. Проверьте, что `openldap` и
+  `openldap-phpldapadmin` в одном namespace, а в каталоге включён StartTLS
+  (`LDAP_ENABLE_TLS`). Если сервер отвергает StartTLS, панель логином не
+  пользуется — проверьте `kubectl -n core logs deploy/openldap-phpldapadmin`.
+- **phpLDAPadmin: вход admin'ом не проходит** — логин должен быть **полным
+  DN** (`cn=admin,dc=platform,dc=local`), а не `admin`: в каталоге запись
+  админа — `cn=admin` без `uid`/`posixAccount`. Пароль —
+  `common.openldap.adminPassword`.
 - **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
   транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
   readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и

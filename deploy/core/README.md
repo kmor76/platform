@@ -2,8 +2,8 @@
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **Apache Iceberg
 REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
-(S3-совместимый warehouse), **OpenLDAP** (каталог LDAP) и **Keycloak** (SSO)
-с отдельной **PostgreSQL** для него.
+(S3-совместимый warehouse), **OpenLDAP** (каталог LDAP с веб-панелью
+phpLDAPadmin) и **Keycloak** (SSO) с отдельной **PostgreSQL** для него.
 
 Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
 структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
@@ -26,6 +26,16 @@ Values каждого дочернего чарта лежат в **отдель
 - пять `Application` с автоматическим синком (`prune`, `selfHeal`):
   `seaweedfs`, `openldap` и `keycloak-postgresql` — sync-wave 1,
   `keycloak` и `iceberg-metastore` — sync-wave 2.
+
+Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
+
+- `StatefulSet` `openldap` — сам каталог;
+- `Deployment` `openldap-phpldapadmin` + `Service` `openldap-phpldapadmin:80`
+  — веб-панель phpLDAPadmin (`phpldapadmin.enabled: true` в
+  `values/openldap.yaml`). Наружу не публикуется: доступ через port-forward.
+  Подчарт жёстко задаёт адрес сервера как `<release>.<namespace>`
+  (`openldap.core`) и StartTLS (`tls: true`, порт 389), поэтому панель
+  обязана жить в том же namespace, что и каталог.
 
 ## Структура values
 
@@ -73,7 +83,7 @@ deploy/core/
   образы;
 - **StorageClass** — во все PVC дочерних чартов;
 - **openldap** (`domain`, `adminPassword`, `configPassword`, `storageSize`) —
-  чарт `openldap-stack-ha`;
+  чарт `openldap-stack-ha` (включая встроенную веб-панель phpLDAPadmin);
 - **keycloak** (`adminUser`, `adminPassword`, `database`, `dbUser`,
   `dbPassword`, `storageSize`) — чарты `keycloakx` и `postgres` для Keycloak;
 - **namespace**, **project**.
@@ -184,6 +194,11 @@ curl http://localhost:8181/v1/config
 # Каталог LDAP (bind администратором; пароль — common.openldap.adminPassword)
 kubectl -n core port-forward svc/openldap 389:389 &
 ldapsearch -x -H ldap://localhost:389 -D "cn=admin,dc=<domain>,dc=<tld>" -w '<пароль>' -b "dc=<domain>,dc=<tld>"
+
+# Веб-панель каталога (phpLDAPadmin, сервис openldap-phpldapadmin:80)
+kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80 &
+# затем http://localhost:8080/ — вход: DN "cn=admin,dc=<domain>,dc=<tld>"
+# и пароль common.openldap.adminPassword
 
 # Keycloak (сервис keycloak-http, внутри — порт 80)
 kubectl -n core port-forward svc/keycloak-http 8080:80 &

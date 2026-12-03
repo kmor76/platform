@@ -631,14 +631,23 @@ ltb-passwd:
 ## phpldapadmin
 ## For more parameters check following file: ./charts/phpldapadmin/values.yaml
 phpldapadmin:
-  # LOCAL: web-UI каталога не нужен (подключаемся через LDAP-клиентов/Keycloak).
-  enabled: false
+  # LOCAL: web-UI каталога включён (администрирование дерева OpenLDAP).
+  # Собственный Service: openldap-phpldapadmin:80 (http).
+  # Важно: подчарт жёстко задаёт адрес сервера как "<release>.<namespace>"
+  # (= openldap.core) и StartTLS — см. charts/phpldapadmin/templates/configmap.yaml.
+  # Поэтому phpLDAPadmin должен жить в том же namespace, что и openldap.
+  enabled: true
   image:
     tag: 0.9.0
   env:
+    # LOCAL: сервер отдаёт самоподписанный сертификат для StartTLS — проверку
+    # цепочки отключаем (внутрикластерный трафик).
     PHPLDAPADMIN_LDAP_CLIENT_TLS_REQCERT: "never"
   ingress:
-    enabled: true
+    # LOCAL: наружу не публикуем — доступ через port-forward
+    # (kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80).
+    # Для публикации: enabled: true, hosts: [phpldapadmin.<домен>], tls.
+    enabled: false
     annotations: {}
     ## See https://kubernetes.io/docs/concepts/services-networking/ingress/#ingressclass-scope
     # ingressClassName: nginx
