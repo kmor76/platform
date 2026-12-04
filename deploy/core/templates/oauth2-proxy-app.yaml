@@ -1,0 +1,50 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: oauth2-proxy
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # После Keycloak (wave 2): gateway проверяет сессии через realm
+    # common.keycloak.realm и тянет OIDC discovery при старте.
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. seaweedfs-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный Helm-репозиторий oauth2-proxy.
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml.
+  source:
+    repoURL: https://oauth2-proxy.github.io/manifests
+    chart: oauth2-proxy
+    # 10.7.4 — oauth2-proxy 7.15.6 (образ quay.io/oauth2-proxy/oauth2-proxy).
+    targetRevision: 10.7.4
+    helm:
+      releaseName: oauth2-proxy
+      # Значения: values/oauth2-proxy.yaml (структура чарта) + оверлей
+      # gateway.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.oauth2-proxy.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

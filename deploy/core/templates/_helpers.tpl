@@ -76,3 +76,12 @@
 {{- define "argocd.keycloak.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/keycloak.yaml" "app" "keycloak" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Общие helm.values для приложения oauth2-proxy (OIDC-gateway, forward-auth
+для ingress-nginx).
+Источник — values/oauth2-proxy.yaml, оверлей — gateway.values.
+*/}}
+{{- define "argocd.oauth2-proxy.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/oauth2-proxy.yaml" "app" "gateway" "ctx" .) -}}
+{{- end }}

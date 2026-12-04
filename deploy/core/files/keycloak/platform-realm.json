@@ -14,6 +14,16 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
 Периодического синка нет (он возможен только при importEnabled=true), поэтому
 актуальность данных задаётся кэшем: cachePolicy=MAX_LIFESPAN, maxLifespan=60000
 (изменения в каталоге видны не позже чем через минуту).
+
+Клиент gateway (OIDC-gateway из deploy/core) объявлен в "clients": confidential,
+ authorization code flow, redirect_uri = http://<common.gateway.host>:<httpPort>/oauth2/callback,
+ secret = common.gateway.clientSecret. Импорт realm одноразовый, поэтому на уже
+ существующем стенде клиента создают/обновляют вручную — команда в DEPLOYMENT.md
+ ("Клиент Keycloak для gateway").
+
+sslRequired=none: стенд без TLS, Keycloak принимает запросы по HTTP и за
+ingress-nginx (иначе realm с sslRequired=external отклоняет admin/browser
+операции с внешнего HTTP-адреса).
 */}}
 {{- $ldap := .Values.common.openldap -}}
 {{- /* platform.local -> dc=platform,dc=local */ -}}
@@ -23,6 +33,42 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
   "realm": {{ .Values.common.keycloak.realm | toJson }},
   "enabled": true,
   "displayName": "Platform",
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": {{ .Values.common.gateway.clientId | toJson }},
+      "name": "Platform Gateway",
+      "description": "OIDC-gateway (oauth2-proxy) для ingress-nginx forward-auth",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": {{ .Values.common.gateway.clientSecret | toJson }},
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        {{ printf "http://%s:%v/oauth2/callback" .Values.common.gateway.host .Values.common.gateway.httpPort | toJson }}
+      ],
+      "webOrigins": [
+        {{ printf "http://%s:%v" .Values.common.gateway.host .Values.common.gateway.httpPort | toJson }}
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": {{ printf "http://%s:%v/*" .Values.common.gateway.host .Values.common.gateway.httpPort | toJson }}
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr",
+        "groups"
+      ]
+    }
+  ],
   "components": {
     "org.keycloak.storage.UserStorageProvider": [
       {
