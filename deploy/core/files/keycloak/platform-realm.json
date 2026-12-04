@@ -21,9 +21,10 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
  существующем стенде клиента создают/обновляют вручную — команда в DEPLOYMENT.md
  ("Клиент Keycloak для gateway").
 
-sslRequired=none: стенд без TLS, Keycloak принимает запросы по HTTP и за
-ingress-nginx (иначе realm с sslRequired=external отклоняет admin/browser
-операции с внешнего HTTP-адреса).
+sslRequired=none: задан явно, чтобы не зависеть от дефолта (external). На практике
+за ingress-nginx проверка sslRequired смотрит remoteAddr непосредственного
+клиента — адрес пода ingress (приватный), поэтому даже external не блокирует
+HTTP-запросы; none просто убирает эту двусмысленность на dev-стенде без TLS.
 */}}
 {{- $ldap := .Values.common.openldap -}}
 {{- /* platform.local -> dc=platform,dc=local */ -}}

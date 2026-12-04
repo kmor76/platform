@@ -368,8 +368,10 @@ curl -sb /tmp/c.jar http://demo.<IP>.nip.io:30080/ | jq '.headers'
 - **Keycloak публикуется на том же ingress.** Admin Console доступен по
   `http://<keycloakHost>:<httpPort>/admin`; при необходимости ограничьте
   источник (`nginx.ingress.kubernetes.io/whitelist-source-range`).
-- **`sslRequired=none` в realm.** Нужен, потому что весь стенд на HTTP: с
-  `external` Keycloak отклоняет часть операций с внешнего HTTP-адреса.
+- **`sslRequired=none` в realm.** Задан явно, чтобы не зависеть от дефолта
+  (`external`). За ingress-nginx проверка смотрит адрес непосредственного
+  клиента (пода ingress), а не `X-Forwarded-For`, поэтому на практике HTTP
+  работает и с `external`; `none` просто фиксирует поведение dev-стенда.
 - **Клиент `gateway` создаётся только при импорте realm.** `--import-realm`
   не трогает существующий realm, поэтому на уже развёрнутом стенде используйте
   команду из `DEPLOYMENT.md` («Клиент Keycloak для gateway»).

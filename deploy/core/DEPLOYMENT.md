@@ -590,9 +590,11 @@ else
 fi
 ```
 
-`sslRequired` у существующего realm тоже нужно перевести в `none` (в JSON
-новых установок так и есть): стенд работает по HTTP, а с `external` Keycloak
-отклоняет часть операций с внешнего адреса.
+`sslRequired` в realm задан как `none` (в JSON новых установок). На практике за
+ingress-nginx это не обязательно: проверка sslRequired смотрит адрес
+непосредственного клиента (пода ingress, приватный), а не `X-Forwarded-For`.
+Явный `none` просто фиксирует поведение dev-стенда без TLS. Для существующего
+realm при желании:
 
 ```bash
 curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" \
@@ -758,16 +760,20 @@ kubectl -n argocd delete appproject iceberg
   `kubectl -n core run -it --rm t --image=curlimages/curl -- curl -sI http://<keycloakHost>:<httpPort>/realms/platform/.well-known/openid-configuration`.
   Важно: issuer у Keycloak формируется из `Host` запроса, поэтому адрес в
   `--oidc-issuer-url` должен быть ровно тем, по которому ходит браузер.
-- **Демо отдаёт 500/502 при заходе** — Ingress `gateway-demo` ссылается на
-  `auth-url http://$host/oauth2/auth`, т.е. на Ingress oauth2-proxy с тем же
-  хостом. Проверьте `kubectl -n core get ingress` (должны быть `oauth2-proxy`
-  и `gateway-demo`) и что сервис `oauth2-proxy` существует
+- **Демо отдаёт 500/502 при заходе** — проверьте аннотацию `auth-url`: она
+  должна указывать на Service по кластерному DNS
+  (`http://oauth2-proxy.<namespace>.svc.cluster.local/oauth2/auth`), а не на
+  `http://$host/...` — порт 80 на IP ноды не слушается (открыт только NodePort
+  30080). Также убедитесь, что Ingress'ы `oauth2-proxy` и `gateway-demo`
+  существуют (`kubectl -n core get ingress`), а сервис `oauth2-proxy` есть
   (`kubectl -n core get svc oauth2-proxy`).
 - **Редирект после логина ведёт на `localhost`/неверный хост** — не совпали
   `--redirect-url` (собирается из `common.gateway.*`) и `redirectUris` клиента
   `gateway`. Обновите клиента командой из «Клиент Keycloak для gateway».
 - **Keycloak: `HTTPS required` / 400 при логине через HTTP** — у realm
-  `sslRequired=external`. Переведите в `none` (команда там же).
+  `sslRequired=all` (или запрос пришёл не через ingress, а напрямую на под с
+  внешнего адреса). Переведите в `none` (команда в «Клиент Keycloak для
+  gateway»).
 - **`Invalid parameter: redirect_uri`** — `redirectUris` клиента не совпадает
   с `--redirect-url` (включая порт `30080` и схему `http`).
 - **Демо показывает страницу входа по кругу** — cookie не сохраняется:
