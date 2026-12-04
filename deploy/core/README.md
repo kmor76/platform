@@ -24,11 +24,13 @@ Values каждого дочернего чарта лежат в **отдель
 
 - `Namespace` (по умолчанию `core`);
 - `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
-- шесть `Application` с автоматическим синком (`prune`, `selfHeal`):
+- `Application` с автоматическим синком (`prune`, `selfHeal`): базово пять —
   `seaweedfs`, `openldap` и `keycloak-postgresql` — sync-wave 1,
-  `keycloak` и `iceberg-metastore` — sync-wave 2, `oauth2-proxy` — sync-wave 3;
+  `keycloak` и `iceberg-metastore` — sync-wave 2; при
+  `common.gateway.enabled: true` добавляется `oauth2-proxy` — sync-wave 3;
 - демо-сервис `gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
-  raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway.
+  raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway
+  (только при включённом gateway).
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
@@ -176,12 +178,20 @@ $EDITOR deploy/core/values.local.yaml   # s3 ключи, pg-пароль
 helm lint deploy/core
 helm template deploy/core -f deploy/core/values.local.yaml
 
-# 3. Применить (создаст Namespace, AppProject, 6 Application и демо-сервис)
+# 3. Применить (создаст Namespace, AppProject, Application'ы и демо-сервис
+#    при включённом common.gateway.enabled)
 helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
 `path` = `deploy/core`, `type` = `helm`, и то же значение `values`.
+
+> **`valuesObject` root-приложения — снимок.** ArgoCD хранит переданные при
+> создании значения в `spec.source.helm.valuesObject`; правки
+> `values.local.yaml` на диске туда не попадают. После изменения файла (в том
+> числе при включении `common.gateway.enabled`) обновите root-приложение:
+> `argocd app set core-umbrella --values-literal-file ...` — см. `DEPLOYMENT.md`,
+> «Обновить значения root-приложения».
 
 > **Финализатор root-приложения.** При создании через CLI добавьте
 > `--set-finalizer`: тогда у `core-umbrella` появится

@@ -292,8 +292,8 @@ cd deploy/core
 # 1. Локальная проверка (без кластера)
 helm lint .
 helm template . -f values.local.yaml > /tmp/umbrella.yaml
-#   /tmp/umbrella.yaml содержит Namespace, AppProject, 6 Application и
-#   объекты демо-сервиса — просмотрите его
+#   /tmp/umbrella.yaml содержит Namespace, AppProject, Application'ы и
+#   объекты демо-сервиса (при включённом gateway) — просмотрите его
 
 # 2. Применить в кластер
 helm template . -f values.local.yaml | kubectl apply -f -
@@ -375,9 +375,33 @@ argocd app sync core-umbrella
 ```
 
 Root-приложение применит umbrella, тот создаст `Namespace`, `AppProject`
-и пять дочерних `Application` (`seaweedfs`, `openldap`,
-`keycloak-postgresql`, `keycloak`, `iceberg-metastore`), которые ArgoCD
-синканет автоматически.
+и дочерние `Application` (`seaweedfs`, `openldap`, `keycloak-postgresql`,
+`keycloak`, `iceberg-metastore`, а при `common.gateway.enabled: true` ещё и
+`oauth2-proxy`), которые ArgoCD синканет автоматически.
+
+### Обновить значения root-приложения
+
+`valuesObject` root-приложения — это **снимок** `values.local.yaml` на момент
+`argocd app create`. Правки файла на диске сами в кластер не попадают, и новые
+ключи (например, `common.gateway.*`, появившиеся после создания root-app) в
+`valuesObject` не добавятся. Симптом: в чарте `common.gateway.enabled` = `false`
+по умолчанию, поэтому gateway не разворачивается, хотя в `values.local.yaml` он
+включён.
+
+Перезаписать `valuesObject` целиком из актуального файла:
+
+```bash
+argocd app set core-umbrella \
+  --values-literal-file /work/deploy/core/values.local.yaml
+argocd app sync core-umbrella
+```
+
+Проверить, что значения доехали:
+
+```bash
+kubectl -n argocd get app core-umbrella \
+  -o jsonpath='{.spec.source.helm.valuesObject.common.gateway}' | jq .
+```
 
 ---
 
@@ -386,9 +410,14 @@ Root-приложение применит umbrella, тот создаст `Name
 ```bash
 # Состояние приложений
 kubectl -n core get pods
-kubectl -n core get svc iceberg-metastore seaweedfs-s3 openldap keycloak-http keycloak-postgresql openldap-phpldapadmin oauth2-proxy gateway-demo
+kubectl -n core get svc iceberg-metastore seaweedfs-s3 openldap keycloak-http \
+  keycloak-postgresql openldap-phpldapadmin
 kubectl -n core get ingress
-argocd app list | grep -E 'seaweedfs|openldap|keycloak|iceberg|oauth2-proxy'
+argocd app list | grep -E 'seaweedfs|openldap|keycloak|iceberg'
+
+# При common.gateway.enabled: true дополнительно
+kubectl -n core get svc oauth2-proxy gateway-demo
+argocd app list | grep oauth2-proxy
 
 # REST API метастора (должен ответить конфигом)
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
