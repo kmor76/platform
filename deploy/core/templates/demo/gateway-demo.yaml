@@ -22,7 +22,6 @@
 {{- if and .Values.common.demo.enabled .Values.common.gateway.enabled }}
 {{- $gw := .Values.common.gateway }}
 {{- $host := required "common.gateway.host is required (e.g. demo.<IP>.nip.io)" $gw.host }}
-{{- $keycloakHost := required "common.gateway.keycloakHost is required (e.g. keycloak.<IP>.nip.io)" $gw.keycloakHost }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -32,6 +31,9 @@ metadata:
     app.kubernetes.io/name: gateway-demo
     app.kubernetes.io/managed-by: {{ .Release.Name }}
     app.kubernetes.io/part-of: iceberg
+  annotations:
+    # После oauth2-proxy (wave 3): Ingress ссылается на его auth-url.
+    argocd.argoproj.io/sync-wave: "4"
 spec:
   replicas: 1
   selector:
@@ -110,11 +112,20 @@ metadata:
   annotations:
     # Стенд без TLS: не редиректим http -> https.
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
-    # Forward-auth: сессию проверяет oauth2-proxy (сервис <release>-oauth2-proxy,
-    # releaseName в templates/oauth2-proxy-app.yaml = oauth2-proxy).
-    nginx.ingress.kubernetes.io/auth-url: "http://$host/oauth2/auth"
-    nginx.ingress.kubernetes.io/auth-signin: "http://$host/oauth2/start?rd=$escaped_request_uri"
-    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Groups"
+    # Forward-auth: сессию проверяет oauth2-proxy (сервис oauth2-proxy,
+    # releaseName в templates/oauth2-proxy-app.yaml).
+    # auth-url — ВНУТРЕННИЙ subrequest nginx, поэтому он идёт напрямую в Service
+    # по кластерному DNS, а не через публичный хост: порт 80 на IP ноды не
+    # слушается (наружу открыт только NodePort 30080), и `http://$host/...`
+    # дал бы 500 на auth subrequest. oauth2-proxy читает cookie по имени, ему
+    # не важен Host этого запроса.
+    # auth-signin — адрес для браузера, поэтому с публичным портом NodePort.
+    nginx.ingress.kubernetes.io/auth-url: "http://oauth2-proxy.{{ .Values.common.namespace }}.svc.cluster.local/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "http://{{ $host }}:{{ $gw.httpPort }}/oauth2/start?rd=$escaped_request_uri"
+    # X-Auth-Request-User — это session.User = claim sub: у LDAP-федерации
+    # Keycloak отдаёт f:<provider-id>:<uid>, поэтому логин удобнее брать из
+    # X-Auth-Request-Preferred-Username.
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-User,X-Auth-Request-Preferred-Username,X-Auth-Request-Email,X-Auth-Request-Groups"
 spec:
   ingressClassName: nginx
   rules:

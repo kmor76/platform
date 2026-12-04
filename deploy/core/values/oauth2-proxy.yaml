@@ -67,13 +67,14 @@ config:
     - client-id
     - client-secret
     - cookie-secret
-  # Create a new secret with the following command
-  # openssl rand -base64 32 | head -c 32 | base64
   # Use an existing secret for OAuth2 credentials (see secret.yaml for required fields)
   # Example:
   # existingSecret: secret
-  # LOCAL: cookie-secret (>= 16 байт). Реальное значение — оверлей
-  # gateway.values (values.local.yaml), в git — плейсхолдер.
+  # LOCAL: cookie-secret. oauth2-proxy принимает только 16/24/32 байта
+  # (base64url без padding) или строку такой же длины. Генерируется
+  # deploy/core/scripts/gen-cookie-secret.sh; `openssl rand -base64 32` даёт
+  # 44 символа с '+/=' и не подходит. Реальное значение — оверлей gateway.values
+  # (values.local.yaml), в git — плейсхолдер.
   cookieSecret: "{{ .Values.common.gateway.cookieSecret }}"
   # The name of the cookie that oauth2-proxy will create
   # If left empty, it will default to the release name
@@ -280,12 +281,22 @@ extraArgs:
   - "--oidc-issuer-url=http://{{ .Values.common.gateway.keycloakHost }}:{{ .Values.common.gateway.httpPort }}/realms/{{ .Values.common.keycloak.realm }}"
   - "--redirect-url=http://{{ .Values.common.gateway.host }}:{{ .Values.common.gateway.httpPort }}/oauth2/callback"
   - "--email-domain=*"
+  # У LDAP-пользователей Keycloak отдаёт email_verified=false (федерация
+  # read-only, атрибут не заполняется). Без этого флага oauth2-proxy
+  # отклоняет вход с "email in id_token isn't verified", хотя адрес получен
+  # из доверенного каталога. См. providers/provider_data.go: проверка
+  # срабатывает только при явном false.
+  - "--insecure-oidc-allow-unverified-email=true"
   - "--cookie-secure=false"
   - "--cookie-samesite=lax"
   - "--reverse-proxy=true"
   - "--set-xauthrequest=true"
   - "--skip-provider-button=true"
-  - "--whitelist-domain=.{{ .Values.common.gateway.host }}"
+  # Проверка "rd" (куда вернуть пользователя после логина): разрешаем только свой
+  # демо-хост. Порт обязателен в форме ".*": редирект приходит с публичным портом
+  # (http://<host>:30080/...), а при allowedPort="" валидатор oauth2-proxy
+  # принимает только адреса без порта и отверг бы такой rd.
+  - "--whitelist-domain=.{{ .Values.common.gateway.host }}:*"
   # Ограничение по группам realm (claim groups из LDAP). Пусто — пускаем всех
   # аутентифицированных пользователей realm.
   {{- range .Values.common.gateway.allowedGroups }}

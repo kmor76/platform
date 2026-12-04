@@ -1,7 +1,7 @@
 # =============================================================================
 # Umbrella chart (app-of-apps) для ArgoCD.
 #
-# Чарт рендерит семь ArgoCD Application:
+# Чарт рендерит шесть ArgoCD Application и объекты демо-сервиса:
 #   seaweedfs           — S3-совместимый warehouse;
 #   openldap            — каталог LDAP (openldap-stack-ha);
 #   keycloak-postgresql — PostgreSQL backend для Keycloak (groundhog2k/postgres);
@@ -117,9 +117,10 @@ common:
   # Читают: values/oauth2-proxy.yaml, values/keycloak.yaml (ingress Keycloak) и
   # templates/demo/gateway-demo.yaml.
   gateway:
-    # Включить публикацию gateway (Ingress'ы демо-сервиса и Keycloak).
-    # false — остаётся только oauth2-proxy-Application без Ingress'ов.
-    enabled: true
+    # Включить gateway: Application oauth2-proxy + Ingress'ы демо-сервиса и
+    # Keycloak. По умолчанию false, потому что без реальных host/секретов
+    # (values.local.yaml) публикация бессмысленна. Включается в values.local.yaml.
+    enabled: false
     # Публичные хосты (без схемы). Подставляются в Ingress'ы, issuer и
     # redirect_uri. Для доступа по IP без DNS удобно nip.io:
     #   host:          demo.<IP-ноды>.nip.io
@@ -136,7 +137,9 @@ common:
     # Должен совпадать с clients[].secret в files/keycloak/platform-realm.json.
     clientId: gateway
     clientSecret: CHANGE_ME
-    # cookie-secret oauth2-proxy (>= 16 байт, удобно openssl rand -base64 32).
+    # cookie-secret oauth2-proxy: 32 случайных байта в base64url (43 символа).
+    # Генерируется deploy/core/scripts/gen-cookie-secret.sh; `openssl rand
+    # -base64 32` не подходит (44 символа с '+/=' не декодируются).
     # Секрет: оверлей values.local.yaml.
     cookieSecret: CHANGE_ME_32BYTES
     # Пускать только перечисленные группы realm (claim groups из LDAP).

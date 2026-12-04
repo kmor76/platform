@@ -1,3 +1,4 @@
+{{- if .Values.common.gateway.enabled }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -48,3 +49,4 @@ spec:
         duration: 30s
         factor: 2
         maxDuration: 10m
+{{- end }}
