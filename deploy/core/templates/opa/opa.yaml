@@ -76,15 +76,17 @@ spec:
           ports:
             - name: http
               containerPort: 8181
+          # OPA отдаёт общий /health; /health/live и /health/ready в этой
+          # версии не определены и возвращают 500.
           readinessProbe:
             httpGet:
-              path: /health/ready
+              path: /health
               port: http
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /health/live
+              path: /health
               port: http
             initialDelaySeconds: 10
             periodSeconds: 20
