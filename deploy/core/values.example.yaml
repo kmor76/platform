@@ -72,6 +72,27 @@ common:
       repository: mendhak/http-https-echo
       tag: "43"
 
+  # --- APISIX gateway перед iceberg-metastore --------------------------------
+  # APISIX проксирует Iceberg REST API на iceberg-metastore:8181 и вызывает
+  # OPA-плагин на каждый запрос. Внешний вход — через существующий
+  # ingress-nginx (NodePort 30080), APISIX — ClusterIP.
+  apisix:
+    enabled: true
+    # Публичный хост для Ingress. <IP> — внешний IP ноды кластера; nip.io
+    # резолвит *.nip.io в этот IP.
+    host: iceberg.89.169.130.142.nip.io
+    path: /v1
+    # Включить Ingress через ingress-nginx. Без реального host оставьте false.
+    ingress:
+      enabled: true
+    # OPA-сервер (raw Deployment/Service/ConfigMap). Политика permissive:
+    # разрешает все методы Iceberg REST API для /v1/*; ужесточается в
+    # deploy/core/files/opa/iceberg.rego.
+    opa:
+      image:
+        repository: openpolicyagent/opa
+        tag: "1.23.0"
+
 # --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
 icebergMetastore:
   values:
@@ -119,4 +140,11 @@ gateway:
   # (можно переопределить любой параметр, например replicaCount или
   # extraArgs). Обычно здесь ничего не нужно: секреты берутся из
   # common.gateway.*.
+  values: {}
+
+apisix:
+  # Оверлей поверх values/apisix.yaml. Структура — как у чарта apisix.
+  # Обычно ничего не нужно; пример точечной правки:
+  # values:
+  #   replicaCount: 2
   values: {}

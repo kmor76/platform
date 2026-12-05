@@ -85,3 +85,11 @@
 {{- define "argocd.oauth2-proxy.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/oauth2-proxy.yaml" "app" "gateway" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Общие helm.values для приложения apisix (gateway перед iceberg-metastore).
+Источник — values/apisix.yaml, оверлей — apisix.values.
+*/}}
+{{- define "argocd.apisix.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/apisix.yaml" "app" "apisix" "ctx" .) -}}
+{{- end }}
