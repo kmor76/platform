@@ -196,6 +196,37 @@ common:
         repository: openpolicyagent/opa
         tag: "1.23.0"
 
+      # --- JWT-аутентификация Iceberg REST API через Keycloak ----------------
+      # При enabled=true OPA проверяет подпись bearer-токена по JWKS Keycloak
+      # и пускает запрос только при наличии подходящей группы.
+      #
+      # Правила групп:
+      #   *-member   — чтение и запись;
+      #   *-consumer — только чтение.
+      # OPTIONS (CORS preflight) разрешён без токена.
+      #
+      # Токен выпускает client из common.apisix.opa.auth.clientId (по умолчанию
+      # iceberg). Для существующего realm клиента создаёт
+      # scripts/keycloak-ensure-iceberg-client.sh: realm JSON импортируется
+      # только при первоначальном создании realm.
+      auth:
+        # По умолчанию выключена, чтобы upgrade не ломал существующих
+        # клиентов без токена. Включается в values.local.yaml/values.example.yaml.
+        enabled: false
+        # Issuer токена. Пусто -> собирается из common.gateway.keycloakHost,
+        # common.gateway.httpPort и common.keycloak.realm.
+        issuer: ""
+        # JWKS Keycloak. Пусто -> внутренний Service keycloak-http:
+        # http://keycloak-http.<namespace>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs
+        jwksUrl: ""
+        # Проверяемый audience токена (должен совпадать с audience mapper
+        # клиента Iceberg в Keycloak).
+        audience: iceberg
+        # clientId (azp), которому должен принадлежать токен.
+        clientId: iceberg
+        # TTL кэша JWKS в OPA, секунды.
+        jwksCacheSeconds: 300
+
 # -------------------------------------------------------------------------------
 # Оверлеи values дочерних чартов (структура — как у самого чарта).
 # Накладываются поверх values/<chart>.yaml через mergeOverwrite.

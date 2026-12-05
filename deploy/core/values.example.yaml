@@ -85,13 +85,27 @@ common:
     # Включить Ingress через ingress-nginx. Без реального host оставьте false.
     ingress:
       enabled: true
-    # OPA-сервер (raw Deployment/Service/ConfigMap). Политика permissive:
-    # разрешает все методы Iceberg REST API для /v1/*; ужесточается в
-    # deploy/core/files/opa/iceberg.rego.
+    # OPA-сервер (raw Deployment/Service/ConfigMap). Политика проверяет JWT
+    # Keycloak и группы; см. deploy/core/files/opa/iceberg.rego.
     opa:
       image:
         repository: openpolicyagent/opa
         tag: "1.23.0"
+      # JWT-аутентификация через Keycloak. Включена в этом примере:
+      # OPA проверяет подпись bearer-токена по JWKS Keycloak и группы:
+      # *-member — чтение/запись, *-consumer — только чтение.
+      # OPTIONS разрешён без токена. Для существующего realm сначала создайте
+      # клиента: scripts/keycloak-ensure-iceberg-client.sh.
+      auth:
+        enabled: true
+        # Пусто -> issuer собирается из common.gateway.keycloakHost,
+        # common.gateway.httpPort и common.keycloak.realm.
+        issuer: ""
+        # Пусто -> внутренний keycloak-http Service в namespace core.
+        jwksUrl: ""
+        audience: iceberg
+        clientId: iceberg
+        jwksCacheSeconds: 300
 
 # --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
 icebergMetastore:
