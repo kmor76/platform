@@ -69,7 +69,10 @@ spec:
             - --server
             - --addr=:8181
             - --log-level=info
-            - /policies
+            # Указываем конкретный файл, а не каталог: ConfigMap-том содержит
+            # служебные symlink'и (..data, ..2026_...), и OPA загрузил бы
+            # политику несколько раз.
+            - /policies/iceberg.rego
           ports:
             - name: http
               containerPort: 8181
