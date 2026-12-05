@@ -543,15 +543,10 @@ apisix:
           - id: iceberg-metastore
             name: iceberg-metastore
             desc: "Iceberg REST catalog behind APISIX + OPA"
+            # LOCAL: методы намеренно не ограничиваем здесь — решение
+            # принимает OPA-плагин. Иначе APISIX вернёт свой 405 и до OPA
+            # запрос не дойдёт (например, для TRACE).
             uri: /v1/*
-            methods:
-              - GET
-              - HEAD
-              - OPTIONS
-              - POST
-              - PUT
-              - PATCH
-              - DELETE
             plugins:
               opa:
                 host: "http://opa.{{ .Values.common.namespace }}.svc.cluster.local:8181"
