@@ -1,12 +1,14 @@
 # =============================================================================
 # Umbrella chart (app-of-apps) для ArgoCD.
 #
-# Чарт рендерит пять ArgoCD Application:
+# Чарт рендерит шесть ArgoCD Application и объекты демо-сервиса:
 #   seaweedfs           — S3-совместимый warehouse;
 #   openldap            — каталог LDAP (openldap-stack-ha);
 #   keycloak-postgresql — PostgreSQL backend для Keycloak (groundhog2k/postgres);
 #   keycloak            — Identity Provider / SSO (keycloakx);
-#   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GitFlic).
+#   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GitFlic);
+#   oauth2-proxy        — OIDC-gateway (forward-auth) для ingress-nginx;
+#   gateway-demo        — демо-сервис за gateway (raw-манифесты в templates/).
 #
 # Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
 # управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
@@ -17,6 +19,8 @@
 #   templates/keycloak-postgresql-app.yaml
 #   templates/keycloak-app.yaml
 #   templates/iceberg-metastore-app.yaml
+#   templates/oauth2-proxy-app.yaml
+#   templates/demo/gateway-demo.yaml (raw: Deployment/Service/Ingress)
 #
 # Values самих дочерних чартов вынесены в отдельные файлы и повторяют
 # структуру их default values.yaml:
@@ -25,7 +29,8 @@
 #   values/seaweedfs.yaml           — values чарта seaweedfs 4.53.0;
 #   values/openldap.yaml            — values чарта openldap-stack-ha 4.3.3;
 #   values/keycloak-postgresql.yaml — values чарта postgres 1.6.10 (БД Keycloak);
-#   values/keycloak.yaml            — values чарта keycloakx 7.4.0.
+#   values/keycloak.yaml            — values чарта keycloakx 7.4.0;
+#   values/oauth2-proxy.yaml        — values чарта oauth2-proxy 10.7.4.
 #
 # Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них
 # можно ссылаться на общий блок `common.*`. Дополнительные/секретные значения
@@ -104,6 +109,53 @@ common:
     # PVC PostgreSQL под базу Keycloak.
     storageSize: 5Gi
 
+  # --- OIDC-gateway (oauth2-proxy + ingress-nginx) ---------------------------
+  # Публикует демо-сервис за аутентификацией Keycloak: ingress-nginx через
+  # аннотации auth-url/auth-signin спрашивает у oauth2-proxy сессию, а тот
+  # ходит в realm keycloak.realm по OIDC.
+  #
+  # Читают: values/oauth2-proxy.yaml, values/keycloak.yaml (ingress Keycloak) и
+  # templates/demo/gateway-demo.yaml.
+  gateway:
+    # Включить gateway: Application oauth2-proxy + Ingress'ы демо-сервиса и
+    # Keycloak. По умолчанию false, потому что без реальных host/секретов
+    # (values.local.yaml) публикация бессмысленна. Включается в values.local.yaml.
+    enabled: false
+    # Публичные хосты (без схемы). Подставляются в Ingress'ы, issuer и
+    # redirect_uri. Для доступа по IP без DNS удобно nip.io:
+    #   host:          demo.<IP-ноды>.nip.io
+    #   keycloakHost:  keycloak.<IP-ноды>.nip.io
+    # Должны резолвиться и снаружи, и изнутри кластера (oauth2-proxy тянет
+    # discovery по публичному адресу).
+    host: CHANGE_ME_DEMO_HOST
+    keycloakHost: CHANGE_ME_KEYCLOAK_HOST
+    # Публичный порт ingress-nginx (у нас Service NodePort 80:30080).
+    # Попадает в issuer Keycloak, redirect_uri и redirect-url oauth2-proxy.
+    httpPort: 30080
+    # OIDC-клиент gateway в realm keycloak.realm. Секрет задаётся оверлеем
+    # values.local.yaml (common.gateway.clientSecret), в git — плейсхолдер.
+    # Должен совпадать с clients[].secret в files/keycloak/platform-realm.json.
+    clientId: gateway
+    clientSecret: CHANGE_ME
+    # cookie-secret oauth2-proxy: 32 случайных байта в base64url (43 символа).
+    # Генерируется deploy/core/scripts/gen-cookie-secret.sh; `openssl rand
+    # -base64 32` не подходит (44 символа с '+/=' не декодируются).
+    # Секрет: оверлей values.local.yaml.
+    cookieSecret: CHANGE_ME_32BYTES
+    # Пускать только перечисленные группы realm (claim groups из LDAP).
+    # Пусто — любой аутентифицированный пользователь realm.
+    allowedGroups: []
+      # - tenant-member
+
+  # Демо-сервис за gateway (mendhak/http-https-echo): отдаёт заголовки запроса,
+  # включая X-Auth-Request-User/Email/Groups от oauth2-proxy. Манифесты —
+  # templates/demo/gateway-demo.yaml (raw, готового чарта нет).
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
+
 # -------------------------------------------------------------------------------
 # Оверлеи values дочерних чартов (структура — как у самого чарта).
 # Накладываются поверх values/<chart>.yaml через mergeOverwrite.
@@ -152,6 +204,12 @@ keycloakPostgresql:
     #   requests:
     #     cpu: 100m
     #     memory: 256Mi
+
+gateway:
+  # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
+  # oauth2-proxy). Сюда — clientSecret и cookieSecret из values.local.yaml
+  # (см. values.example.yaml).
+  values: {}
 
 argocd:
   # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).

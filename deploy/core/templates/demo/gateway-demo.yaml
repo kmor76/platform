@@ -1,0 +1,142 @@
+# =============================================================================
+# Демо-сервис за OIDC-gateway (app-of-apps).
+#
+# Готового Helm-чарта для http-https-echo нет, поэтому объекты описываются
+# raw-манифестами (как spark-rbac.yaml в deploy/tenant) и попадают в тот же
+# Application, что и весь umbrella. Ingress защищён стандартным для
+# ingress-nginx forward-auth:
+#
+#   auth-url    — subrequest к oauth2-proxy; 401/302 означает «нет сессии»;
+#   auth-signin — куда отправить браузер (oauth2-proxy начинает OIDC-flow);
+#   auth-response-headers — какие заголовки отдать демо-сервису после
+#                          успешной проверки (X-Auth-Request-*).
+#
+# `$escaped_request_uri` — встроенная переменная ingress-nginx с исходным URI,
+# чтобы после логина вернуть пользователя на ту же страницу.
+#
+# Файлы рендерятся как обычные шаблоны umbrella-чарта, поэтому здесь доступны
+# .Values.common.*. Условия:
+#   common.gateway.host — должен быть задан (иначе рендер упадёт);
+#   common.demo.enabled — выключить демо-сервис.
+# =============================================================================
+{{- if and .Values.common.demo.enabled .Values.common.gateway.enabled }}
+{{- $gw := .Values.common.gateway }}
+{{- $host := required "common.gateway.host is required (e.g. demo.<IP>.nip.io)" $gw.host }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-demo
+  namespace: {{ .Values.common.namespace }}
+  labels:
+    app.kubernetes.io/name: gateway-demo
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # После oauth2-proxy (wave 3): Ingress ссылается на его auth-url.
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-demo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway-demo
+        app.kubernetes.io/part-of: iceberg
+    spec:
+      # Образ http-https-echo уже работает non-root; UID не фиксируем, чтобы не
+      # конфликтовать с пользователем внутри образа.
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: echo
+          image: "{{ .Values.common.demo.image.repository }}:{{ .Values.common.demo.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          # Не логируем заголовки авторизации в stdout и шум health-проб.
+          env:
+            - name: DISABLE_REQUEST_LOGS
+              value: "true"
+            - name: LOG_IGNORE_PATH
+              value: "^(/healthz|/readyz)$"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-demo
+  namespace: {{ .Values.common.namespace }}
+  labels:
+    app.kubernetes.io/name: gateway-demo
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gateway-demo
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway-demo
+  namespace: {{ .Values.common.namespace }}
+  labels:
+    app.kubernetes.io/name: gateway-demo
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # Стенд без TLS: не редиректим http -> https.
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    # Forward-auth: сессию проверяет oauth2-proxy (сервис oauth2-proxy,
+    # releaseName в templates/oauth2-proxy-app.yaml).
+    # auth-url — ВНУТРЕННИЙ subrequest nginx, поэтому он идёт напрямую в Service
+    # по кластерному DNS, а не через публичный хост: порт 80 на IP ноды не
+    # слушается (наружу открыт только NodePort 30080), и `http://$host/...`
+    # дал бы 500 на auth subrequest. oauth2-proxy читает cookie по имени, ему
+    # не важен Host этого запроса.
+    # auth-signin — адрес для браузера, поэтому с публичным портом NodePort.
+    nginx.ingress.kubernetes.io/auth-url: "http://oauth2-proxy.{{ .Values.common.namespace }}.svc.cluster.local/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "http://{{ $host }}:{{ $gw.httpPort }}/oauth2/start?rd=$escaped_request_uri"
+    # X-Auth-Request-User — это session.User = claim sub: у LDAP-федерации
+    # Keycloak отдаёт f:<provider-id>:<uid>, поэтому логин удобнее брать из
+    # X-Auth-Request-Preferred-Username.
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-User,X-Auth-Request-Preferred-Username,X-Auth-Request-Email,X-Auth-Request-Groups"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway-demo
+                port:
+                  name: http
+{{- end }}

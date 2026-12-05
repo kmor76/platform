@@ -400,17 +400,23 @@ httpRoute:
             value: '/admin'
 
 ingress:
-  # If `true`, an Ingress is created
-  enabled: false
+  # LOCAL: публикуем Keycloak через ingress-nginx на common.gateway.keycloakHost.
+  # Обязательно для OIDC: oauth2-proxy ходит в discovery по публичному issuer
+  # (http://<keycloakHost>:<httpPort>/realms/<realm>), а браузер — на страницу
+  # логина и обратно на callback gateway. Путь — корень: Keycloak живёт от /,
+  # без префикса /auth (http.relativePath: "/").
+  enabled: {{ if and .Values.common.gateway.enabled .Values.common.gateway.keycloakHost (not (contains "CHANGE_ME" .Values.common.gateway.keycloakHost)) }}true{{ else }}false{{ end }}
   # The name of the Ingress Class associated with this ingress
-  ingressClassName: ""
+  ingressClassName: nginx
   # The Service port targeted by the Ingress
   servicePort: http
   # Ingress annotations
-  annotations: {}
+  annotations:
     ## Resolve HTTP 502 error using ingress-nginx:
     ## See https://www.ibm.com/support/pages/502-error-ingress-keycloak-response
     # nginx.ingress.kubernetes.io/proxy-buffer-size: 128k
+    # LOCAL: стенд без TLS — не редиректим http -> https.
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
 
   # Additional Ingress labels
   labels: {}
@@ -418,7 +424,8 @@ ingress:
   rules:
     -
       # Ingress host
-      host: keycloak.example.com
+      # LOCAL: публичный адрес Keycloak (common.gateway.keycloakHost).
+      host: {{ .Values.common.gateway.keycloakHost | quote }}
       # Paths for the host
       paths:
         - path: /

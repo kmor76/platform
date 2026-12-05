@@ -44,6 +44,34 @@ common:
     dbPassword: strong-keycloak-db-password
     storageSize: 5Gi
 
+  # --- OIDC-gateway (oauth2-proxy + ingress-nginx) ---------------------------
+  gateway:
+    enabled: true
+    # Публичные хосты без схемы. <IP> — внешний IP ноды кластера; nip.io
+    # резолвит *.nip.io в этот IP. Должны резолвиться и снаружи, и изнутри
+    # кластера (oauth2-proxy тянет discovery по публичному issuer).
+    host: demo.89.169.130.142.nip.io
+    keycloakHost: keycloak.89.169.130.142.nip.io
+    # Публичный порт ingress-nginx (NodePort 80:30080).
+    httpPort: 30080
+    clientId: gateway
+    # Секрет OIDC-клиента gateway. Должен совпадать со secret клиента в
+    # Keycloak (realm JSON при fresh install либо команда из DEPLOYMENT.md).
+    clientSecret: strong-gateway-client-secret
+    # cookie-secret oauth2-proxy: 32 случайных байта в base64url без padding
+    # (43 символа). Сгенерируйте: deploy/core/scripts/gen-cookie-secret.sh
+    # Не `openssl rand -base64 32`: 44 символа с '+/=' не декодируются, и под
+    # падает с "cookie_secret must be 16, 24, or 32 bytes".
+    cookieSecret: REPLACE_WITH_gen-cookie-secret.sh
+    # Пускать только эти группы realm (claim groups). Пусто — все.
+    allowedGroups: []
+
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
+
 # --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
 icebergMetastore:
   values:
@@ -85,3 +113,10 @@ keycloakPostgresql:
     #   requests:
     #     cpu: 100m
     #     memory: 256Mi
+
+gateway:
+  # Оверлей поверх values/oauth2-proxy.yaml. Структура — как у чарта
+  # (можно переопределить любой параметр, например replicaCount или
+  # extraArgs). Обычно здесь ничего не нужно: секреты берутся из
+  # common.gateway.*.
+  values: {}

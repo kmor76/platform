@@ -18,14 +18,19 @@ Values каждого дочернего чарта лежат в **отдель
 | `openldap` | `https://jp-gouin.github.io/helm-openldap` (chart `openldap-stack-ha`) | `4.3.3` | `values/openldap.yaml` | `templates/openldap-app.yaml` |
 | `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (chart `postgres`) | `1.6.10` | `values/keycloak-postgresql.yaml` | `templates/keycloak-postgresql-app.yaml` |
 | `keycloak` | `https://codecentric.github.io/helm-charts` (chart `keycloakx`) | `7.4.0` | `values/keycloak.yaml` | `templates/keycloak-app.yaml` |
+| `oauth2-proxy` | `https://oauth2-proxy.github.io/manifests` (chart `oauth2-proxy`) | `10.7.4` | `values/oauth2-proxy.yaml` | `templates/oauth2-proxy-app.yaml` |
 
 Что рендерит чарт:
 
 - `Namespace` (по умолчанию `core`);
 - `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
-- пять `Application` с автоматическим синком (`prune`, `selfHeal`):
+- `Application` с автоматическим синком (`prune`, `selfHeal`): базово пять —
   `seaweedfs`, `openldap` и `keycloak-postgresql` — sync-wave 1,
-  `keycloak` и `iceberg-metastore` — sync-wave 2.
+  `keycloak` и `iceberg-metastore` — sync-wave 2; при
+  `common.gateway.enabled: true` добавляется `oauth2-proxy` — sync-wave 3;
+- демо-сервис `gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
+  raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway
+  (только при включённом gateway).
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
@@ -57,14 +62,15 @@ deploy/core/
 │   ├── seaweedfs.yaml             # values чарта seaweedfs (полная копия дефолтов)
 │   ├── openldap.yaml              # values чарта openldap-stack-ha (полная копия дефолтов)
 │   ├── keycloak-postgresql.yaml   # values чарта postgres (БД Keycloak)
-│   └── keycloak.yaml              # values чарта keycloakx
+│   ├── keycloak.yaml              # values чарта keycloakx
+│   └── oauth2-proxy.yaml          # values чарта oauth2-proxy (OIDC-gateway)
 ├── values.example.yaml            # пример оверлея с реальными значениями
 ├── values.local.yaml              # локальный оверлей (НЕ в git)
 ├── files/
 │   ├── openldap/
 │   │   └── directory.ldif         # демо-каталог: 4 группы + 4 пользователя (tpl, шаблон)
 │   └── keycloak/
-│       └── platform-realm.json    # realm platform + LDAP-федерация (tpl, шаблон)
+│       └── platform-realm.json    # realm platform + LDAP-федерация + клиент gateway (tpl, шаблон)
 └── templates/
     ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
     ├── namespace.yaml
@@ -73,8 +79,15 @@ deploy/core/
     ├── openldap-app.yaml
     ├── keycloak-postgresql-app.yaml
     ├── keycloak-app.yaml
-    └── iceberg-metastore-app.yaml
+    ├── oauth2-proxy-app.yaml
+    ├── iceberg-metastore-app.yaml
+    └── demo/
+        └── gateway-demo.yaml      # демо-сервис за OIDC-gateway (raw-манифесты)
 ```
+
+Служебные скрипты (в `scripts/`): `sync-child-values.sh` сверяет наш values-файл
+с upstream-дефолтами, `gen-cookie-secret.sh` генерирует `cookieSecret` для
+oauth2-proxy в требуемом формате (32 байта base64url).
 
 Файлы в `values/` — **templated values**: они прогоняются через `tpl` в
 контексте umbrella-чарта, поэтому общие значения подставляются ссылками вида
@@ -103,6 +116,13 @@ deploy/core/
 - **keycloak** (`realm`, `adminUser`, `adminPassword`, `database`, `dbUser`,
   `dbPassword`, `storageSize`) — чарты `keycloakx` и `postgres` для Keycloak.
   `realm` — realm с LDAP-федерацией (имя файла импорта тоже собирается из него);
+- **gateway** (`enabled`, `host`, `keycloakHost`, `httpPort`, `clientId`,
+  `clientSecret`, `cookieSecret`, `allowedGroups`) — OIDC-gateway: чарт
+  `oauth2-proxy` (issuer/redirect/секреты), Ingress Keycloak
+  (`values/keycloak.yaml`) и демо-сервис (`templates/demo/`). `host` —
+  публичный адрес демо и callback'а, `keycloakHost` — публичный адрес Keycloak
+  (из него собирается issuer);
+- **demo** (`enabled`, `image.*`) — демо-сервис за gateway;
 - **namespace**, **project**.
 
 Всё остальное (образ и тег iceberg, PVC-размеры SeaweedFS, PostgreSQL) —
@@ -114,8 +134,8 @@ deploy/core/
 `CHANGE_ME`, реальные значения задаются в `values.local.yaml` через оверлеи
 `icebergMetastore.values`, `seaweedfs.values`, `openldap.values`,
 `keycloakPostgresql.values` и `keycloak.values` (структура — как у дочернего
-чарта). Оверлей накладывается поверх отрендеренного файла через
-`mergeOverwrite`.
+чарта), а также `gateway.values` для oauth2-proxy. Оверлей накладывается
+поверх отрендеренного файла через `mergeOverwrite`.
 
 > Списки (`volume.dataDirs`, `ingress.hosts`, ...) `mergeOverwrite` заменяет
 > целиком, а не поэлементно.
@@ -158,12 +178,20 @@ $EDITOR deploy/core/values.local.yaml   # s3 ключи, pg-пароль
 helm lint deploy/core
 helm template deploy/core -f deploy/core/values.local.yaml
 
-# 3. Применить (создаст Namespace, AppProject, 5 Application)
+# 3. Применить (создаст Namespace, AppProject, Application'ы и демо-сервис
+#    при включённом common.gateway.enabled)
 helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
 `path` = `deploy/core`, `type` = `helm`, и то же значение `values`.
+
+> **`valuesObject` root-приложения — снимок.** ArgoCD хранит переданные при
+> создании значения в `spec.source.helm.valuesObject`; правки
+> `values.local.yaml` на диске туда не попадают. После изменения файла (в том
+> числе при включении `common.gateway.enabled`) обновите root-приложение:
+> `argocd app set core-umbrella --values-literal-file ...` — см. `DEPLOYMENT.md`,
+> «Обновить значения root-приложения».
 
 > **Финализатор root-приложения.** При создании через CLI добавьте
 > `--set-finalizer`: тогда у `core-umbrella` появится
@@ -192,7 +220,7 @@ ArgoCD сам синкает приложения; порядок обеспеч
 ## Обновление версии дочернего чарта
 
 1. Изменить `targetRevision` в манифесте приложения:
-   `templates/seaweedfs-app.yaml` или `templates/iceberg-metastore-app.yaml`.
+   `templates/seaweedfs-app.yaml`, `templates/iceberg-metastore-app.yaml` и т.д.
 2. Обновить `values/<chart>.yaml` под новый `values.yaml` чарта. Сверка:
 
    ```bash
@@ -201,6 +229,7 @@ ArgoCD сам синкает приложения; порядок обеспеч
    deploy/core/scripts/sync-child-values.sh openldap 4.3.3
    deploy/core/scripts/sync-child-values.sh keycloak 7.4.0
    deploy/core/scripts/sync-child-values.sh keycloak-postgresql 1.6.10
+   deploy/core/scripts/sync-child-values.sh oauth2-proxy 10.7.4
    ```
 
    Скрипт ничего не перезаписывает: он скачивает upstream-чарт и печатает
@@ -212,6 +241,7 @@ ArgoCD сам синкает приложения; порядок обеспеч
 ```bash
 kubectl -n core get pods
 kubectl -n core get svc iceberg-metastore seaweedfs-s3
+kubectl -n core get ingress
 
 # REST API метастора
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
@@ -267,6 +297,94 @@ LDAP-провайдер `openldap`:
 
 Каждый пользователь состоит ровно в одноимённой группе. Учётные записи
 демонстрационные: пароль совпадает с логином, `mail` — `<uid>@<domain>`.
+
+### OIDC-gateway (oauth2-proxy + ingress-nginx)
+
+Демо-сервис закрыт аутентификацией Keycloak без изменения самого сервиса.
+Схема — стандартный для ingress-nginx **forward-auth**:
+
+```
+браузер ─► ingress-nginx (NodePort 30080)
+             ├─ <host>/        ─► gateway-demo (http-https-echo)
+             │    auth-url    ─► oauth2-proxy /oauth2/auth
+             │                    нет сессии → 302 на /oauth2/start
+             ├─ <host>/oauth2/* ─► oauth2-proxy:80
+             │                    OIDC → http://<keycloakHost>:<httpPort>/realms/<realm>
+             └─ <keycloakHost>/* ─► keycloak-http:80 (логин, admin console)
+```
+
+`oauth2-proxy` (chart `10.7.4`, образ `v7.15.6`) запущен в режиме
+`provider=oidc` и собственного upstream не имеет (`file:///dev/null`): после
+успешной проверки ingress-nginx сам проксирует запрос в целевой сервис и
+добавляет заголовки `X-Auth-Request-User/Preferred-Username/Email/Groups`
+(`auth-response-headers`). У LDAP-федерации `X-Auth-Request-User` — это claim
+`sub` (`f:<provider-id>:<uid>`), а чистый логин приходит в
+`X-Auth-Request-Preferred-Username`.
+
+Что задаётся в `common.gateway.*` (см. `values.example.yaml`):
+
+| Ключ | Назначение |
+|---|---|
+| `host` | публичный хост демо и `redirect_uri` (`http://<host>:<httpPort>/oauth2/callback`) |
+| `keycloakHost` | публичный хост Keycloak; из него собирается OIDC issuer |
+| `httpPort` | публичный порт ingress-nginx (`30080` — NodePort 80) |
+| `clientId` / `clientSecret` | OIDC-клиент `gateway` в realm `platform` |
+| `cookieSecret` | `--cookie-secret` oauth2-proxy; генерируется `deploy/core/scripts/gen-cookie-secret.sh` (32 байта base64url) |
+| `allowedGroups` | если не пусто — пускаем только эти группы realm (`--allowed-group`) |
+
+Хосты должны резолвиться и снаружи, и изнутри кластера: `oauth2-proxy` тянет
+discovery по публичному issuer. Для доступа по IP без DNS удобно nip.io:
+`demo.<IP-ноды>.nip.io` / `keycloak.<IP-ноды>.nip.io`.
+
+Проверка:
+
+```bash
+# 1. issuer через ingress (должен совпасть с oidc-issuer-url)
+curl -s http://keycloak.<IP>.nip.io:30080/realms/platform/.well-known/openid-configuration | jq .issuer
+
+# 2. без сессии демо отдаёт 302 на Keycloak
+curl -si http://demo.<IP>.nip.io:30080/ | head -5
+
+# 3. вход пользователем каталога и запрос с cookie (демо вернёт заголовки)
+curl -sc /tmp/c.jar -s -o /dev/null \
+  "http://demo.<IP>.nip.io:30080/oauth2/start?rd=%2F"
+curl -sb /tmp/c.jar http://demo.<IP>.nip.io:30080/ | jq '.headers'
+# ожидаемо в headers: X-Auth-Request-Preferred-Username: tenant-member,
+#                      X-Auth-Request-User: f:<provider-id>:tenant-member,
+#                      X-Auth-Request-Email: tenant-member@<domain>,
+#                      X-Auth-Request-Groups: tenant-consumer,tenant-member
+```
+
+> Для интерактивной проверки проще открыть `http://demo.<IP>.nip.io:30080/` в
+> браузере: он уйдёт на страницу логина Keycloak, после входа вернётся на демо.
+
+Ограничения:
+
+- **Нет TLS.** `cookie-secure=false`, трафик и `clientSecret` идут по HTTP.
+  Это только для dev-стенда; для реального использования — TLS на ingress и
+  `cookie-secure=true` (тогда же обновите `redirectUris` клиента на `https`).
+- **`emailVerified=false` у LDAP-пользователей.** Read-only федерация не
+  заполняет `email_verified`, поэтому oauth2-proxy запускается с
+  `--insecure-oidc-allow-unverified-email=true`: адрес считается доверенным,
+  потому что приходит из каталога. Включайте флаг осознанно.
+- **`auth-url` идёт на Service, не на публичный хост.** `auth-url` —
+  внутренний subrequest nginx: он обращается к
+  `oauth2-proxy.<namespace>.svc.cluster.local`, потому что порт 80 на IP ноды
+  не слушается (NodePort — 30080). `auth-signin`, наоборот, браузерный адрес и
+  содержит публичный порт.
+- **`whitelist-domain` задан с `:*`.** Редирект после логина приходит с портом
+  (`http://<host>:30080/...`); валидатор oauth2-proxy принимает порт, только
+  если он разрешён в whitelist.
+- **Keycloak публикуется на том же ingress.** Admin Console доступен по
+  `http://<keycloakHost>:<httpPort>/admin`; при необходимости ограничьте
+  источник (`nginx.ingress.kubernetes.io/whitelist-source-range`).
+- **`sslRequired=none` в realm.** Задан явно, чтобы не зависеть от дефолта
+  (`external`). За ingress-nginx проверка смотрит адрес непосредственного
+  клиента (пода ingress), а не `X-Forwarded-For`, поэтому на практике HTTP
+  работает и с `external`; `none` просто фиксирует поведение dev-стенда.
+- **Клиент `gateway` создаётся только при импорте realm.** `--import-realm`
+  не трогает существующий realm, поэтому на уже развёрнутом стенде используйте
+  команду из `DEPLOYMENT.md` («Клиент Keycloak для gateway»).
 
 ### Группы LDAP в токене (`groups`)
 
