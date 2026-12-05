@@ -475,13 +475,22 @@ curl -s http://localhost:9080/v1/config
 # Через ingress-nginx
 curl -s http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
 
-# OPA: allow и deny
+# OPA: allow и deny (PROPFIND не входит в allowed_methods политики)
 kubectl -n core port-forward svc/opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
   -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
-  -d '{"input":{"request":{"method":"TRACE","path":"/v1/config"}}}' | jq .
+  -d '{"input":{"request":{"method":"PROPFIND","path":"/v1/config"}}}' | jq .
+
+# Проверка через APISIX: PROPFIND должен дать 403 от OPA
+curl -si -X PROPFIND http://<common.apisix.host>:<common.gateway.httpPort>/v1/config | head -5
 ```
+
+> **TRACE — особый случай.** Nginx (и ingress-nginx, и OpenResty под APISIX)
+> отклоняет метод `TRACE` сам, до Lua-маршрутизации, и возвращает `405`.
+> Поэтому OPA для `TRACE` не вызывается. Для проверки отказа OPA используйте
+> метод, который nginx пропускает, но которого нет в `allowed_methods`
+> политики, например `PROPFIND`.
 
 Ограничения:
 

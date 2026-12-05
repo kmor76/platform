@@ -545,7 +545,7 @@ apisix:
             desc: "Iceberg REST catalog behind APISIX + OPA"
             # LOCAL: методы намеренно не ограничиваем здесь — решение
             # принимает OPA-плагин. Иначе APISIX вернёт свой 405 и до OPA
-            # запрос не дойдёт (например, для TRACE).
+            # запрос не дойдёт (например, для PROPFIND).
             uri: /v1/*
             plugins:
               opa:
