@@ -24,7 +24,6 @@ default allow := false
 
 # Методы, которые использует Iceberg REST catalog и его клиенты.
 allowed_methods := {
-    "GET",
     "HEAD",
     "OPTIONS",
     "POST",
