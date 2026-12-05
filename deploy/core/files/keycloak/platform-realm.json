@@ -21,6 +21,10 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
  существующем стенде клиента создают/обновляют вручную — команда в DEPLOYMENT.md
  ("Клиент Keycloak для gateway").
 
+Клиент iceberg — публичный, direct access grants для dev-проверок, scope groups
+и audience mapper (aud=iceberg). Его использует APISIX/OPA для JWT-проверки;
+на существующем realm клиента создаёт scripts/keycloak-ensure-iceberg-client.sh.
+
 sslRequired=none: задан явно, чтобы не зависеть от дефолта (external). На практике
 за ingress-nginx проверка sslRequired смотрит remoteAddr непосредственного
 клиента — адрес пода ingress (приватный), поэтому даже external не блокирует
@@ -67,6 +71,41 @@ HTTP-запросы; none просто убирает эту двусмысле�
         "web-origins",
         "acr",
         "groups"
+      ]
+    },
+    {
+      "clientId": {{ .Values.common.apisix.opa.auth.clientId | toJson }},
+      "name": "Iceberg REST",
+      "description": "Iceberg REST catalog behind APISIX + OPA",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr",
+        "groups"
+      ],
+      "protocolMappers": [
+        {
+          "name": "iceberg-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": {{ .Values.common.apisix.opa.auth.audience | toJson }},
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     }
   ],

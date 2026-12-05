@@ -43,7 +43,12 @@ type: application
 # (Deployment/Service/ConfigMap, wave 2) + policy files/opa/iceberg.rego;
 # ingress-nginx publishes common.apisix.host and APISIX routes /v1/* to
 # iceberg-metastore with the opa plugin.
-version: 0.11.0
+# 0.12.0 — feature: JWT authentication and Keycloak group authorization in the
+# OPA policy: bearer token verification against Keycloak JWKS (iss/aud/azp),
+# *-member reads and writes, *-consumer reads only, OPTIONS without token;
+# new public Keycloak client iceberg (realm JSON + ensure script for existing
+# realms); auth settings under common.apisix.opa.auth.*.
+version: 0.12.0
 
 keywords:
   - argocd
@@ -66,6 +71,8 @@ keywords:
   - apisix
   - opa
   - policy
+  - jwt
+  - authorization
 
 maintainers:
   - name: kmor76

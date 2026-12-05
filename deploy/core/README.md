@@ -4,7 +4,8 @@ Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **
 REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
 (S3-совместимый warehouse), **OpenLDAP** (каталог LDAP с веб-панелью
 phpLDAPadmin), **Keycloak** (SSO) с отдельной **PostgreSQL** для него и
-**Apache APISIX** с **OPA**-авторизацией перед метастором.
+**Apache APISIX** с **OPA**-авторизацией перед метастором: OPA проверяет
+JWT Keycloak и группы (`*-member` — чтение/запись, `*-consumer` — чтение).
 
 Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
 структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
@@ -33,7 +34,7 @@ Values каждого дочернего чарта лежат в **отдель
   при `common.apisix.enabled: false` Application `apisix` не создаётся;
 - OPA-сервер `opa` (Deployment/Service/ConfigMap, sync-wave 2) — raw-манифесты
   в `templates/opa/opa.yaml`, политика в `files/opa/iceberg.rego` (только при
-  `common.apisix.enabled: true`);
+  `common.apisix.enabled: true`); проверяет JWT Keycloak и группы;
 - демо-сервис `gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
   raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway
   (только при включённом gateway).
@@ -77,9 +78,14 @@ deploy/core/
 │   ├── openldap/
 │   │   └── directory.ldif         # демо-каталог: 4 группы + 4 пользователя (tpl, шаблон)
 │   ├── keycloak/
-│   │   └── platform-realm.json    # realm platform + LDAP-федерация + клиент gateway (tpl, шаблон)
+│   │   └── platform-realm.json    # realm platform + LDAP + клиенты gateway/iceberg (tpl)
 │   └── opa/
-│       └── iceberg.rego           # политика OPA для Iceberg REST API (tpl, шаблон)
+│       ├── iceberg.rego           # политика OPA: JWT Keycloak + группы (tpl)
+│       └── iceberg_test.rego      # unit-тесты групповых правил
+├── scripts/
+│   ├── gen-cookie-secret.sh
+│   ├── keycloak-ensure-iceberg-client.sh
+│   └── sync-child-values.sh
 └── templates/
     ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
     ├── namespace.yaml
@@ -99,7 +105,9 @@ deploy/core/
 
 Служебные скрипты (в `scripts/`): `sync-child-values.sh` сверяет наш values-файл
 с upstream-дефолтами, `gen-cookie-secret.sh` генерирует `cookieSecret` для
-oauth2-proxy в требуемом формате (32 байта base64url).
+oauth2-proxy в требуемом формате (32 байта base64url),
+`keycloak-ensure-iceberg-client.sh` создаёт/обновляет клиента `iceberg` в
+существующем realm.
 
 Файлы в `values/` — **templated values**: они прогоняются через `tpl` в
 контексте umbrella-чарта, поэтому общие значения подставляются ссылками вида
@@ -268,17 +276,23 @@ kubectl -n core get ingress
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 
-# Iceberg REST API через APISIX (внутри кластера)
+# Iceberg REST API через APISIX (внутри кластера; нужен bearer-токен)
 kubectl -n core port-forward svc/apisix-gateway 9080:80 &
-curl http://localhost:9080/v1/config
+TOKEN="$(curl -s -X POST \
+  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  -d client_id=iceberg -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
+curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
-curl -s http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+curl -s -H "Authorization: Bearer ${TOKEN}" \
+  http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
 
-# OPA: политика разрешает GET /v1/config
+# OPA: политика разрешает GET /v1/config при валидном токене и группе
 kubectl -n core port-forward svc/opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
-  -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
 
 # Каталог LDAP (bind администратором; пароль — common.openldap.adminPassword)
 kubectl -n core port-forward svc/openldap 389:389 &
@@ -443,6 +457,11 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
 | `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
 | `common.apisix.opa.image.*` | образ OPA-сервера |
+| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `false`; в `values.local.yaml` — `true`) |
+| `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.gateway.*` и `common.keycloak.realm` |
+| `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний `keycloak-http` Service |
+| `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |
+| `common.apisix.opa.auth.clientId` | ожидаемый `azp` и clientId Keycloak (`iceberg`) |
 
 Маршрут APISIX (`apisix.deployment.standalone.config`) проксирует только
 `/v1/*` на `iceberg-metastore.<namespace>.svc.cluster.local:8181` и вызывает
@@ -454,11 +473,27 @@ OPA-сервер — raw-манифесты `templates/opa/opa.yaml`:
 (файл `files/opa/iceberg.rego`). Плагин APISIX обращается к
 `/v1/data/iceberg` и ожидает объект с полем `allow`.
 
-Базовая политика **permissive**: разрешает `GET/HEAD/OPTIONS/POST/PUT/PATCH/DELETE`
-для путей, начинающихся с `/v1`, чтобы не ломать Spark/Iceberg-клиентов.
-Это точка расширения: в `files/opa/iceberg.rego` есть примеры read-only
-режима и проверки групп из JWT Keycloak (для второго нужен плагин
-`openid-connect` перед `opa`).
+Политика `files/opa/iceberg.rego` требует **JWT Keycloak**:
+
+- токен берётся из `Authorization: Bearer <jwt>`;
+- OPA проверяет подпись по JWKS Keycloak (`io.jwt.decode_verify`), а также
+  `iss`, `aud` и `azp`;
+- JWKS кэшируется в OPA на `common.apisix.opa.auth.jwksCacheSeconds`;
+- группы: `*-member` — чтение и запись, `*-consumer` — только чтение;
+- `OPTIONS` (CORS preflight) разрешён без токена;
+- нет/битый/просроченный токен — `401` + `WWW-Authenticate: Bearer`;
+- валидный токен без нужной группы или запрещённый метод — `403`.
+
+Токен выпускает Keycloak-клиент `iceberg`. В realm JSON он объявлен для
+свежих установок; на уже работающем стенде клиента создаёт скрипт:
+
+```bash
+ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
+  deploy/core/scripts/keycloak-ensure-iceberg-client.sh
+```
+
+Клиент публичный с `directAccessGrantsEnabled=true` — только для dev-проверок.
+В production используйте authorization code + PKCE или confidential client.
 
 Проверка:
 
@@ -468,29 +503,46 @@ kubectl -n core get pods | grep -E 'apisix|opa'
 kubectl -n core get svc apisix-gateway opa
 kubectl -n core get ingress apisix
 
-# Напрямую через APISIX
-kubectl -n core port-forward svc/apisix-gateway 9080:80 &
-curl -s http://localhost:9080/v1/config
+# Токен Keycloak (tenant-member)
+TOKEN="$(curl -s -X POST \
+  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  -d client_id=iceberg -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member \
+  | jq -r .access_token)"
 
 # Через ingress-nginx
-curl -s http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+curl -s -H "Authorization: Bearer ${TOKEN}" \
+  http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
 
-# OPA: allow и deny (PROPFIND не входит в allowed_methods политики)
+# Без токена — 401
+curl -si http://<common.apisix.host>:<common.gateway.httpPort>/v1/config | head -5
+
+# tenant-consumer на POST — 403
+CONSUMER_TOKEN="$(curl -s -X POST \
+  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  -d client_id=iceberg -d grant_type=password \
+  -d username=tenant-consumer -d password=tenant-consumer \
+  | jq -r .access_token)"
+curl -si -X POST -H "Authorization: Bearer ${CONSUMER_TOKEN}" \
+  http://<common.apisix.host>:<common.gateway.httpPort>/v1/namespaces | head -5
+
+# OPA напрямую: headers должны быть внутри input
 kubectl -n core port-forward svc/opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
-  -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
-curl -s -X POST http://localhost:8181/v1/data/iceberg \
-  -d '{"input":{"request":{"method":"PROPFIND","path":"/v1/config"}}}' | jq .
-
-# Проверка через APISIX: PROPFIND должен дать 403 от OPA
-curl -si -X PROPFIND http://<common.apisix.host>:<common.gateway.httpPort>/v1/config | head -5
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
 ```
+
+> **Токен и группы.** Клиент `admin-cli` не подходит для проверки групп: у него
+> нет default scopes realm, поэтому в токене нет `groups`. Используйте клиент
+> `iceberg`, созданный скриптом выше. Токен должен содержать
+> `groups: ["tenant-member"]` (или `tenant-consumer`) и `aud: ["iceberg", ...]`.
 
 > **TRACE — особый случай.** Nginx (и ingress-nginx, и OpenResty под APISIX)
 > отклоняет метод `TRACE` сам, до Lua-маршрутизации, и возвращает `405`.
 > Поэтому OPA для `TRACE` не вызывается. Для проверки отказа OPA используйте
 > метод, который nginx пропускает, но которого нет в `allowed_methods`
-> политики, например `PROPFIND`.
+> политики, например `PROPFIND` с валидным токеном.
 
 Ограничения:
 
@@ -502,6 +554,17 @@ curl -si -X PROPFIND http://<common.apisix.host>:<common.gateway.httpPort>/v1/co
   стабильные заглушки, чтобы ArgoCD не генерировал новый Secret на каждом
   рендере.
 - **Нет TLS.** Ingress и APISIX работают по HTTP, как и остальной dev-стенд.
+- **JWT обязателен.** Все запросы к `/v1*`, кроме `OPTIONS`, должны нести
+  `Authorization: Bearer <jwt>` от клиента `iceberg`. Без токена — `401`.
+- **Группы и права.** `*-member` может читать и писать, `*-consumer` — только
+  читать. Tenant-isolation по префиксу пути пока не проверяется: `tenant-member`
+  может писать в namespace другого tenant.
+- **Зависимость от Keycloak.** OPA проверяет подпись по JWKS Keycloak. JWKS
+  кэшируется на `common.apisix.opa.auth.jwksCacheSeconds`; если Keycloak
+  недоступен дольше TTL и кэш пуст, запросы закрываются (`401`).
+- **Клиент для существующего realm.** Realm JSON импортируется только при
+  создании realm; на работающем стенде клиента `iceberg` создаёт
+  `scripts/keycloak-ensure-iceberg-client.sh`.
 - **Изменение политики OPA** подхватывается после rollout пода `opa`;
   Deployment содержит checksum-аннотацию политики.
 - **Ingress-nginx должен быть установлен заранее** — umbrella-чарт его не

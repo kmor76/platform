@@ -24,7 +24,7 @@
 - `keycloak-postgresql` — sync-wave `1` (БД Keycloak должна быть до него);
 - `keycloak` — sync-wave `2` (подключается к БД при старте);
 - `iceberg-metastore` — sync-wave `2` (метастору нужен `catalog.s3.endpoint`);
-- `opa` — raw-манифесты, sync-wave `2` (политика для APISIX);
+- `opa` — raw-манифесты, sync-wave `2` (JWT Keycloak + группы для APISIX);
 - `apisix` — sync-wave `3` (gateway перед метастором, при
   `common.apisix.enabled: true`).
 
@@ -247,8 +247,10 @@ Ingress без реального хоста бессмысленен. В `value
 - `common.apisix.host` — публичный хост Iceberg REST API, например
   `iceberg.<IP-ноды>.nip.io`;
 - `common.apisix.ingress.enabled: true` — создать Ingress через ingress-nginx;
-- при необходимости `common.apisix.path` (по умолчанию `/v1`) и
-  `common.apisix.opa.image.*`.
+- `common.apisix.opa.auth.enabled: true` — включить JWT-проверку Keycloak и
+  группы (по умолчанию в чарте `false`, чтобы upgrade не ломал клиентов);
+- при необходимости `common.apisix.path` (по умолчанию `/v1`),
+  `common.apisix.opa.image.*` и `common.apisix.opa.auth.*`.
 
 Внутри кластера APISIX доступен и без Ingress:
 `http://apisix-gateway.core.svc.cluster.local/v1/config`.
@@ -276,10 +278,13 @@ Ingress без реального хоста бессмысленен. В `value
   Ingress `/oauth2`, ресурсы;
 - `deploy/core/values/apisix.yaml` — values чарта `apisix` (standalone-маршрут
   `/v1/*` на iceberg-metastore, плагин `opa`, Ingress через ingress-nginx);
-- `deploy/core/files/opa/iceberg.rego` — политика OPA для Iceberg REST API;
+- `deploy/core/files/opa/iceberg.rego` — политика OPA: JWT Keycloak + группы;
+- `deploy/core/files/opa/iceberg_test.rego` — unit-тесты групповых правил;
+- `deploy/core/scripts/keycloak-ensure-iceberg-client.sh` — создание клиента
+  `iceberg` в существующем realm;
 - `deploy/core/files/keycloak/platform-realm.json` — шаблон realm `platform`
-  (LDAP-провайдер на OpenLDAP; рендерится через `tpl`, см. `secrets`
-  в `values/keycloak.yaml`);
+  (LDAP-провайдер на OpenLDAP, клиенты `gateway` и `iceberg`; рендерится через
+  `tpl`, см. `secrets` в `values/keycloak.yaml`);
 - `deploy/core/files/openldap/directory.ldif` — демо-каталог: корень,
   `ou=users`, `ou=groups`, 4 пользователя и 4 группы (рендерится через `tpl`
   для `customLdifFiles`);
@@ -448,17 +453,23 @@ argocd app list | grep oauth2-proxy
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 
-# Iceberg REST API через APISIX
+# Iceberg REST API через APISIX (нужен bearer-токен Keycloak)
+TOKEN="$(curl -s -X POST \
+  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  -d client_id=iceberg -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
 kubectl -n core port-forward svc/apisix-gateway 9080:80 &
-curl http://localhost:9080/v1/config
+curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
-curl -s http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+curl -s -H "Authorization: Bearer ${TOKEN}" \
+  http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
 
-# OPA-политика: разрешающий запрос
+# OPA-политика: разрешающий запрос (headers должны быть в input)
 kubectl -n core port-forward svc/opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
-  -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
 
 # Каталог LDAP
 kubectl -n core port-forward svc/openldap 389:389 &
@@ -678,6 +689,57 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   | jq '.[0] | {clientId, publicClient, redirectUris, webOrigins}'
 ```
 
+### Клиент Keycloak для Iceberg (`iceberg`)
+
+APISIX/OPA проверяет JWT и группы, поэтому клиентам Iceberg нужен отдельный
+Keycloak-клиент. В realm JSON он объявлен как `iceberg`; на существующем realm
+его идемпотентно создаёт/обновляет скрипт:
+
+```bash
+ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
+  deploy/core/scripts/keycloak-ensure-iceberg-client.sh
+```
+
+Параметры скрипта задаются через env: `KEYCLOAK_URL`, `REALM`, `ADMIN_USER`,
+`ADMIN_PASSWORD`, `CLIENT_ID`, `AUDIENCE`. По умолчанию используется публичный
+URL стенда и клиент `iceberg`.
+
+Клиент публичный, с `directAccessGrantsEnabled=true` — это удобно для
+dev-проверок через `grant_type=password`. Для production используйте
+authorization code + PKCE или confidential client с client credentials.
+
+Проверка токена и групп:
+
+```bash
+TOKEN=$(curl -s -X POST \
+  "$KC_URL/realms/$REALM/protocol/openid-connect/token" \
+  -d client_id=iceberg -d grant_type=password \
+  -d username=tenant-member --data-urlencode 'password=tenant-member' \
+  | jq -r .access_token)
+
+# payload токена: iss, azp=iceberg, aud содержит iceberg, groups
+python3 - "$TOKEN" <<'PY'
+import base64, json, sys
+payload = sys.argv[1].split('.')[1]
+payload += '=' * (-len(payload) % 4)
+claims = json.loads(base64.urlsafe_b64decode(payload))
+for key in ('iss', 'azp', 'aud', 'groups'):
+    print(key, '=', claims.get(key))
+PY
+```
+
+Ожидаемо:
+
+```text
+iss = http://keycloak.<IP>.nip.io:30080/realms/platform
+azp = iceberg
+aud = ['iceberg', 'account']
+groups = ['tenant-member']
+```
+
+> **`admin-cli` не подходит для проверки групп.** У него нет default scopes
+> realm, поэтому в токене нет `groups`; используйте клиент `iceberg`.
+
 ### OIDC-gateway: проверка
 
 ```bash
@@ -715,23 +777,58 @@ kubectl -n core get pods | grep -E 'apisix|opa'
 kubectl -n core get svc apisix-gateway opa
 kubectl -n core get ingress apisix
 
+# Токен Keycloak
+TOKEN="$(curl -s -X POST \
+  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  -d client_id=iceberg -d grant_type=password \
+  -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
+
 # APISIX внутри кластера
 kubectl -n core port-forward svc/apisix-gateway 9080:80 &
-curl -s http://localhost:9080/v1/config
+curl -s -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Через ingress-nginx (common.apisix.ingress.enabled=true)
-curl -s "http://<common.apisix.host>:<common.gateway.httpPort>/v1/config"
+curl -s -H "Authorization: Bearer ${TOKEN}" \
+  "http://<common.apisix.host>:<common.gateway.httpPort>/v1/config"
 
 # OPA: политика iceberg.rego
 kubectl -n core port-forward svc/opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
-  -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
 ```
 
-Политика лежит в `deploy/core/files/opa/iceberg.rego`. По умолчанию она
-разрешает все стандартные методы Iceberg REST API для `/v1/*`; ужесточение
-(read-only, JWT/группы Keycloak) описано комментариями в самом файле. После
-изменения политики Deployment `opa` перезапускается автоматически
+Матрица проверки:
+
+| Запрос | Ожидание |
+|---|---|
+| без `Authorization` | `401` |
+| битый/просроченный токен | `401` |
+| `tenant-member`, `GET /v1/config` | `200` |
+| `tenant-member`, `POST` | `200/201` |
+| `tenant-consumer`, `GET` | `200` |
+| `tenant-consumer`, `POST` | `403` |
+| валидный токен, `PROPFIND` | `403` |
+| `TRACE` | `405` от nginx |
+
+Политика лежит в `deploy/core/files/opa/iceberg.rego`. Она требует JWT
+Keycloak:
+
+- `Authorization: Bearer <jwt>`;
+- проверка подписи по JWKS Keycloak, `iss`, `aud`, `azp`;
+- `*-member` — чтение и запись, `*-consumer` — только чтение;
+- `OPTIONS` — без токена;
+- без/битый токен — `401`, нет группы/запрещённый метод — `403`.
+
+Клиент `iceberg` объявлен в realm JSON для свежих установок. На уже работающем
+стенде его создаёт скрипт:
+
+```bash
+ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
+  deploy/core/scripts/keycloak-ensure-iceberg-client.sh
+```
+
+После изменения политики Deployment `opa` перезапускается автоматически
 (checksum-аннотация).
 
 Ограничения:
@@ -741,6 +838,11 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 - Admin API выключен; маршруты меняются только через Git.
 - Ingress-nginx должен быть установлен заранее.
 - Стенд без TLS (`ssl-redirect: "false"` на Ingress APISIX).
+- JWT обязателен для всех `/v1*`, кроме `OPTIONS`: клиенты должны получать
+  токен у Keycloak-клиента `iceberg`.
+- Группы: `*-member` — чтение/запись, `*-consumer` — только чтение.
+  Tenant-isolation по namespace пока не проверяется.
+- OPA ходит за JWKS в Keycloak; кэш JWKS — `common.apisix.opa.auth.jwksCacheSeconds`.
 
 Данные таблиц пишутся в `s3://lakehouse/warehouse` — бакет `lakehouse` создаёт
 post-install hook SeaweedFS.
@@ -905,10 +1007,21 @@ kubectl -n argocd delete appproject iceberg
   готов или Service `opa` не найден. Проверьте
   `kubectl -n core get pods,svc opa` и
   `kubectl -n core logs deploy/opa --tail=50`.
-- **OPA всегда возвращает `allow: false`** — проверьте путь и метод в запросе:
-  политика разрешает только `/v1*` и стандартные HTTP-методы. Проверьте
-  напрямую:
-  `curl -s -X POST http://localhost:8181/v1/data/iceberg -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .`
+- **OPA всегда возвращает `allow: false`** — проверьте путь, метод, токен и
+  группу. Политика разрешает только `/v1*`, стандартные методы и требует
+  валидный JWT с группой `*-member`/`*-consumer`. Проверьте напрямую (headers
+  должны быть внутри `input`, а не только HTTP-заголовком):
+  `curl -s -X POST http://localhost:8181/v1/data/iceberg -H 'Content-Type: application/json' -d "$(jq -n --arg t "$TOKEN" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .`
+- **APISIX отдаёт `401 missing or invalid bearer token`** — нет заголовка
+  `Authorization`, истёк токен или OPA не смог проверить подпись. Проверьте,
+  что токен выпущен клиентом `iceberg`, а `iss`/`aud` совпадают с
+  `common.apisix.opa.auth.*` и Keycloak.
+- **APISIX отдаёт `403 ... token group is not allowed`** — токен валиден, но
+  в `groups` нет `*-member`/`*-consumer` (для write нужен `*-member`).
+- **OPA не может получить JWKS** — проверьте из пода OPA доступ к
+  `http://keycloak-http.<namespace>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs`
+  и `kubectl -n core logs deploy/opa`. При недоступном Keycloak и пустом
+  кэше политика закрывает доступ.
 - **Ingress APISIX не создаётся / `host` пустой** — при
   `common.apisix.ingress.enabled: true` обязательно задайте
   `common.apisix.host`; иначе рендер упадёт с ошибкой `required`.

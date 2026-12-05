@@ -14,6 +14,8 @@
 - **Apache APISIX** — gateway перед Iceberg REST metastore
   (`https://apache.github.io/apisix-helm-chart`) с **OPA**-авторизацией
   (raw Deployment/Service/ConfigMap и политика `files/opa/iceberg.rego`).
+  OPA проверяет JWT Keycloak и группы: `*-member` — чтение/запись,
+  `*-consumer` — только чтение.
 
 Ниже описано: как устроен umbrella-чарт, как менять значения и как добавить
 в него ещё один Helm-чарт.
@@ -80,7 +82,8 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/values/keycloak.yaml` | values чарта `keycloakx` |
 | `core/values/apisix.yaml` | values чарта `apisix` (standalone-маршрут + OPA-плагин) |
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
-| `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API |
+| `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API (JWT Keycloak + группы) |
+| `core/scripts/keycloak-ensure-iceberg-client.sh` | создать/обновить клиента `iceberg` в существующем realm |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется несколькими чартами — определено один
@@ -186,7 +189,8 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 | Параметры PostgreSQL Keycloak | `core/values/keycloak-postgresql.yaml` |
 | Параметры keycloak-чарта (образ, БД, ingress) | `core/values/keycloak.yaml` |
 | Параметры APISIX (standalone-маршрут, OPA-плагин, Ingress) | `core/values/apisix.yaml` |
-| Политика OPA | `core/files/opa/iceberg.rego` |
+| Политика OPA (JWT + группы) | `core/files/opa/iceberg.rego` |
+| Параметры JWT/Keycloak для OPA | `core/values.yaml` → `common.apisix.opa.auth.*` |
 | Публичный хост/включение APISIX Ingress | `common.apisix.*` в `values.local.yaml` |
 | Точечные правки/секреты чарта | оверлеи `<app>.values` в `values.local.yaml` |
 
