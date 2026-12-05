@@ -733,9 +733,12 @@ PY
 ```text
 iss = http://keycloak.<IP>.nip.io:30080/realms/platform
 azp = iceberg
-aud = ['iceberg', 'account']
+aud = iceberg
 groups = ['tenant-member']
 ```
+
+`aud` может быть строкой (один audience) или массивом, если маппер добавляет
+несколько audience.
 
 > **`admin-cli` не подходит для проверки групп.** У него нет default scopes
 > realm, поэтому в токене нет `groups`; используйте клиент `iceberg`.

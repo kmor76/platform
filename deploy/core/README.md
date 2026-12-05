@@ -535,8 +535,9 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 
 > **Токен и группы.** Клиент `admin-cli` не подходит для проверки групп: у него
 > нет default scopes realm, поэтому в токене нет `groups`. Используйте клиент
-> `iceberg`, созданный скриптом выше. Токен должен содержать
-> `groups: ["tenant-member"]` (или `tenant-consumer`) и `aud: ["iceberg", ...]`.
+> `iceberg`, созданный скриптом выше. Токен должен содержать нужную группу,
+> например `groups: ["tenant-member"]` (у demo-пользователя `tenant-member`
+> может быть и `tenant-consumer`), и `aud: "iceberg"` (строка или массив).
 
 > **TRACE — особый случай.** Nginx (и ingress-nginx, и OpenResty под APISIX)
 > отклоняет метод `TRACE` сам, до Lua-маршрутизации, и возвращает `405`.
