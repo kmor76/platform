@@ -10,7 +10,10 @@
   (`https://seaweedfs.github.io/seaweedfs/helm`);
 - **OpenLDAP** — каталог LDAP (`https://jp-gouin.github.io/helm-openldap`);
 - **Keycloak** — Identity Provider / SSO (`https://codecentric.github.io/helm-charts`)
-  с отдельной **PostgreSQL** (`https://groundhog2k.github.io/helm-charts`).
+  с отдельной **PostgreSQL** (`https://groundhog2k.github.io/helm-charts`);
+- **Apache APISIX** — gateway перед Iceberg REST metastore
+  (`https://apache.github.io/apisix-helm-chart`) с **OPA**-авторизацией
+  (raw Deployment/Service/ConfigMap и политика `files/opa/iceberg.rego`).
 
 Ниже описано: как устроен umbrella-чарт, как менять значения и как добавить
 в него ещё один Helm-чарт.
@@ -44,6 +47,9 @@ Namespace (core) ───── AppProject (core)
         │                                │
         ▼ sync-wave 1                   ▼ sync-wave 2
    SeaweedFS (master/volume/filer/s3)   Iceberg REST + PostgreSQL
+                                         ▲
+                                         │ sync-wave 3
+                         ingress-nginx ─► APISIX ─► OPA
 ```
 
 ### Что именно рендерит чарт (`core/templates/`)
@@ -57,6 +63,8 @@ Namespace (core) ───── AppProject (core)
 | `keycloak-postgresql-app.yaml` | `Application keycloak-postgresql`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
 | `keycloak-app.yaml` | `Application keycloak`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 | `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
+| `apisix-app.yaml` | `Application apisix`, sync-wave `3`; gateway перед метастором |
+| `opa/opa.yaml` | raw `Deployment`/`Service`/`ConfigMap` OPA-сервера, sync-wave `2` |
 
 ### Общие переменные и отдельные values дочерних чартов
 
@@ -70,7 +78,9 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/values/openldap.yaml` | values чарта `openldap-stack-ha` |
 | `core/values/keycloak-postgresql.yaml` | values чарта `postgres` (БД Keycloak) |
 | `core/values/keycloak.yaml` | values чарта `keycloakx` |
+| `core/values/apisix.yaml` | values чарта `apisix` (standalone-маршрут + OPA-плагин) |
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
+| `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется несколькими чартами — определено один
@@ -100,6 +110,12 @@ common:
     dbUser: keycloak
     dbPassword: ...         # секрет
     storageSize: 5Gi
+  apisix:
+    enabled: true
+    host: iceberg.<IP>.nip.io   # публичный хост Ingress
+    path: /v1
+    ingress:
+      enabled: true             # публикация через ingress-nginx
 ```
 
 Файлы в `values/` прогоняются через `tpl` (см.
@@ -148,9 +164,10 @@ spec:
 ### Порядок синка
 
 sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
-**2** — `keycloak` и `iceberg-metastore`. Сначала поднимаются S3-шлюз,
-каталог LDAP и БД Keycloak; затем Keycloak (нужна БД) и метастор (нужен
-`catalog.s3.endpoint`).
+**2** — `keycloak`, `iceberg-metastore` и raw-манифесты OPA; **3** — `apisix`
+(и `oauth2-proxy`, если включён). Сначала поднимаются S3-шлюз, каталог LDAP и
+БД Keycloak; затем Keycloak (нужна БД), метастор (нужен `catalog.s3.endpoint`)
+и OPA; после них — APISIX, который проксирует `/v1/*` в метастор.
 
 ---
 
@@ -168,6 +185,9 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 | Параметры openldap-чарта (реплики, persistence, каталог) | `core/values/openldap.yaml` |
 | Параметры PostgreSQL Keycloak | `core/values/keycloak-postgresql.yaml` |
 | Параметры keycloak-чарта (образ, БД, ingress) | `core/values/keycloak.yaml` |
+| Параметры APISIX (standalone-маршрут, OPA-плагин, Ingress) | `core/values/apisix.yaml` |
+| Политика OPA | `core/files/opa/iceberg.rego` |
+| Публичный хост/включение APISIX Ingress | `common.apisix.*` в `values.local.yaml` |
 | Точечные правки/секреты чарта | оверлеи `<app>.values` в `values.local.yaml` |
 
 ### 2.2. Стандартный цикл изменения
@@ -182,6 +202,8 @@ cd deploy/core
 #    deploy/core/values/openldap.yaml            — openldap-чарт
 #    deploy/core/values/keycloak-postgresql.yaml — БД Keycloak
 #    deploy/core/values/keycloak.yaml            — keycloak-чарт
+#    deploy/core/values/apisix.yaml              — APISIX/OPA-плагин
+#    deploy/core/files/opa/iceberg.rego          — политика OPA
 #    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
 #    deploy/core/values.local.yaml               — секреты (не в git)
 $EDITOR values.yaml

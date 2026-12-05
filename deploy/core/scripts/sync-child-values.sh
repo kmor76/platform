@@ -15,6 +15,7 @@
 #   deploy/core/scripts/sync-child-values.sh keycloak 7.4.0
 #   deploy/core/scripts/sync-child-values.sh keycloak-postgresql 1.6.10
 #   deploy/core/scripts/sync-child-values.sh oauth2-proxy 10.7.4
+#   deploy/core/scripts/sync-child-values.sh apisix 3.1.0
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
 # Репозиторий seaweedfs публичный; OCI-чарт iceberg-metastore — приватный,
@@ -22,7 +23,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <iceberg-metastore|seaweedfs|openldap|keycloak|keycloak-postgresql|oauth2-proxy> <version>" >&2
+  echo "usage: $0 <iceberg-metastore|seaweedfs|openldap|keycloak|keycloak-postgresql|oauth2-proxy|apisix> <version>" >&2
   exit 2
 fi
 
@@ -64,6 +65,9 @@ case "${CHART}" in
     ;;
   oauth2-proxy)
     UPSTREAM_REPO="https://oauth2-proxy.github.io/manifests"
+    ;;
+  apisix)
+    UPSTREAM_REPO="https://apache.github.io/apisix-helm-chart"
     ;;
   *)
     echo "error: unknown chart '${CHART}'" >&2

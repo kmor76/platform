@@ -1,0 +1,51 @@
+{{- if .Values.common.apisix.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apisix
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: iceberg
+  annotations:
+    # После iceberg-metastore (wave 2): маршрут ссылается на его Service.
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. seaweedfs-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (deploy/core/templates/project.yaml).
+  project: {{ .Values.common.project }}
+
+  # Источник: публичный Helm-репозиторий Apache APISIX.
+  # Источник, версия и releaseName заданы здесь, а не в values.yaml.
+  source:
+    repoURL: https://apache.github.io/apisix-helm-chart
+    chart: apisix
+    # 3.1.0 — Apache APISIX 3.21.0.
+    targetRevision: 3.1.0
+    helm:
+      releaseName: apisix
+      # Значения: values/apisix.yaml (структура чарта) + оверлей
+      # apisix.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.apisix.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.common.namespace }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+{{- end }}

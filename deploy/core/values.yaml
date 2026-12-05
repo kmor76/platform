@@ -1,12 +1,15 @@
 # =============================================================================
 # Umbrella chart (app-of-apps) для ArgoCD.
 #
-# Чарт рендерит шесть ArgoCD Application и объекты демо-сервиса:
+# Чарт рендерит шесть базовых ArgoCD Application, OPA raw-манифесты и
+# (опционально) oauth2-proxy/демо-сервис:
 #   seaweedfs           — S3-совместимый warehouse;
 #   openldap            — каталог LDAP (openldap-stack-ha);
 #   keycloak-postgresql — PostgreSQL backend для Keycloak (groundhog2k/postgres);
 #   keycloak            — Identity Provider / SSO (keycloakx);
 #   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GitFlic);
+#   apisix              — gateway перед metastore с OPA-плагином;
+#   opa                 — OPA-сервер (raw-манифесты в templates/opa/);
 #   oauth2-proxy        — OIDC-gateway (forward-auth) для ingress-nginx;
 #   gateway-demo        — демо-сервис за gateway (raw-манифесты в templates/).
 #
@@ -19,7 +22,9 @@
 #   templates/keycloak-postgresql-app.yaml
 #   templates/keycloak-app.yaml
 #   templates/iceberg-metastore-app.yaml
+#   templates/apisix-app.yaml
 #   templates/oauth2-proxy-app.yaml
+#   templates/opa/opa.yaml (raw: Deployment/Service/ConfigMap)
 #   templates/demo/gateway-demo.yaml (raw: Deployment/Service/Ingress)
 #
 # Values самих дочерних чартов вынесены в отдельные файлы и повторяют
@@ -30,7 +35,8 @@
 #   values/openldap.yaml            — values чарта openldap-stack-ha 4.3.3;
 #   values/keycloak-postgresql.yaml — values чарта postgres 1.6.10 (БД Keycloak);
 #   values/keycloak.yaml            — values чарта keycloakx 7.4.0;
-#   values/oauth2-proxy.yaml        — values чарта oauth2-proxy 10.7.4.
+#   values/oauth2-proxy.yaml        — values чарта oauth2-proxy 10.7.4;
+#   values/apisix.yaml              — values чарта apisix 3.1.0.
 #
 # Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них
 # можно ссылаться на общий блок `common.*`. Дополнительные/секретные значения
@@ -156,6 +162,40 @@ common:
       repository: mendhak/http-https-echo
       tag: "43"
 
+  # --- APISIX gateway перед iceberg-metastore --------------------------------
+  # APISIX разворачивается в standalone-режиме (без etcd) и проксирует
+  # Iceberg REST API на iceberg-metastore:8181. На каждый запрос вызывается
+  # плагин opa (см. templates/opa/opa.yaml и files/opa/iceberg.rego).
+  #
+  # Внешний трафик идёт через уже установленный ingress-nginx:
+  #   клиент -> ingress-nginx -> Service apisix-gateway -> APISIX -> OPA
+  #          -> iceberg-metastore.
+  #
+  # Читают: values/apisix.yaml (Ingress, standalone-маршрут), templates/apisix-app.yaml
+  # и raw-манифесты OPA.
+  apisix:
+    # Включить развёртывание APISIX и OPA. Выключение убирает Application
+    # apisix и raw-манифесты OPA; iceberg-metastore при этом остаётся доступен
+    # напрямую внутри кластера.
+    enabled: true
+    # Публичный хост для Ingress (без схемы). Для доступа по IP без DNS удобно
+    # nip.io: iceberg.<IP-ноды>.nip.io. Обязателен при ingress.enabled=true.
+    host: ""
+    # Путь, который публикует ingress-nginx и проксирует APISIX. Iceberg REST
+    # API живёт под /v1.
+    path: /v1
+    # Публикация через существующий ingress-nginx. По умолчанию выключена:
+    # без реального host Ingress бессмысленен. Включается в values.local.yaml.
+    ingress:
+      enabled: false
+    # OPA-сервер, который проверяет каждый запрос APISIX (плагин opa).
+    # Разворачивается raw-манифестами templates/opa/opa.yaml, политика —
+    # files/opa/iceberg.rego.
+    opa:
+      image:
+        repository: openpolicyagent/opa
+        tag: "1.23.0"
+
 # -------------------------------------------------------------------------------
 # Оверлеи values дочерних чартов (структура — как у самого чарта).
 # Накладываются поверх values/<chart>.yaml через mergeOverwrite.
@@ -209,6 +249,11 @@ gateway:
   # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
   # oauth2-proxy). Сюда — clientSecret и cookieSecret из values.local.yaml
   # (см. values.example.yaml).
+  values: {}
+
+apisix:
+  # Оверлей поверх values/apisix.yaml (структура — как у чарта apisix).
+  # Точечные правки: ресурсы, реплики, admin-ключи и т.п.
   values: {}
 
 argocd:

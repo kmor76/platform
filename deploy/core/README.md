@@ -3,7 +3,8 @@
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **Apache Iceberg
 REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
 (S3-совместимый warehouse), **OpenLDAP** (каталог LDAP с веб-панелью
-phpLDAPadmin) и **Keycloak** (SSO) с отдельной **PostgreSQL** для него.
+phpLDAPadmin), **Keycloak** (SSO) с отдельной **PostgreSQL** для него и
+**Apache APISIX** с **OPA**-авторизацией перед метастором.
 
 Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
 структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
@@ -19,15 +20,20 @@ Values каждого дочернего чарта лежат в **отдель
 | `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (chart `postgres`) | `1.6.10` | `values/keycloak-postgresql.yaml` | `templates/keycloak-postgresql-app.yaml` |
 | `keycloak` | `https://codecentric.github.io/helm-charts` (chart `keycloakx`) | `7.4.0` | `values/keycloak.yaml` | `templates/keycloak-app.yaml` |
 | `oauth2-proxy` | `https://oauth2-proxy.github.io/manifests` (chart `oauth2-proxy`) | `10.7.4` | `values/oauth2-proxy.yaml` | `templates/oauth2-proxy-app.yaml` |
+| `apisix` | `https://apache.github.io/apisix-helm-chart` (chart `apisix`) | `3.1.0` | `values/apisix.yaml` | `templates/apisix-app.yaml` |
 
 Что рендерит чарт:
 
 - `Namespace` (по умолчанию `core`);
 - `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
-- `Application` с автоматическим синком (`prune`, `selfHeal`): базово пять —
+- `Application` с автоматическим синком (`prune`, `selfHeal`): базово шесть —
   `seaweedfs`, `openldap` и `keycloak-postgresql` — sync-wave 1,
-  `keycloak` и `iceberg-metastore` — sync-wave 2; при
+  `keycloak` и `iceberg-metastore` — sync-wave 2, `apisix` — sync-wave 3; при
   `common.gateway.enabled: true` добавляется `oauth2-proxy` — sync-wave 3;
+  при `common.apisix.enabled: false` Application `apisix` не создаётся;
+- OPA-сервер `opa` (Deployment/Service/ConfigMap, sync-wave 2) — raw-манифесты
+  в `templates/opa/opa.yaml`, политика в `files/opa/iceberg.rego` (только при
+  `common.apisix.enabled: true`);
 - демо-сервис `gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
   raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway
   (только при включённом gateway).
@@ -63,14 +69,17 @@ deploy/core/
 │   ├── openldap.yaml              # values чарта openldap-stack-ha (полная копия дефолтов)
 │   ├── keycloak-postgresql.yaml   # values чарта postgres (БД Keycloak)
 │   ├── keycloak.yaml              # values чарта keycloakx
-│   └── oauth2-proxy.yaml          # values чарта oauth2-proxy (OIDC-gateway)
+│   ├── oauth2-proxy.yaml          # values чарта oauth2-proxy (OIDC-gateway)
+│   └── apisix.yaml                # values чарта apisix (gateway + OPA-плагин)
 ├── values.example.yaml            # пример оверлея с реальными значениями
 ├── values.local.yaml              # локальный оверлей (НЕ в git)
 ├── files/
 │   ├── openldap/
 │   │   └── directory.ldif         # демо-каталог: 4 группы + 4 пользователя (tpl, шаблон)
-│   └── keycloak/
-│       └── platform-realm.json    # realm platform + LDAP-федерация + клиент gateway (tpl, шаблон)
+│   ├── keycloak/
+│   │   └── platform-realm.json    # realm platform + LDAP-федерация + клиент gateway (tpl, шаблон)
+│   └── opa/
+│       └── iceberg.rego           # политика OPA для Iceberg REST API (tpl, шаблон)
 └── templates/
     ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
     ├── namespace.yaml
@@ -80,7 +89,10 @@ deploy/core/
     ├── keycloak-postgresql-app.yaml
     ├── keycloak-app.yaml
     ├── oauth2-proxy-app.yaml
+    ├── apisix-app.yaml            # Application apisix (gateway перед метастором)
     ├── iceberg-metastore-app.yaml
+    ├── opa/
+    │   └── opa.yaml               # OPA-сервер + политика (raw-манифесты)
     └── demo/
         └── gateway-demo.yaml      # демо-сервис за OIDC-gateway (raw-манифесты)
 ```
@@ -122,6 +134,10 @@ oauth2-proxy в требуемом формате (32 байта base64url).
   (`values/keycloak.yaml`) и демо-сервис (`templates/demo/`). `host` —
   публичный адрес демо и callback'а, `keycloakHost` — публичный адрес Keycloak
   (из него собирается issuer);
+- **apisix** (`enabled`, `host`, `path`, `ingress.enabled`, `opa.image.*`) —
+  gateway перед `iceberg-metastore`: чарт `apisix` (standalone-маршрут,
+  Ingress через ingress-nginx) и raw-манифесты OPA (`templates/opa/opa.yaml`).
+  `host` — публичный хост Ingress, `path` — префикс Iceberg REST API (`/v1`);
 - **demo** (`enabled`, `image.*`) — демо-сервис за gateway;
 - **namespace**, **project**.
 
@@ -134,8 +150,9 @@ oauth2-proxy в требуемом формате (32 байта base64url).
 `CHANGE_ME`, реальные значения задаются в `values.local.yaml` через оверлеи
 `icebergMetastore.values`, `seaweedfs.values`, `openldap.values`,
 `keycloakPostgresql.values` и `keycloak.values` (структура — как у дочернего
-чарта), а также `gateway.values` для oauth2-proxy. Оверлей накладывается
-поверх отрендеренного файла через `mergeOverwrite`.
+чарта), а также `gateway.values` для oauth2-proxy и `apisix.values` для
+APISIX. Оверлей накладывается поверх отрендеренного файла через
+`mergeOverwrite`.
 
 > Списки (`volume.dataDirs`, `ingress.hosts`, ...) `mergeOverwrite` заменяет
 > целиком, а не поэлементно.
@@ -155,7 +172,8 @@ oauth2-proxy в требуемом формате (32 байта base64url).
    `https://seaweedfs.github.io/seaweedfs/helm`,
    `https://jp-gouin.github.io/helm-openldap`,
    `https://codecentric.github.io/helm-charts`,
-   `https://groundhog2k.github.io/helm-charts`.
+   `https://groundhog2k.github.io/helm-charts`,
+   `https://apache.github.io/apisix-helm-chart`.
 4. В namespace (`core`) создан Secret `regcred` для pull приватного
    образа `iceberg-rest`:
    ```bash
@@ -166,6 +184,8 @@ oauth2-proxy в требуемом формате (32 байта base64url).
      --docker-password=<транспортный токен>
    ```
    Имя секрета настраивается: `common.imagePullSecret`.
+5. В кластере установлен **ingress-nginx** — APISIX публикуется через него
+   (`common.apisix.ingress.enabled`). Umbrella-чарт контроллер не разворачивает.
 
 ## Установка
 
@@ -178,8 +198,8 @@ $EDITOR deploy/core/values.local.yaml   # s3 ключи, pg-пароль
 helm lint deploy/core
 helm template deploy/core -f deploy/core/values.local.yaml
 
-# 3. Применить (создаст Namespace, AppProject, Application'ы и демо-сервис
-#    при включённом common.gateway.enabled)
+# 3. Применить (создаст Namespace, AppProject, Application'ы, OPA и демо-сервис
+#    при включённых common.apisix.enabled / common.gateway.enabled)
 helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```
 
@@ -230,6 +250,7 @@ ArgoCD сам синкает приложения; порядок обеспеч
    deploy/core/scripts/sync-child-values.sh keycloak 7.4.0
    deploy/core/scripts/sync-child-values.sh keycloak-postgresql 1.6.10
    deploy/core/scripts/sync-child-values.sh oauth2-proxy 10.7.4
+   deploy/core/scripts/sync-child-values.sh apisix 3.1.0
    ```
 
    Скрипт ничего не перезаписывает: он скачивает upstream-чарт и печатает
@@ -240,12 +261,24 @@ ArgoCD сам синкает приложения; порядок обеспеч
 
 ```bash
 kubectl -n core get pods
-kubectl -n core get svc iceberg-metastore seaweedfs-s3
+kubectl -n core get svc iceberg-metastore seaweedfs-s3 apisix-gateway opa
 kubectl -n core get ingress
 
-# REST API метастора
+# REST API метастора напрямую
 kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
+
+# Iceberg REST API через APISIX (внутри кластера)
+kubectl -n core port-forward svc/apisix-gateway 9080:80 &
+curl http://localhost:9080/v1/config
+
+# Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
+curl -s http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+
+# OPA: политика разрешает GET /v1/config
+kubectl -n core port-forward svc/opa 8181:8181 &
+curl -s -X POST http://localhost:8181/v1/data/iceberg \
+  -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
 
 # Каталог LDAP (bind администратором; пароль — common.openldap.adminPassword)
 kubectl -n core port-forward svc/openldap 389:389 &
@@ -385,6 +418,85 @@ curl -sb /tmp/c.jar http://demo.<IP>.nip.io:30080/ | jq '.headers'
 - **Клиент `gateway` создаётся только при импорте realm.** `--import-realm`
   не трогает существующий realm, поэтому на уже развёрнутом стенде используйте
   команду из `DEPLOYMENT.md` («Клиент Keycloak для gateway»).
+
+### APISIX gateway + OPA перед iceberg-metastore
+
+APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0) в
+**standalone**-режиме: без etcd и Admin API, маршрут описан декларативно в
+`values/apisix.yaml`. Внешний вход — существующий ingress-nginx:
+
+```
+клиент ─► ingress-nginx (NodePort 30080)
+            └─ <common.apisix.host>/v1/* ─► Service apisix-gateway:80
+                                              └─ APISIX (route /v1/*)
+                                                   ├─ плагин opa ─► Service opa:8181
+                                                   │                  (политика iceberg.rego)
+                                                   └─ upstream ───► iceberg-metastore:8181
+```
+
+Что настраивается:
+
+| Ключ | Назначение |
+|---|---|
+| `common.apisix.enabled` | включить Application `apisix` и raw-манифесты OPA |
+| `common.apisix.host` | публичный хост Ingress (`iceberg.<IP>.nip.io`); обязателен при включённом Ingress |
+| `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
+| `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
+| `common.apisix.opa.image.*` | образ OPA-сервера |
+
+Маршрут APISIX (`apisix.deployment.standalone.config`) проксирует только
+`/v1/*` на `iceberg-metastore.<namespace>.svc.cluster.local:8181` и вызывает
+плагин `opa` с `host: http://opa.<namespace>.svc.cluster.local:8181` и
+`policy: iceberg`.
+
+OPA-сервер — raw-манифесты `templates/opa/opa.yaml`:
+`Deployment`/`Service` `opa`, политика монтируется из ConfigMap `opa-policy`
+(файл `files/opa/iceberg.rego`). Плагин APISIX обращается к
+`/v1/data/iceberg` и ожидает объект с полем `allow`.
+
+Базовая политика **permissive**: разрешает `GET/HEAD/OPTIONS/POST/PUT/PATCH/DELETE`
+для путей, начинающихся с `/v1`, чтобы не ломать Spark/Iceberg-клиентов.
+Это точка расширения: в `files/opa/iceberg.rego` есть примеры read-only
+режима и проверки групп из JWT Keycloak (для второго нужен плагин
+`openid-connect` перед `opa`).
+
+Проверка:
+
+```bash
+# Поды и сервисы
+kubectl -n core get pods | grep -E 'apisix|opa'
+kubectl -n core get svc apisix-gateway opa
+kubectl -n core get ingress apisix
+
+# Напрямую через APISIX
+kubectl -n core port-forward svc/apisix-gateway 9080:80 &
+curl -s http://localhost:9080/v1/config
+
+# Через ingress-nginx
+curl -s http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+
+# OPA: allow и deny
+kubectl -n core port-forward svc/opa 8181:8181 &
+curl -s -X POST http://localhost:8181/v1/data/iceberg \
+  -d '{"input":{"request":{"method":"GET","path":"/v1/config"}}}' | jq .
+curl -s -X POST http://localhost:8181/v1/data/iceberg \
+  -d '{"input":{"request":{"method":"TRACE","path":"/v1/config"}}}' | jq .
+```
+
+Ограничения:
+
+- **Один standalone-релиз APISIX на namespace.** Чарт создаёт ConfigMap с
+  фиксированным именем `apisix.yaml`, поэтому второй такой релиз в `core`
+  конфликтует.
+- **Admin API выключен** (`apisix.admin.enabled: false`): маршруты меняются
+  только через Git/standalone-конфиг. Admin-ключи в `values/apisix.yaml` —
+  стабильные заглушки, чтобы ArgoCD не генерировал новый Secret на каждом
+  рендере.
+- **Нет TLS.** Ingress и APISIX работают по HTTP, как и остальной dev-стенд.
+- **Изменение политики OPA** подхватывается после rollout пода `opa`;
+  Deployment содержит checksum-аннотацию политики.
+- **Ingress-nginx должен быть установлен заранее** — umbrella-чарт его не
+  разворачивает.
 
 ### Группы LDAP в токене (`groups`)
 
