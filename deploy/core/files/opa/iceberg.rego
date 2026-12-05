@@ -131,7 +131,7 @@ token_groups := [group] if {
 }
 
 group_can_read(group) if endswith(group, "-member")
-#group_can_read(group) if endswith(group, "-consumer")
+group_can_read(group) if endswith(group, "-consumer")
 group_can_write(group) if endswith(group, "-member")
 
 # --- Разрешение запроса -----------------------------------------------------
