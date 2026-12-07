@@ -76,13 +76,20 @@ RUN SPARK_JARS_DIR="$(python3 -c 'import os, pyspark; print(os.path.join(os.path
       "${M2_BASE}/software/amazon/awssdk/bundle/${AWSSDK_VERSION}/bundle-${AWSSDK_VERSION}.jar" \
  && curl -fsSL -o "${SPARK_JARS_DIR}/url-connection-client-${AWSSDK_VERSION}.jar" \
       "${M2_BASE}/software/amazon/awssdk/url-connection-client/${AWSSDK_VERSION}/url-connection-client-${AWSSDK_VERSION}.jar" \
- # Dremio AuthManager: OAuth2 AuthManager с обновлением access-token через
- # refresh_token grant (см. examples/iceberg-rest-jwt-authmgr.ipynb).
- # org.apache.iceberg и Apache HttpClient в бандл не входят (excluded) —
- # берутся из iceberg-spark-runtime; nimbus/smallrye зашэйдены.
- && curl -fsSL -o "${SPARK_JARS_DIR}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" \
-      "${M2_BASE}/com/dremio/iceberg/authmgr/authmgr-oauth2-runtime/${AUTHMGR_VERSION}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" \
  && ls -1 "${SPARK_JARS_DIR}"
+
+# ---------- Dremio AuthManager: отдельный (маленький) слой ---------------------
+# Отдельный RUN, а не тот же, что выше: иначе правка jar'а перезаписывает
+# многогигабайтные слои образа и ломает push в реестр с квотой.
+#
+# OAuth2 AuthManager с обновлением access-token через refresh_token grant
+# (см. examples/iceberg-rest-jwt-authmgr.ipynb). org.apache.iceberg и Apache
+# HttpClient в бандл не входят (excluded) — берутся из iceberg-spark-runtime;
+# nimbus/smallrye зашэйдены.
+RUN SPARK_JARS_DIR="$(python3 -c 'import os, pyspark; print(os.path.join(os.path.dirname(pyspark.__file__), "jars"))')" \
+ && curl -fsSL -o "${SPARK_JARS_DIR}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" \
+      "https://repo1.maven.org/maven2/com/dremio/iceberg/authmgr/authmgr-oauth2-runtime/${AUTHMGR_VERSION}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" \
+ && ls -l "${SPARK_JARS_DIR}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar"
 
 # ---------- Проверка ----------------------------------------------------------
 RUN python3 -c "import pyspark, pyiceberg; print('pyspark', pyspark.__version__); print('pyiceberg', pyiceberg.__version__)"
