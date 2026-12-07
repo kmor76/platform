@@ -51,8 +51,15 @@ spec:
         app.kubernetes.io/part-of: core-umbrella
       annotations:
         # Перезапуск пода при изменении политики: ConfigMap сам по себе
-        # не триггерит rollout.
-        checksum/policy: {{ .Files.Get "files/opa/iceberg.rego" | sha256sum }}
+        # не триггерит rollout, а OPA запущен без --watch и читает политику
+        # только при старте.
+        #
+        # Хешируем ОТРЕНДЕРЕННЫЙ файл (tpl), а не сырой: значения
+        # common.apisix.opa.auth.* подставляются в политику через tpl, и при
+        # хеше сырого файла включение auth.enabled не меняло аннотацию —
+        # Deployment не обновлялся, под не пересоздавался, и в памяти OPA
+        # оставалась старая политика (auth_enabled := false).
+        checksum/policy: {{ tpl (.Files.Get "files/opa/iceberg.rego") . | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:

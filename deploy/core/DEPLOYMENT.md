@@ -252,8 +252,9 @@ Ingress без реального хоста бессмысленен. Хост 
 - `common.domain` — домен публичных хостов, например `<IP-ноды>.nip.io`
   (тогда APISIX будет на `<name>-iceberg.<IP-ноды>.nip.io`);
 - `common.apisix.ingress.enabled: true` — создать Ingress через ingress-nginx;
-- `common.apisix.opa.auth.enabled: true` — включить JWT-проверку Keycloak и
-  группы (по умолчанию в чарте `false`, чтобы upgrade не ломал клиентов);
+- `common.apisix.opa.auth.enabled` — JWT-проверка Keycloak и группы. По
+  умолчанию в чарте **включена** (`true`); выключить можно явным `false`
+  (тогда каталог пускает запросы без токена, и `iss`/`groups` не проверяются);
 - при необходимости `common.apisix.path` (по умолчанию `/v1`),
   `common.apisix.opa.image.*` и `common.apisix.opa.auth.*`.
 
@@ -869,8 +870,9 @@ ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
   deploy/core/scripts/keycloak-ensure-iceberg-client.sh
 ```
 
-После изменения политики Deployment `opa` перезапускается автоматически
-(checksum-аннотация).
+После изменения политики (или `common.apisix.opa.auth.*`) Deployment `opa`
+перезапускается автоматически: checksum-аннотация считается от
+**отрендеренной** политики.
 
 Ограничения:
 

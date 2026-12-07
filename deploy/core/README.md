@@ -532,7 +532,7 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
 | `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
 | `common.apisix.opa.image.*` | образ OPA-сервера |
-| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `false`; в `values.example.yaml` — `true`, в текущем `values.local.yaml` выключено) |
+| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `true`; выключить — `false` в `values.local.yaml`) |
 | `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.domain` и `common.keycloak.realm` |
 | `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний Service `<name>-keycloak-http` |
 | `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |
@@ -654,7 +654,9 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
   создании realm; на работающем стенде клиента `iceberg` создаёт
   `scripts/keycloak-ensure-iceberg-client.sh`.
 - **Изменение политики OPA** подхватывается после rollout пода `opa`;
-  Deployment содержит checksum-аннотацию политики.
+  Deployment содержит checksum-аннотацию **отрендеренной** политики, поэтому
+  перезапуск вызывает и правка `files/opa/iceberg.rego`, и изменение
+  `common.apisix.opa.auth.*` (они подставляются в политику через `tpl`).
 - **Decision logs пишут JWT в лог.** `decision_logs.console=true` печатает
   `input` целиком, включая `authorization: Bearer <jwt>` в открытом виде.
   На dev-стенде это осознанный компромисс ради отладки; в продакшене включайте
