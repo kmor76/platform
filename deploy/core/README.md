@@ -532,7 +532,7 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
 | `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
 | `common.apisix.opa.image.*` | образ OPA-сервера |
-| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `false`; в `values.local.yaml` — `true`) |
+| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `false`; в `values.example.yaml` — `true`, в текущем `values.local.yaml` выключено) |
 | `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.domain` и `common.keycloak.realm` |
 | `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний Service `<name>-keycloak-http` |
 | `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |
