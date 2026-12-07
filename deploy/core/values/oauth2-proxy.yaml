@@ -278,8 +278,8 @@ extraArgs:
   # issuer из Host запроса (proxy=forwarded), поэтому адрес обязан совпадать с
   # публичным (host:port NodePort). redirect-url должен совпадать с
   # redirectUris клиента gateway в realm.
-  - "--oidc-issuer-url=http://{{ .Values.common.gateway.keycloakHost }}:{{ .Values.common.gateway.httpPort }}/realms/{{ .Values.common.keycloak.realm }}"
-  - "--redirect-url=http://{{ .Values.common.gateway.host }}:{{ .Values.common.gateway.httpPort }}/oauth2/callback"
+  - "--oidc-issuer-url=http://{{ include "core.keycloakHost" . }}:{{ .Values.common.gateway.httpPort }}/realms/{{ .Values.common.keycloak.realm }}"
+  - "--redirect-url=http://{{ include "core.demoHost" . }}:{{ .Values.common.gateway.httpPort }}/oauth2/callback"
   - "--email-domain=*"
   # У LDAP-пользователей Keycloak отдаёт email_verified=false (федерация
   # read-only, атрибут не заполняется). Без этого флага oauth2-proxy
@@ -296,7 +296,7 @@ extraArgs:
   # демо-хост. Порт обязателен в форме ".*": редирект приходит с публичным портом
   # (http://<host>:30080/...), а при allowedPort="" валидатор oauth2-proxy
   # принимает только адреса без порта и отверг бы такой rd.
-  - "--whitelist-domain=.{{ .Values.common.gateway.host }}:*"
+  - "--whitelist-domain=.{{ include "core.demoHost" . }}:*"
   # Ограничение по группам realm (claim groups из LDAP). Пусто — пускаем всех
   # аутентифицированных пользователей realm.
   {{- range .Values.common.gateway.allowedGroups }}
@@ -424,7 +424,7 @@ ingress:
   pathType: Prefix
   # Used to create an Ingress record.
   hosts:
-    - "{{ .Values.common.gateway.host }}"
+    - "{{ include "core.demoHost" . }}"
   # Extra paths to prepend to every host configuration. This is useful when working with annotation based services.
   # Warning! The configuration is dependant on your current k8s API version capabilities (networking.k8s.io/v1)
   # extraPaths:

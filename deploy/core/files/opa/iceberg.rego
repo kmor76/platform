@@ -3,7 +3,7 @@
 #
 # APISIX-плагин `opa` (см. values/apisix.yaml) на каждый запрос вызывает:
 #
-#   POST http://opa:8181/v1/data/iceberg
+#   POST http://<name>-opa.<name>.svc.cluster.local:8181/v1/data/iceberg
 #
 # с документом input, содержащим request.method, request.path, headers и т.д.
 # Ответ OPA должен быть объектом с полем `allow`. Дополнительно можно вернуть
@@ -27,14 +27,16 @@
 {{- $auth := .Values.common.apisix.opa.auth -}}
 {{- $issuer := $auth.issuer -}}
 {{- $jwksUrl := $auth.jwksUrl -}}
+{{- if $auth.enabled -}}
 {{- if not $issuer -}}
-{{- if not .Values.common.gateway.keycloakHost -}}
-{{- fail "common.gateway.keycloakHost or common.apisix.opa.auth.issuer is required when common.apisix.opa.auth.enabled=true" -}}
+{{- if not (include "core.keycloakHost" .) -}}
+{{- fail "common.domain (or common.hosts.keycloakHost) or common.apisix.opa.auth.issuer is required when common.apisix.opa.auth.enabled=true" -}}
 {{- end -}}
-{{- $issuer = printf "http://%s:%v/realms/%s" .Values.common.gateway.keycloakHost .Values.common.gateway.httpPort .Values.common.keycloak.realm -}}
+{{- $issuer = printf "http://%s:%v/realms/%s" (include "core.keycloakHost" .) .Values.common.gateway.httpPort .Values.common.keycloak.realm -}}
 {{- end -}}
 {{- if not $jwksUrl -}}
-{{- $jwksUrl = printf "http://keycloak-http.%s.svc.cluster.local/realms/%s/protocol/openid-connect/certs" .Values.common.namespace .Values.common.keycloak.realm -}}
+{{- $jwksUrl = printf "http://%s/realms/%s/protocol/openid-connect/certs" (include "core.svc" (list . "keycloak-http")) .Values.common.keycloak.realm -}}
+{{- end -}}
 {{- end }}
 
 package iceberg

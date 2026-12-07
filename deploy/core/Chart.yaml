@@ -48,11 +48,20 @@ type: application
 # *-member reads and writes, *-consumer reads only, OPTIONS without token;
 # new public Keycloak client iceberg (realm JSON + ensure script for existing
 # realms); auth settings under common.apisix.opa.auth.*.
-version: 0.12.0
+# 0.13.0 — breaking: multi-instance. common.namespace/common.project заменены
+# на common.name (namespace + имя AppProject + префикс имён Application,
+# releaseName и публичных хостов). Хосты вычисляются из common.domain как
+# <name>-<service>.<domain> (override — common.hosts.*); common.gateway.host,
+# common.gateway.keycloakHost и common.apisix.host удалены. common.s3.endpoint
+# и common.openldap.serviceName по умолчанию пусты и выводятся из common.name.
+# Так один чарт разворачивается несколько раз в разные namespace, в т.ч. из
+# разных веток git (по одному root-Application на ветку).
+version: 0.13.0
 
 keywords:
   - argocd
   - app-of-apps
+  - multi-instance
   - iceberg
   - rest
   - catalog

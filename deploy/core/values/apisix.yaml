@@ -279,9 +279,9 @@ service:
   #   app.kubernetes.io/instance: "apisix"
 
 # -- Using ingress access Apache APISIX service
-# LOCAL: публикуем APISIX через существующий ingress-nginx. Хост и включение
-# задаются в common.apisix.* (values.local.yaml); path — /v1, потому что
-# APISIX проксирует только Iceberg REST API.
+# LOCAL: публикуем APISIX через существующий ingress-nginx. Публичный хост
+# собирается из common.domain: <name>-iceberg.<domain> (core.icebergHost);
+# path — /v1, потому что APISIX проксирует только Iceberg REST API.
 ingress:
   # -- Enable an Ingress resource in front of the APISIX service
   enabled: {{ .Values.common.apisix.ingress.enabled }}
@@ -294,8 +294,10 @@ ingress:
     # Стенд без TLS: не редиректим http -> https.
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
   # -- Ingress host and path rules
+  # LOCAL: хост экземпляра; без common.domain (и без common.hosts.icebergHost)
+  # при ingress.enabled=true рендер упадёт.
   hosts:
-    - host: {{ if .Values.common.apisix.ingress.enabled }}{{ required "common.apisix.host is required when common.apisix.ingress.enabled=true (e.g. iceberg.<IP>.nip.io)" .Values.common.apisix.host | quote }}{{ else }}{{ .Values.common.apisix.host | default "apisix.local" | quote }}{{ end }}
+    - host: {{ if .Values.common.apisix.ingress.enabled }}{{ required "common.domain (or common.hosts.icebergHost) is required when common.apisix.ingress.enabled=true" (include "core.icebergHost" .) | quote }}{{ else }}{{ printf "%s-iceberg.local" (include "core.name" .) | quote }}{{ end }}
       paths:
         - {{ .Values.common.apisix.path | quote }}
   # -- Ingress TLS settings
@@ -537,7 +539,7 @@ apisix:
       # -- Rules which are set to the default apisix.yaml configmap.
       # If apisix.delpoyment.standalone.existingConfigMap is empty, these are used.
       # LOCAL: единственный маршрут — Iceberg REST API. Плагин opa проверяет
-      # каждый запрос; upstream — ClusterIP-сервис iceberg-metastore:8181.
+      # каждый запрос; upstream — ClusterIP-сервис <name>-iceberg-metastore:8181.
       config: |
         routes:
           - id: iceberg-metastore
@@ -549,7 +551,7 @@ apisix:
             uri: /v1/*
             plugins:
               opa:
-                host: "http://opa.{{ .Values.common.namespace }}.svc.cluster.local:8181"
+                host: "http://{{ include "core.svc" (list . "opa") }}:8181"
                 policy: iceberg
                 with_route: true
             upstream:
@@ -557,7 +559,7 @@ apisix:
               scheme: http
               pass_host: node
               nodes:
-                "iceberg-metastore.{{ .Values.common.namespace }}.svc.cluster.local:8181": 1
+                "{{ include "core.svc" (list . "iceberg-metastore") }}:8181": 1
       # -- Specifies the name of the ConfigMap that contains the rule configurations.
       # The configuration must be set to the key named `apisix.yaml` in the configmap.
       existingConfigMap: ""

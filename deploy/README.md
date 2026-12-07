@@ -58,15 +58,33 @@ Namespace (core) ───── AppProject (core)
 
 | Файл | Что создаёт |
 |---|---|
-| `namespace.yaml` | Namespace (по умолчанию `core`) |
-| `project.yaml` | `AppProject` — `sourceRepos: "*"` и destination (`namespace`) |
-| `seaweedfs-app.yaml` | `Application seaweedfs`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
-| `openldap-app.yaml` | `Application openldap`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
-| `keycloak-postgresql-app.yaml` | `Application keycloak-postgresql`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
-| `keycloak-app.yaml` | `Application keycloak`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
-| `iceberg-metastore-app.yaml` | `Application iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
-| `apisix-app.yaml` | `Application apisix`, sync-wave `3`; gateway перед метастором |
-| `opa/opa.yaml` | raw `Deployment`/`Service`/`ConfigMap` OPA-сервера, sync-wave `2` |
+| `namespace.yaml` | Namespace = `common.name` |
+| `project.yaml` | `AppProject` = `common.name` — `sourceRepos: "*"` и destination (`namespace`) |
+| `seaweedfs-app.yaml` | `Application <name>-seaweedfs`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `openldap-app.yaml` | `Application <name>-openldap`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `keycloak-postgresql-app.yaml` | `Application <name>-keycloak-postgresql`, sync-wave `1`; источник, версия, releaseName, `syncPolicy` |
+| `keycloak-app.yaml` | `Application <name>-keycloak`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
+| `iceberg-metastore-app.yaml` | `Application <name>-iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
+| `apisix-app.yaml` | `Application <name>-apisix`, sync-wave `3`; gateway перед метастором |
+| `opa/opa.yaml` | raw `Deployment`/`Service`/`ConfigMap` `<name>-opa`, sync-wave `2` |
+
+### Несколько экземпляров
+
+`common.name` — единственное значение, которое делает экземпляр
+самодостаточным: оно задаёт namespace, имя AppProject, префикс имён
+Application/release'ов и ClusterIP-DNS (`<name>-keycloak-http.<name>.svc...`),
+а вместе с `common.domain` — публичные хосты `<name>-<service>.<domain>`.
+Поэтому чарт можно развернуть в кластере несколько раз одновременно, в том
+числе из **разных веток git**: на каждую ветку создаётся свой
+root-Application (`core-umbrella` → `master`, `core2-umbrella` → `feat/...`),
+и каждая ветка тянет чарт из себя.
+
+```
+root app core-umbrella  (revision master)   -> common.name=core  -> ns core
+root app core2-umbrella (revision feat/x)   -> common.name=core2 -> ns core2
+```
+
+Локальные секреты — `core/values.<name>.local.yaml` (в git не попадают).
 
 ### Общие переменные и отдельные values дочерних чартов
 
@@ -91,7 +109,8 @@ Values каждого дочернего чарта лежат в **отдель
 
 ```yaml
 common:
-  namespace: core
+  name: core            # namespace + имя AppProject + префикс Application/release/хостов
+  domain: <IP>.nip.io   # публичные хосты: <name>-<service>.<domain>
   imagePullSecret: regcred
   storageClass: ""
   s3:
@@ -99,7 +118,7 @@ common:
     secretKey: ...
     bucket: lakehouse     # SeaweedFS: s3.createBuckets; Iceberg: s3://<bucket>/warehouse
     region: us-east-1
-    endpoint: http://seaweedfs-s3:8333
+    endpoint: ""        # пусто -> http://<name>-seaweedfs-s3:8333
 
   openldap:
     domain: platform.local  # LDAP_ROOT = dc=...,dc=...
@@ -115,8 +134,7 @@ common:
     storageSize: 5Gi
   apisix:
     enabled: true
-    host: iceberg.<IP>.nip.io   # публичный хост Ingress
-    path: /v1
+    path: /v1                   # Ingress-хост: <name>-iceberg.<domain>
     ingress:
       enabled: true             # публикация через ingress-nginx
 ```
@@ -129,7 +147,7 @@ common:
 catalog:
   warehouse: "s3://{{ .Values.common.s3.bucket }}/warehouse"
   s3:
-    endpoint: {{ .Values.common.s3.endpoint }}
+    endpoint: {{ include "core.s3Endpoint" . }}
     accessKeyId: "{{ .Values.common.s3.accessKey }}"
 ```
 
@@ -141,17 +159,17 @@ catalog:
 
 ```yaml
 spec:
-  project: iceberg                 # AppProject (разрешение)
+  project: core                    # AppProject = common.name
   source:
     repoURL: <helm-repo или OCI-путь>
     chart: <имя чарта>             # обязательно и для OCI (валидация ArgoCD)
     targetRevision: <версия>
     helm:
-      releaseName: ...
+      releaseName: <name>-<chart>   # core.prefixed
       values: |...                  # из values/<chart>.yaml + оверлей
   destination:
     server: https://kubernetes.default.svc
-    namespace: core
+    namespace: core                # = common.name
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=true, ServerSideApply=true]
@@ -305,9 +323,10 @@ myService:
 
 ```yaml
 # values/my-service.yaml — копия values.yaml чарта my-service 1.2.3
-namespace: {{ .Values.common.namespace }}
+# Префикс экземпляра — хелпером: <name>-my-service.
+fullnameOverride: "{{ include "core.prefixed" (list . "my-service") }}"
 s3:
-  endpoint: {{ .Values.common.s3.endpoint }}
+  endpoint: {{ include "core.s3Endpoint" . }}
   accessKeyId: "{{ .Values.common.s3.accessKey }}"
   secretAccessKey: "{{ .Values.common.s3.secretKey }}"
 imagePullSecrets:
@@ -332,14 +351,15 @@ imagePullSecrets:
 
 ### Шаг 4. Создать `core/templates/my-service-app.yaml`
 
-Скопируйте по образцу `seaweedfs-app.yaml`. Источник, версия, releaseName и
-`syncPolicy` задаются здесь литералами:
+Скопируйте по образцу `seaweedfs-app.yaml`. Источник, версия и `syncPolicy`
+задаются здесь литералами, а имя Application/releaseName и namespace — через
+хелперы `core.prefixed` / `core.name`:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: my-service
+  name: {{ include "core.prefixed" (list . "my-service") }}
   namespace: {{ include "argocd.controlNamespace" . }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"   # после seaweedfs и iceberg
@@ -348,18 +368,18 @@ metadata:
     # и Application застрянет в Terminating.
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: {{ .Values.common.project }}
+  project: {{ include "core.name" . }}
   source:
     repoURL: https://charts.example.com
     chart: my-service
     targetRevision: 1.2.3
     helm:
-      releaseName: my-service
+      releaseName: {{ include "core.prefixed" (list . "my-service") }}
       values: |-
 {{ include "argocd.my-service.values" . | indent 8 }}
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ .Values.common.namespace }}
+    namespace: {{ include "core.name" . }}
   syncPolicy:
     automated:
       prune: true

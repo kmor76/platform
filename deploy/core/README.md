@@ -13,6 +13,9 @@ Values каждого дочернего чарта лежат в **отдель
 Всё, что управляет развёртыванием (источник, версия, releaseName,
 `syncPolicy`), задано в манифестах `templates/*-app.yaml`.
 
+Имена ниже — для экземпляра с `common.name: core`. Для другого экземпляра
+перед именем появляется его `common.name` (например `core2-seaweedfs`).
+
 | Приложение | Источник | Версия | Values | Где задан источник |
 |---|---|---|---|---|
 | `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.1` | `values/iceberg-metastore.yaml` | `templates/iceberg-metastore-app.yaml` |
@@ -23,35 +26,40 @@ Values каждого дочернего чарта лежат в **отдель
 | `oauth2-proxy` | `https://oauth2-proxy.github.io/manifests` (chart `oauth2-proxy`) | `10.7.4` | `values/oauth2-proxy.yaml` | `templates/oauth2-proxy-app.yaml` |
 | `apisix` | `https://apache.github.io/apisix-helm-chart` (chart `apisix`) | `3.1.0` | `values/apisix.yaml` | `templates/apisix-app.yaml` |
 
-Что рендерит чарт:
+Что рендерит чарт (имена — с префиксом `common.name`):
 
-- `Namespace` (по умолчанию `core`);
-- `AppProject` (разрешённые источники и destination; `sourceRepos: "*"`);
-- `Application` с автоматическим синком (`prune`, `selfHeal`): базово шесть —
-  `seaweedfs`, `openldap` и `keycloak-postgresql` — sync-wave 1,
-  `keycloak` и `iceberg-metastore` — sync-wave 2, `apisix` — sync-wave 3; при
-  `common.gateway.enabled: true` добавляется `oauth2-proxy` — sync-wave 3;
-  при `common.apisix.enabled: false` Application `apisix` не создаётся;
-- OPA-сервер `opa` (Deployment/Service/ConfigMap, sync-wave 2) — raw-манифесты
-  в `templates/opa/opa.yaml`, политика в `files/opa/iceberg.rego` (только при
-  `common.apisix.enabled: true`); проверяет JWT Keycloak и группы;
-- демо-сервис `gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
+- `Namespace` (= `common.name`);
+- `AppProject` (= `common.name`; разрешённые источники и destination,
+  `sourceRepos: "*"`);
+- `Application` `<name>-*` с автоматическим синком (`prune`, `selfHeal`):
+  базово шесть — `<name>-seaweedfs`, `<name>-openldap` и
+  `<name>-keycloak-postgresql` — sync-wave 1, `<name>-keycloak` и
+  `<name>-iceberg-metastore` — sync-wave 2, `<name>-apisix` — sync-wave 3; при
+  `common.gateway.enabled: true` добавляется `<name>-oauth2-proxy` — sync-wave 3;
+  при `common.apisix.enabled: false` Application `<name>-apisix` не создаётся;
+- OPA-сервер `<name>-opa` (Deployment/Service/ConfigMap, sync-wave 2) —
+  raw-манифесты в `templates/opa/opa.yaml`, политика в
+  `files/opa/iceberg.rego` (только при `common.apisix.enabled: true`);
+  проверяет JWT Keycloak и группы;
+- демо-сервис `<name>-gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
   raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway
   (только при включённом gateway).
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
-- `StatefulSet` `openldap` — сам каталог;
-- `Deployment` `openldap-phpldapadmin` + `Service` `openldap-phpldapadmin:80`
-  — веб-панель phpLDAPadmin (`phpldapadmin.enabled: true` в
-  `values/openldap.yaml`). Наружу не публикуется: доступ через port-forward.
-  Подчарт жёстко задаёт адрес сервера как `<release>.<namespace>`
-  (`openldap.core`) и StartTLS (`tls: true`, порт 389), поэтому панель
-  обязана жить в том же namespace, что и каталог.
+- `StatefulSet` `<name>-openldap` — сам каталог;
+- `Deployment` `<name>-openldap-phpldapadmin` + `Service`
+  `<name>-openldap-phpldapadmin:80` — веб-панель phpLDAPadmin
+  (`phpldapadmin.enabled: true` в `values/openldap.yaml`). Наружу не
+  публикуется: доступ через port-forward. Подчарт жёстко задаёт адрес сервера
+  как `<release>.<namespace>` (`core-openldap.core` для экземпляра `core`) и
+  StartTLS (`tls: true`, порт 389), поэтому панель обязана жить в том же
+  namespace, что и каталог; при префиксе release'а адрес подхватывается
+  автоматически.
 
 Внутри `keycloak` (chart `keycloakx`) дополнительно создаётся:
 
-- `Secret` `keycloak-realm-import` с файлом `platform-realm.json` — описание
+- `Secret` `<name>-keycloak-realm-import` с файлом `platform-realm.json` — описание
   realm `platform`, в котором включена **LDAP-пользовательская федерация** на
   OpenLDAP. Secret монтируется в `/opt/keycloak/data/import`, Keycloak
   стартует с `--import-realm` и импортирует конфигурацию при первом запуске.
@@ -74,6 +82,7 @@ deploy/core/
 │   └── apisix.yaml                # values чарта apisix (gateway + OPA-плагин)
 ├── values.example.yaml            # пример оверлея с реальными значениями
 ├── values.local.yaml              # локальный оверлей (НЕ в git)
+├── values.<name>.local.yaml       # оверлеи доп. экземпляров (НЕ в git)
 ├── files/
 │   ├── openldap/
 │   │   └── directory.ldif         # демо-каталог: 4 группы + 4 пользователя (tpl, шаблон)
@@ -87,7 +96,7 @@ deploy/core/
 │   ├── keycloak-ensure-iceberg-client.sh
 │   └── sync-child-values.sh
 └── templates/
-    ├── _helpers.tpl               # рендер values/<chart>.yaml + оверлей
+    ├── _helpers.tpl               # core.name/core.prefixed/core.host/* + рендер values
     ├── namespace.yaml
     ├── project.yaml               # sourceRepos: "*"
     ├── seaweedfs-app.yaml         # repoURL/chart/targetRevision/releaseName/syncPolicy
@@ -123,9 +132,17 @@ oauth2-proxy в требуемом формате (32 байта base64url),
 
 Единственный источник для того, что действительно общее:
 
+- **name** — имя экземпляра: namespace, имя AppProject, префикс имён
+  Application/release'ов и публичных хостов. Должно быть уникальным в
+  кластере; DNS-label, максимум 24 символа (валидируется хелпером `core.name`);
+- **domain** — домен публичных Ingress-хостов `<name>-<service>.<domain>`;
+- **hosts** — необязательные явные override'ы хостов (`demoHost`,
+  `keycloakHost`, `icebergHost`) для реального DNS;
 - **S3** (`accessKey`, `secretKey`, `bucket`, `region`, `endpoint`) —
   используются SeaweedFS (`s3.credentials.admin`, `s3.createBuckets`) и
-  Iceberg (`catalog.s3.*`, `catalog.warehouse = s3://<bucket>/warehouse`);
+  Iceberg (`catalog.s3.*`, `catalog.warehouse = s3://<bucket>/warehouse`).
+  `endpoint` по умолчанию пуст: Iceberg ходит в S3-шлюз этого экземпляра
+  (`http://<name>-seaweedfs-s3:8333`); задавайте его только для внешнего S3;
 - **imagePullSecret** — `iceberg-metastore` (`imagePullSecrets`) и
   `seaweedfs` (`global.imagePullSecrets`); остальные чарты тянут публичные
   образы;
@@ -133,21 +150,21 @@ oauth2-proxy в требуемом формате (32 байта base64url),
 - **openldap** (`domain`, `serviceName`, `adminPassword`, `configPassword`,
   `storageSize`) — чарт `openldap-stack-ha` (включая встроенную веб-панель
   phpLDAPadmin). `serviceName` — адрес каталога для LDAP-провайдера Keycloak;
+  пусто -> `<name>-openldap`;
 - **keycloak** (`realm`, `adminUser`, `adminPassword`, `database`, `dbUser`,
   `dbPassword`, `storageSize`) — чарты `keycloakx` и `postgres` для Keycloak.
   `realm` — realm с LDAP-федерацией (имя файла импорта тоже собирается из него);
-- **gateway** (`enabled`, `host`, `keycloakHost`, `httpPort`, `clientId`,
-  `clientSecret`, `cookieSecret`, `allowedGroups`) — OIDC-gateway: чарт
-  `oauth2-proxy` (issuer/redirect/секреты), Ingress Keycloak
-  (`values/keycloak.yaml`) и демо-сервис (`templates/demo/`). `host` —
-  публичный адрес демо и callback'а, `keycloakHost` — публичный адрес Keycloak
-  (из него собирается issuer);
-- **apisix** (`enabled`, `host`, `path`, `ingress.enabled`, `opa.image.*`) —
-  gateway перед `iceberg-metastore`: чарт `apisix` (standalone-маршрут,
-  Ingress через ingress-nginx) и raw-манифесты OPA (`templates/opa/opa.yaml`).
-  `host` — публичный хост Ingress, `path` — префикс Iceberg REST API (`/v1`);
-- **demo** (`enabled`, `image.*`) — демо-сервис за gateway;
-- **namespace**, **project**.
+- **gateway** (`enabled`, `httpPort`, `clientId`, `clientSecret`,
+  `cookieSecret`, `allowedGroups`) — OIDC-gateway: чарт `oauth2-proxy`
+  (issuer/redirect/секреты), Ingress Keycloak (`values/keycloak.yaml`) и
+  демо-сервис (`templates/demo/`). Публичные хосты не задаются: они
+  собираются из `common.domain` как `<name>-demo.<domain>` (callback) и
+  `<name>-keycloak.<domain>` (issuer) либо берутся из `common.hosts.*`;
+- **apisix** (`enabled`, `path`, `ingress.enabled`, `opa.image.*`) — gateway
+  перед `iceberg-metastore`: чарт `apisix` (standalone-маршрут, Ingress через
+  ingress-nginx) и raw-манифесты OPA (`templates/opa/opa.yaml`). Публичный
+  хост — `<name>-iceberg.<domain>`, `path` — префикс Iceberg REST API (`/v1`);
+- **demo** (`enabled`, `image.*`) — демо-сервис за gateway.
 
 Всё остальное (образ и тег iceberg, PVC-размеры SeaweedFS, PostgreSQL) —
 в файлах соответствующих дочерних чартов, потому что это не общие значения.
@@ -182,11 +199,11 @@ APISIX. Оверлей накладывается поверх отрендер�
    `https://codecentric.github.io/helm-charts`,
    `https://groundhog2k.github.io/helm-charts`,
    `https://apache.github.io/apisix-helm-chart`.
-4. В namespace (`core`) создан Secret `regcred` для pull приватного
-   образа `iceberg-rest`:
+4. В namespace экземпляра (`<name>`) создан Secret `regcred` для pull
+   приватного образа `iceberg-rest`:
    ```bash
-   kubectl create ns core
-   kubectl -n core create secret docker-registry regcred \
+   kubectl create ns <name>
+   kubectl -n <name> create secret docker-registry regcred \
      --docker-server=registry.gitflic.ru \
      --docker-username=<логин> \
      --docker-password=<транспортный токен>
@@ -200,7 +217,7 @@ APISIX. Оверлей накладывается поверх отрендер�
 ```bash
 # 1. Оверлей с реальными значениями (НЕ коммитить)
 cp deploy/core/values.example.yaml deploy/core/values.local.yaml
-$EDITOR deploy/core/values.local.yaml   # s3 ключи, pg-пароль
+$EDITOR deploy/core/values.local.yaml   # common.name/domain, s3 ключи, pg-пароль
 
 # 2. Проверка
 helm lint deploy/core
@@ -213,6 +230,49 @@ helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
 `path` = `deploy/core`, `type` = `helm`, и то же значение `values`.
+
+### Несколько экземпляров одновременно (в т.ч. из разных веток)
+
+Экземпляр полностью задаётся `common.name`: он же namespace, имя AppProject,
+префикс Application/release'ов и публичных хостов. Поэтому второй экземпляр —
+это просто второй root-Application:
+
+```bash
+# core-umbrella из master -> namespace core   (common.name: core)
+argocd app create core-umbrella \
+  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --path deploy/core --revision master \
+  --dest-server https://kubernetes.default.svc \
+  --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
+  --values-literal-file deploy/core/values.core.local.yaml
+
+# core2-umbrella из ветки feat/... -> namespace core2   (common.name: core2)
+argocd app create core2-umbrella \
+  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --path deploy/core --revision feat/my-branch \
+  --dest-server https://kubernetes.default.svc \
+  --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
+  --values-literal-file deploy/core/values.core2.local.yaml
+```
+
+`common.name` задаётся **в файле** values (`values.core2.local.yaml`), а не
+флагом `--helm-set`: root-приложение получает его через `valuesObject`, и
+значения файла и флага не расходятся.
+
+`values.<name>.local.yaml` — тот же формат, что `values.local.yaml`, но с
+другим `common.name`. **Требование:** ветка, указанная в `--revision`, должна
+содержать уже переработанный чарт (`common.name`); иначе она отрендерит
+старые жёсткие имена и столкнётся с первым экземпляром.
+
+Проверка изоляции двух экземпляров без кластера:
+
+```bash
+helm template a deploy/core -f values.core.local.yaml  > /tmp/a.yaml
+helm template b deploy/core -f values.core2.local.yaml > /tmp/b.yaml
+# имена Application/Namespace/хостов не должны пересекаться
+grep -E '^  (name|namespace): ' /tmp/a.yaml | sort -u
+grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
+```
 
 > **`valuesObject` root-приложения — снимок.** ArgoCD хранит переданные при
 > создании значения в `spec.source.helm.valuesObject`; правки
@@ -228,7 +288,7 @@ helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 > Без этого флага (и без `metadata.finalizers` в манифесте, если создаёте
 > `kubectl apply`) `kubectl delete app core-umbrella` удалит только сам
 > объект Application. Подробности и порядок ручной очистки —
-> `DEPLOYMENT.md`, раздел «Удаление приложений `core`».
+> `DEPLOYMENT.md`, раздел «Удаление экземпляра».
 
 > **Миграция 0.1.0 → 0.2.0.** `common.postgres.*`,
 > `common.seaweedfsStorage.*` и `icebergMetastore.image.*` удалены. Пароль
@@ -242,6 +302,19 @@ helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 > из `values.yaml` — они перенесены в `templates/*-app.yaml`. Если вы
 > переопределяли версию чарта или syncPolicy через `values.local.yaml`,
 > правьте теперь манифесты соответствующих `Application`.
+>
+> **Миграция 0.12.0 → 0.13.0 (breaking, multi-instance).**
+> `common.namespace` и `common.project` заменены на `common.name`;
+> `common.gateway.host`, `common.gateway.keycloakHost` и `common.apisix.host`
+> удалены — хосты вычисляются из `common.domain` как
+> `<name>-<service>.<domain>` (override — `common.hosts.*`).
+> `common.s3.endpoint` и `common.openldap.serviceName` по умолчанию пусты и
+> выводятся из `common.name`. **Следствие:** у существующего экземпляра
+> переименовываются все release'ы и ресурсы (`seaweedfs` → `core-seaweedfs`
+> и т.д.), поэтому ArgoCD пересоздаст StatefulSet'ы вместе с PVC — данные
+> (SeaweedFS, Keycloak/PostgreSQL, LDAP, Iceberg PostgreSQL) не переносятся.
+> Для чистого перехода: удалить root-приложение и namespace, затем развернуть
+> заново (см. `DEPLOYMENT.md`, «Переход на 0.13.0»).
 
 ArgoCD сам синкает приложения; порядок обеспечивается sync-wave.
 
@@ -268,43 +341,43 @@ ArgoCD сам синкает приложения; порядок обеспеч
 ## Проверка после синка
 
 ```bash
-kubectl -n core get pods
-kubectl -n core get svc iceberg-metastore seaweedfs-s3 apisix-gateway opa
-kubectl -n core get ingress
+kubectl -n <name> get pods
+kubectl -n <name> get svc <name>-iceberg-metastore <name>-seaweedfs-s3 <name>-apisix-gateway <name>-opa
+kubectl -n <name> get ingress
 
 # REST API метастора напрямую
-kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
+kubectl -n <name> port-forward svc/<name>-iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 
 # Iceberg REST API через APISIX (внутри кластера; нужен bearer-токен)
-kubectl -n core port-forward svc/apisix-gateway 9080:80 &
+kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
 TOKEN="$(curl -s -X POST \
-  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
 curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
 curl -s -H "Authorization: Bearer ${TOKEN}" \
-  http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+  http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config
 
 # OPA: политика разрешает GET /v1/config при валидном токене и группе
-kubectl -n core port-forward svc/opa 8181:8181 &
+kubectl -n <name> port-forward svc/<name>-opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
   -H 'Content-Type: application/json' \
   -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
 
 # Каталог LDAP (bind администратором; пароль — common.openldap.adminPassword)
-kubectl -n core port-forward svc/openldap 389:389 &
+kubectl -n <name> port-forward svc/<name>-openldap 389:389 &
 ldapsearch -x -H ldap://localhost:389 -D "cn=admin,dc=<domain>,dc=<tld>" -w '<пароль>' -b "dc=<domain>,dc=<tld>"
 
-# Веб-панель каталога (phpLDAPadmin, сервис openldap-phpldapadmin:80)
-kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80 &
+# Веб-панель каталога (phpLDAPadmin, сервис <name>-openldap-phpldapadmin:80)
+kubectl -n <name> port-forward svc/<name>-openldap-phpldapadmin 8080:80 &
 # затем http://localhost:8080/ — вход: DN "cn=admin,dc=<domain>,dc=<tld>"
 # и пароль common.openldap.adminPassword
 
-# Keycloak (сервис keycloak-http, внутри — порт 80)
-kubectl -n core port-forward svc/keycloak-http 8080:80 &
+# Keycloak (сервис <name>-keycloak-http, внутри — порт 80)
+kubectl -n <name> port-forward svc/<name>-keycloak-http 8080:80 &
 curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 
 # LDAP-федерация: пользователь каталога должен получить токен Keycloak.
@@ -323,7 +396,7 @@ Realm `platform` (имя — `common.keycloak.realm`) создаётся при 
 Keycloak из `files/keycloak/platform-realm.json`. В нём объявлен
 LDAP-провайдер `openldap`:
 
-- адрес — `ldap://<common.openldap.serviceName>:389`;
+- адрес — `ldap://<name>-openldap:389` (`common.openldap.serviceName`, по умолчанию префикс экземпляра);
 - bind — `cn=admin,dc=...` с паролем `common.openldap.adminPassword`;
 - пользователи — `ou=users,dc=...` (атрибут логина `uid`, UUID `entryUUID`);
 - группы — `groupOfNames` в `ou=groups,dc=...` (по одному `member`);
@@ -352,12 +425,12 @@ LDAP-провайдер `openldap`:
 
 ```
 браузер ─► ingress-nginx (NodePort 30080)
-             ├─ <host>/        ─► gateway-demo (http-https-echo)
-             │    auth-url    ─► oauth2-proxy /oauth2/auth
-             │                    нет сессии → 302 на /oauth2/start
-             ├─ <host>/oauth2/* ─► oauth2-proxy:80
-             │                    OIDC → http://<keycloakHost>:<httpPort>/realms/<realm>
-             └─ <keycloakHost>/* ─► keycloak-http:80 (логин, admin console)
+             ├─ <name>-demo.<domain>/      ─► <name>-gateway-demo (http-https-echo)
+             │    auth-url                 ─► <name>-oauth2-proxy /oauth2/auth
+             │                                 нет сессии → 302 на /oauth2/start
+             ├─ <name>-demo.<domain>/oauth2/* ─► <name>-oauth2-proxy:80
+             │                                 OIDC → http://<name>-keycloak.<domain>:<httpPort>/realms/<realm>
+             └─ <name>-keycloak.<domain>/*  ─► <name>-keycloak-http:80 (логин, admin console)
 ```
 
 `oauth2-proxy` (chart `10.7.4`, образ `v7.15.6`) запущен в режиме
@@ -372,8 +445,8 @@ LDAP-провайдер `openldap`:
 
 | Ключ | Назначение |
 |---|---|
-| `host` | публичный хост демо и `redirect_uri` (`http://<host>:<httpPort>/oauth2/callback`) |
-| `keycloakHost` | публичный хост Keycloak; из него собирается OIDC issuer |
+| `host` (вычисляется) | публичный хост демо и `redirect_uri` (`http://<name>-demo.<domain>:<httpPort>/oauth2/callback`); override — `common.hosts.demoHost` |
+| `keycloakHost` (вычисляется) | публичный хост Keycloak; из него собирается OIDC issuer; override — `common.hosts.keycloakHost` |
 | `httpPort` | публичный порт ingress-nginx (`30080` — NodePort 80) |
 | `clientId` / `clientSecret` | OIDC-клиент `gateway` в realm `platform` |
 | `cookieSecret` | `--cookie-secret` oauth2-proxy; генерируется `deploy/core/scripts/gen-cookie-secret.sh` (32 байта base64url) |
@@ -381,28 +454,30 @@ LDAP-провайдер `openldap`:
 
 Хосты должны резолвиться и снаружи, и изнутри кластера: `oauth2-proxy` тянет
 discovery по публичному issuer. Для доступа по IP без DNS удобно nip.io:
-`demo.<IP-ноды>.nip.io` / `keycloak.<IP-ноды>.nip.io`.
+`common.domain: <IP-ноды>.nip.io` даёт `<name>-demo.<IP>.nip.io` и
+`<name>-keycloak.<IP>.nip.io`.
 
 Проверка:
 
 ```bash
 # 1. issuer через ingress (должен совпасть с oidc-issuer-url)
-curl -s http://keycloak.<IP>.nip.io:30080/realms/platform/.well-known/openid-configuration | jq .issuer
+curl -s http://<name>-keycloak.<IP>.nip.io:30080/realms/platform/.well-known/openid-configuration | jq .issuer
 
 # 2. без сессии демо отдаёт 302 на Keycloak
-curl -si http://demo.<IP>.nip.io:30080/ | head -5
+curl -si http://<name>-demo.<IP>.nip.io:30080/ | head -5
 
 # 3. вход пользователем каталога и запрос с cookie (демо вернёт заголовки)
 curl -sc /tmp/c.jar -s -o /dev/null \
-  "http://demo.<IP>.nip.io:30080/oauth2/start?rd=%2F"
-curl -sb /tmp/c.jar http://demo.<IP>.nip.io:30080/ | jq '.headers'
+  "http://<name>-demo.<IP>.nip.io:30080/oauth2/start?rd=%2F"
+curl -sb /tmp/c.jar http://<name>-demo.<IP>.nip.io:30080/ | jq '.headers'
 # ожидаемо в headers: X-Auth-Request-Preferred-Username: tenant-member,
 #                      X-Auth-Request-User: f:<provider-id>:tenant-member,
 #                      X-Auth-Request-Email: tenant-member@<domain>,
 #                      X-Auth-Request-Groups: tenant-consumer,tenant-member
 ```
 
-> Для интерактивной проверки проще открыть `http://demo.<IP>.nip.io:30080/` в
+> Для интерактивной проверки проще открыть
+> `http://<name>-demo.<IP>.nip.io:30080/` в
 > браузере: он уйдёт на страницу логина Keycloak, после входа вернётся на демо.
 
 Ограничения:
@@ -416,7 +491,7 @@ curl -sb /tmp/c.jar http://demo.<IP>.nip.io:30080/ | jq '.headers'
   потому что приходит из каталога. Включайте флаг осознанно.
 - **`auth-url` идёт на Service, не на публичный хост.** `auth-url` —
   внутренний subrequest nginx: он обращается к
-  `oauth2-proxy.<namespace>.svc.cluster.local`, потому что порт 80 на IP ноды
+  `<name>-oauth2-proxy.<name>.svc.cluster.local`, потому что порт 80 на IP ноды
   не слушается (NodePort — 30080). `auth-signin`, наоборот, браузерный адрес и
   содержит публичный порт.
 - **`whitelist-domain` задан с `:*`.** Редирект после логина приходит с портом
@@ -441,11 +516,11 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 
 ```
 клиент ─► ingress-nginx (NodePort 30080)
-            └─ <common.apisix.host>/v1/* ─► Service apisix-gateway:80
+            └─ <name>-iceberg.<domain>/v1/* ─► Service <name>-apisix-gateway:80
                                               └─ APISIX (route /v1/*)
-                                                   ├─ плагин opa ─► Service opa:8181
+                                                   ├─ плагин opa ─► Service <name>-opa:8181
                                                    │                  (политика iceberg.rego)
-                                                   └─ upstream ───► iceberg-metastore:8181
+                                                   └─ upstream ───► <name>-iceberg-metastore:8181
 ```
 
 Что настраивается:
@@ -453,29 +528,30 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | Ключ | Назначение |
 |---|---|
 | `common.apisix.enabled` | включить Application `apisix` и raw-манифесты OPA |
-| `common.apisix.host` | публичный хост Ingress (`iceberg.<IP>.nip.io`); обязателен при включённом Ingress |
+| `common.domain` | домен публичных хостов; для APISIX даёт `<name>-iceberg.<domain>` (override — `common.hosts.icebergHost`); обязателен при включённом Ingress |
 | `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
 | `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
 | `common.apisix.opa.image.*` | образ OPA-сервера |
 | `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `false`; в `values.local.yaml` — `true`) |
-| `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.gateway.*` и `common.keycloak.realm` |
-| `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний `keycloak-http` Service |
+| `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.domain` и `common.keycloak.realm` |
+| `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний Service `<name>-keycloak-http` |
 | `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |
 | `common.apisix.opa.auth.clientId` | ожидаемый `azp` и clientId Keycloak (`iceberg`) |
 
 Маршрут APISIX (`apisix.deployment.standalone.config`) проксирует только
-`/v1/*` на `iceberg-metastore.<namespace>.svc.cluster.local:8181` и вызывает
-плагин `opa` с `host: http://opa.<namespace>.svc.cluster.local:8181` и
+`/v1/*` на `<name>-iceberg-metastore.<name>.svc.cluster.local:8181` и вызывает
+плагин `opa` с `host: http://<name>-opa.<name>.svc.cluster.local:8181` и
 `policy: iceberg`.
 
 OPA-сервер — raw-манифесты `templates/opa/opa.yaml`:
-`Deployment`/`Service` `opa`, политика монтируется из ConfigMap `opa-policy`
+`Deployment`/`Service` `<name>-opa`, политика монтируется из ConfigMap
+`<name>-opa-policy`
 (файл `files/opa/iceberg.rego`). Плагин APISIX обращается к
 `/v1/data/iceberg` и ожидает объект с полем `allow`.
 
 OPA запускается с `--set decision_logs.console=true`: каждое решение
 (`input` + `result`: `allow`/`reason`/`status_code`) печатается в stdout пода.
-Смотреть: `kubectl -n core logs deploy/opa` (или `logs -f`). Это удобный способ
+Смотреть: `kubectl -n <name> logs deploy/<name>-opa` (или `logs -f`). Это удобный способ
 разобрать живой 401/403 от APISIX. **В `input` попадает заголовок
 `authorization` в открытом виде** (полный JWT), поэтому в продакшене логи
 включайте только вместе с маскировкой (`decision_logs.mask_decision`).
@@ -506,38 +582,38 @@ ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
 
 ```bash
 # Поды и сервисы
-kubectl -n core get pods | grep -E 'apisix|opa'
-kubectl -n core get svc apisix-gateway opa
-kubectl -n core get ingress apisix
+kubectl -n <name> get pods | grep -E 'apisix|opa'
+kubectl -n <name> get svc <name>-apisix-gateway <name>-opa
+kubectl -n <name> get ingress <name>-apisix
 
 # Решения OPA по живому трафику (decision_logs.console=true в templates/opa/opa.yaml)
-kubectl -n core logs -f deploy/opa
+kubectl -n <name> logs -f deploy/<name>-opa
 
 # Токен Keycloak (tenant-member)
 TOKEN="$(curl -s -X POST \
-  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=tenant-member -d password=tenant-member \
   | jq -r .access_token)"
 
 # Через ingress-nginx
 curl -s -H "Authorization: Bearer ${TOKEN}" \
-  http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+  http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config
 
 # Без токена — 401
-curl -si http://<common.apisix.host>:<common.gateway.httpPort>/v1/config | head -5
+curl -si http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config | head -5
 
 # tenant-consumer на POST — 403
 CONSUMER_TOKEN="$(curl -s -X POST \
-  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=tenant-consumer -d password=tenant-consumer \
   | jq -r .access_token)"
 curl -si -X POST -H "Authorization: Bearer ${CONSUMER_TOKEN}" \
-  http://<common.apisix.host>:<common.gateway.httpPort>/v1/namespaces | head -5
+  http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/namespaces | head -5
 
 # OPA напрямую: headers должны быть внутри input
-kubectl -n core port-forward svc/opa 8181:8181 &
+kubectl -n <name> port-forward svc/<name>-opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
   -H 'Content-Type: application/json' \
   -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
@@ -558,8 +634,9 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 Ограничения:
 
 - **Один standalone-релиз APISIX на namespace.** Чарт создаёт ConfigMap с
-  фиксированным именем `apisix.yaml`, поэтому второй такой релиз в `core`
-  конфликтует.
+  фиксированным именем `apisix.yaml`, поэтому второй standalone-релиз APISIX в
+  одном namespace конфликтует. Разные экземпляры core живут в разных
+  namespace, поэтому друг другу не мешают.
 - **Admin API выключен** (`apisix.admin.enabled: false`): маршруты меняются
   только через Git/standalone-конфиг. Admin-ключи в `values/apisix.yaml` —
   стабильные заглушки, чтобы ArgoCD не генерировал новый Secret на каждом

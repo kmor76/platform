@@ -2,11 +2,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: oauth2-proxy
+  name: {{ include "core.prefixed" (list . "oauth2-proxy") }}
   namespace: {{ include "argocd.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: iceberg
+    app.kubernetes.io/part-of: core-umbrella
   annotations:
     # После Keycloak (wave 2): gateway проверяет сессии через realm
     # common.keycloak.realm и тянет OIDC discovery при старте.
@@ -16,7 +16,7 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   # Разрешающий проект (deploy/core/templates/project.yaml).
-  project: {{ .Values.common.project }}
+  project: {{ include "core.name" . }}
 
   # Источник: публичный Helm-репозиторий oauth2-proxy.
   # Источник, версия и releaseName заданы здесь, а не в values.yaml.
@@ -26,7 +26,7 @@ spec:
     # 10.7.4 — oauth2-proxy 7.15.6 (образ quay.io/oauth2-proxy/oauth2-proxy).
     targetRevision: 10.7.4
     helm:
-      releaseName: oauth2-proxy
+      releaseName: {{ include "core.prefixed" (list . "oauth2-proxy") }}
       # Значения: values/oauth2-proxy.yaml (структура чарта) + оверлей
       # gateway.values (см. templates/_helpers.tpl).
       values: |-
@@ -34,7 +34,7 @@ spec:
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ .Values.common.namespace }}
+    namespace: {{ include "core.name" . }}
 
   syncPolicy:
     automated:

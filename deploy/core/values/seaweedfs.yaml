@@ -208,7 +208,10 @@ master:
   #  logs:
   #    type: "emptyDir"
   logs:
-    type: "hostPath"
+    # LOCAL: emptyDir вместо hostPath. Логи не нужны между рестартами, а
+    # hostPath /storage/logs/seaweedfs/<component> общий для всех экземпляров
+    # core на одной ноде — второй экземпляр писал бы в тот же каталог.
+    type: "emptyDir"
     size: ""
     storageClass: ""
     hostPathPrefix: /storage
@@ -837,7 +840,10 @@ filer:
   #  logs:
   #    type: "emptyDir"
   logs:
-    type: "hostPath"
+    # LOCAL: emptyDir вместо hostPath. Логи не нужны между рестартами, а
+    # hostPath /storage/logs/seaweedfs/<component> общий для всех экземпляров
+    # core на одной ноде — второй экземпляр писал бы в тот же каталог.
+    type: "emptyDir"
     size: ""
     storageClass: ""
     hostPathPrefix: /storage
@@ -1281,7 +1287,10 @@ s3:
   #  logs:
   #    type: "emptyDir"
   logs:
-    type: "hostPath"
+    # LOCAL: emptyDir вместо hostPath. Логи не нужны между рестартами, а
+    # hostPath /storage/logs/seaweedfs/<component> общий для всех экземпляров
+    # core на одной ноде — второй экземпляр писал бы в тот же каталог.
+    type: "emptyDir"
     size: ""
     storageClass: ""
     hostPathPrefix: /storage
@@ -1489,7 +1498,10 @@ sftp:
   containerSecurityContext: {}
 
   logs:
-    type: "hostPath"
+    # LOCAL: emptyDir вместо hostPath. SFTP выключен (enabled: false), а
+    # hostPath /storage/logs/seaweedfs/sftp общий для всех экземпляров core на
+    # одной ноде — второй экземпляр писал бы в тот же каталог.
+    type: "emptyDir"
     hostPathPrefix: /storage
 
   extraEnvironmentVars: {}

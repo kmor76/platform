@@ -1,11 +1,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: seaweedfs
+  name: {{ include "core.prefixed" (list . "seaweedfs") }}
   namespace: {{ include "argocd.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: iceberg
+    app.kubernetes.io/part-of: core-umbrella
   annotations:
     # S3-шлюз поднимается первым (wave 1), затем метастор (wave 2).
     argocd.argoproj.io/sync-wave: "1"
@@ -17,7 +17,7 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   # Разрешающий проект (deploy/core/templates/project.yaml).
-  project: {{ .Values.common.project }}
+  project: {{ include "core.name" . }}
 
   # Источник: публичный Helm-репозиторий SeaweedFS.
   # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
@@ -29,7 +29,7 @@ spec:
     # (для 4.54.0 тег 4.54 ещё не опубликован).
     targetRevision: 4.53.0
     helm:
-      releaseName: seaweedfs
+      releaseName: {{ include "core.prefixed" (list . "seaweedfs") }}
       # Значения: values/seaweedfs.yaml (структура чарта) + оверлей
       # seaweedfs.values (см. templates/_helpers.tpl).
       values: |-
@@ -37,7 +37,7 @@ spec:
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ .Values.common.namespace }}
+    namespace: {{ include "core.name" . }}
 
   syncPolicy:
     automated:

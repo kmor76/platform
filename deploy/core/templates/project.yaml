@@ -1,10 +1,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: {{ .Values.common.project }}
+  name: {{ include "core.name" . }}
   namespace: {{ include "argocd.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
 spec:
   # Разрешённые источники чартов.
   # Источники и версии заданы в templates/<chart>-app.yaml, поэтому здесь не
@@ -13,11 +14,11 @@ spec:
   sourceRepos:
     - "*"
 
-  # Разрешённые destination: только указанный namespace кластера.
+  # Разрешённые destination: только namespace этого экземпляра.
   destinations:
     - name: in-cluster
       server: https://kubernetes.default.svc
-      namespace: {{ .Values.common.namespace }}
+      namespace: {{ include "core.name" . }}
 
   # Cluster-scoped ресурсы разрешаем для всех дочерних чартов сразу: чарт
   # keycloakx при serviceAccount.allowReadPods=true создаёт ClusterRole /

@@ -1,6 +1,10 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ .Values.common.namespace }}
+  # Namespace экземпляра: равен common.name.
+  name: {{ include "core.name" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
+    # Помогает находить ресурсы конкретного экземпляра:
+    #   kubectl get ns -l core.platform/instance=core2
+    core.platform/instance: {{ include "core.name" . }}

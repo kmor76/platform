@@ -29,10 +29,10 @@
 # =============================================================================
 
 # Optionally override the fully qualified name
-# LOCAL: фиксируем имя release'а — на него завязаны database.hostname (сервис
-# keycloak-postgresql) и сервис keycloak-http. Обновляется вместе с releaseName
-# в templates/keycloak-app.yaml.
-fullnameOverride: keycloak
+# LOCAL: имя release'а с префиксом экземпляра (core.prefixed "keycloak").
+# На него завязаны database.hostname (<name>-keycloak-postgresql) и сервис
+# <name>-keycloak-http (см. хелпер core.svc / files/opa/iceberg.rego).
+fullnameOverride: "{{ include "core.prefixed" (list . "keycloak") }}"
 
 # Optionally override the name
 nameOverride: ""
@@ -223,7 +223,7 @@ resources:
 extraVolumes: |
   - name: realm-import
     secret:
-      secretName: keycloak-realm-import
+      secretName: "{{ include "core.prefixed" (list . "keycloak-realm-import") }}"
 
 # Add volume claim templates to the StatefulSet, e. g. for dynamic provisioning
 volumeClaimTemplates: ""
@@ -400,12 +400,13 @@ httpRoute:
             value: '/admin'
 
 ingress:
-  # LOCAL: публикуем Keycloak через ingress-nginx на common.gateway.keycloakHost.
-  # Обязательно для OIDC: oauth2-proxy ходит в discovery по публичному issuer
-  # (http://<keycloakHost>:<httpPort>/realms/<realm>), а браузер — на страницу
-  # логина и обратно на callback gateway. Путь — корень: Keycloak живёт от /,
-  # без префикса /auth (http.relativePath: "/").
-  enabled: {{ if and .Values.common.gateway.enabled .Values.common.gateway.keycloakHost (not (contains "CHANGE_ME" .Values.common.gateway.keycloakHost)) }}true{{ else }}false{{ end }}
+  # LOCAL: публикуем Keycloak через ingress-nginx на <name>-keycloak.<domain>
+  # (core.keycloakHost). Обязательно для OIDC: oauth2-proxy ходит в discovery по
+  # публичному issuer (http://<keycloakHost>:<httpPort>/realms/<realm>), а
+  # браузер — на страницу логина и обратно на callback gateway. Путь — корень:
+  # Keycloak живёт от /, без префикса /auth (http.relativePath: "/").
+  # Требует common.domain (или common.hosts.keycloakHost) — см. core.host.
+  enabled: {{ if and .Values.common.gateway.enabled (include "core.keycloakHost" .) }}true{{ else }}false{{ end }}
   # The name of the Ingress Class associated with this ingress
   ingressClassName: nginx
   # The Service port targeted by the Ingress
@@ -424,8 +425,8 @@ ingress:
   rules:
     -
       # Ingress host
-      # LOCAL: публичный адрес Keycloak (common.gateway.keycloakHost).
-      host: {{ .Values.common.gateway.keycloakHost | quote }}
+      # LOCAL: публичный адрес Keycloak (<name>-keycloak.<domain>).
+      host: {{ include "core.keycloakHost" . | quote }}
       # Paths for the host
       paths:
         - path: /
@@ -546,9 +547,10 @@ database:
   # Чарт передаёт vendor прямо в KC_DB, поэтому значение — postgres, а не
   # postgresql. hostname = service чарта postgres (см. fullnameOverride там).
   vendor: postgres
-  # LOCAL: имя release'а чарта keycloak-postgresql (= fullnameOverride в
-  # values/keycloak-postgresql.yaml и releaseName в ключевом манифесте).
-  hostname: keycloak-postgresql
+  # LOCAL: имя release'а чарта keycloak-postgresql с префиксом экземпляра
+  # (= fullnameOverride в values/keycloak-postgresql.yaml и releaseName в
+  # templates/keycloak-postgresql-app.yaml).
+  hostname: "{{ include "core.prefixed" (list . "keycloak-postgresql") }}"
   port: 5432
   # LOCAL: БД/пользователь/пароль — из common.keycloak.*.
   database: "{{ .Values.common.keycloak.database }}"

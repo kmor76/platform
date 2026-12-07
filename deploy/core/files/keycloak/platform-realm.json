@@ -3,8 +3,8 @@ Realm Keycloak с LDAP-пользовательской федерацией н�
 
 Файл рендерится через `tpl` в контексте umbrella-чарта (см. secrets.realm-import
 в values/keycloak.yaml), поэтому здесь доступны .Values.common.*. Копируется в
-Secret keycloak-realm-import и монтируется в /opt/keycloak/data/import; Keycloak
-импортирует его при старте с `--import-realm`.
+Secret <name>-keycloak-realm-import и монтируется в /opt/keycloak/data/import;
+Keycloak импортирует его при старте с `--import-realm`.
 
 Важно: имя файла в Secret должно быть <realm>-realm.json, иначе Keycloak его не
 подхватит (в values/keycloak.yaml имя собирается из common.keycloak.realm).
@@ -16,7 +16,7 @@ Secret keycloak-realm-import и монтируется в /opt/keycloak/data/imp
 (изменения в каталоге видны не позже чем через минуту).
 
 Клиент gateway (OIDC-gateway из deploy/core) объявлен в "clients": confidential,
- authorization code flow, redirect_uri = http://<common.gateway.host>:<httpPort>/oauth2/callback,
+ authorization code flow, redirect_uri = http://<name>-demo.<domain>:<httpPort>/oauth2/callback,
  secret = common.gateway.clientSecret. Импорт realm одноразовый, поэтому на уже
  существующем стенде клиента создают/обновляют вручную — команда в DEPLOYMENT.md
  ("Клиент Keycloak для gateway").
@@ -33,7 +33,17 @@ HTTP-запросы; none просто убирает эту двусмысле�
 {{- $ldap := .Values.common.openldap -}}
 {{- /* platform.local -> dc=platform,dc=local */ -}}
 {{- $baseDn := printf "dc=%s" $ldap.domain | replace "." ",dc=" -}}
-{{- $ldapUrl := printf "ldap://%s:389" (required "common.openldap.serviceName is required" $ldap.serviceName) -}}
+{{- $ldapService := $ldap.serviceName | default (include "core.prefixed" (list . "openldap")) -}}
+{{- $ldapUrl := printf "ldap://%s:389" $ldapService -}}
+{{- /*
+Публичный origin gateway (http://<name>-demo.<domain>:<httpPort>). Без
+common.domain (публикация выключена) клиент остаётся без redirectUris/webOrigins
+— импорт realm не ломается, а клиент просто не используется.
+*/ -}}
+{{- $gatewayOrigin := "" -}}
+{{- if include "core.demoHost" . -}}
+{{- $gatewayOrigin = printf "http://%s:%v" (include "core.demoHost" .) .Values.common.gateway.httpPort -}}
+{{- end -}}
 {
   "realm": {{ .Values.common.keycloak.realm | toJson }},
   "enabled": true,
@@ -55,13 +65,17 @@ HTTP-запросы; none просто убирает эту двусмысле�
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
       "redirectUris": [
-        {{ printf "http://%s:%v/oauth2/callback" .Values.common.gateway.host .Values.common.gateway.httpPort | toJson }}
+{{- if $gatewayOrigin }}
+        {{ printf "%s/oauth2/callback" $gatewayOrigin | toJson }}
+{{- end }}
       ],
       "webOrigins": [
-        {{ printf "http://%s:%v" .Values.common.gateway.host .Values.common.gateway.httpPort | toJson }}
+{{- if $gatewayOrigin }}
+        {{ $gatewayOrigin | toJson }}
+{{- end }}
       ],
       "attributes": {
-        "post.logout.redirect.uris": {{ printf "http://%s:%v/*" .Values.common.gateway.host .Values.common.gateway.httpPort | toJson }}
+        "post.logout.redirect.uris": {{ if $gatewayOrigin }}{{ printf "%s/*" $gatewayOrigin | toJson }}{{ else }}""{{ end }}
       },
       "defaultClientScopes": [
         "basic",

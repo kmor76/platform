@@ -156,7 +156,7 @@ spark = (
     SparkSession.builder
     .config("spark.sql.catalog.iceberg", "org.apache.iceberg.spark.SparkCatalog")
     .config("spark.sql.catalog.iceberg.type", "rest")
-    .config("spark.sql.catalog.iceberg.uri", "http://apisix-gateway.core.svc.cluster.local")
+    .config("spark.sql.catalog.iceberg.uri", "http://core-apisix-gateway.core.svc.cluster.local")
     .config("spark.sql.catalog.iceberg.rest.auth.type", "oauth2")
     .config("spark.sql.catalog.iceberg.token", TOKEN)
     # client_credentials-refresh у публичного клиента не работает
@@ -170,7 +170,7 @@ spark = (
 
 * **iss.** Keycloak с `KC_HOSTNAME_STRICT=false` собирает `iss` из `Host` запроса,
   а OPA ждёт `http://<gateway.keycloakHost>:<gateway.httpPort>/realms/<realm>`.
-  Токен, полученный по внутреннему `keycloak-http.core.svc.cluster.local`, даст
+  Токен, полученный по внутреннему `core-keycloak-http.core.svc.cluster.local`, даст
   другой `iss` и `401`.
 * **Группы.** `*-member` — чтение и запись, `*-consumer` — только чтение
   (`files/opa/iceberg.rego`).

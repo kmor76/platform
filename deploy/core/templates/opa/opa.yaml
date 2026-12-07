@@ -2,24 +2,25 @@
 # OPA-сервер для APISIX-плагина `opa`.
 #
 # APISIX (см. templates/apisix-app.yaml и values/apisix.yaml) вызывает
-# http://opa:<namespace>.svc.cluster.local:8181/v1/data/iceberg на каждый
+# http://<name>-opa.<name>.svc.cluster.local:8181/v1/data/iceberg на каждый
 # запрос к Iceberg REST API. Политика лежит в files/opa/iceberg.rego и
 # монтируется в под из ConfigMap.
 #
 # Готового «просто OPA-сервер» чарта в проекте нет, поэтому используются
 # raw-манифесты (как templates/demo/gateway-demo.yaml). Всё включается вместе
-# с common.apisix.enabled.
+# с common.apisix.enabled. Имена объектов префиксуются common.name, как и у
+# остальных компонентов экземпляра.
 # =============================================================================
 {{- if .Values.common.apisix.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: opa-policy
-  namespace: {{ .Values.common.namespace }}
+  name: {{ include "core.prefixed" (list . "opa-policy") }}
+  namespace: {{ include "core.name" . }}
   labels:
-    app.kubernetes.io/name: opa
+    app.kubernetes.io/name: {{ include "core.prefixed" (list . "opa") }}
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: iceberg
+    app.kubernetes.io/part-of: core-umbrella
   annotations:
     # Раньше APISIX (wave 3): плагин opa должен найти политику сразу.
     argocd.argoproj.io/sync-wave: "2"
@@ -30,24 +31,24 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: opa
-  namespace: {{ .Values.common.namespace }}
+  name: {{ include "core.prefixed" (list . "opa") }}
+  namespace: {{ include "core.name" . }}
   labels:
-    app.kubernetes.io/name: opa
+    app.kubernetes.io/name: {{ include "core.prefixed" (list . "opa") }}
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: iceberg
+    app.kubernetes.io/part-of: core-umbrella
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: opa
+      app.kubernetes.io/name: {{ include "core.prefixed" (list . "opa") }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: opa
-        app.kubernetes.io/part-of: iceberg
+        app.kubernetes.io/name: {{ include "core.prefixed" (list . "opa") }}
+        app.kubernetes.io/part-of: core-umbrella
       annotations:
         # Перезапуск пода при изменении политики: ConfigMap сам по себе
         # не триггерит rollout.
@@ -70,7 +71,8 @@ spec:
             - --addr=:8181
             - --log-level=info
             # Каждое решение OPA (input + result: allow/reason/status_code)
-            # печатается в stdout пода — смотреть: kubectl -n <ns> logs deploy/opa.
+            # печатается в stdout пода — смотреть:
+            # kubectl -n <name> logs deploy/<name>-opa.
             # Удобно для разбора 401/403 по живому трафику APISIX.
             # ВНИМАНИЕ: в input попадает заголовок authorization в открытом
             # виде (полный JWT). Для продакшена включайте только с маскировкой
@@ -120,25 +122,25 @@ spec:
       volumes:
         - name: policies
           configMap:
-            name: opa-policy
+            name: {{ include "core.prefixed" (list . "opa-policy") }}
         - name: tmp
           emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: opa
-  namespace: {{ .Values.common.namespace }}
+  name: {{ include "core.prefixed" (list . "opa") }}
+  namespace: {{ include "core.name" . }}
   labels:
-    app.kubernetes.io/name: opa
+    app.kubernetes.io/name: {{ include "core.prefixed" (list . "opa") }}
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: iceberg
+    app.kubernetes.io/part-of: core-umbrella
   annotations:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: opa
+    app.kubernetes.io/name: {{ include "core.prefixed" (list . "opa") }}
   ports:
     - name: http
       port: 8181
