@@ -15,7 +15,12 @@
 #     уже есть org.apache.iceberg.aws.s3.S3FileIO (нативный S3-клиент Iceberg);
 #   * AWS SDK v2 (bundle + url-connection-client) — runtime-классы software.
 #     amazon.awssdk, которые нужны S3FileIO для работы с S3-совместимым
-#     warehouse (SeaweedFS из deploy/core). Hadoop S3A-клиент не используем.
+#     warehouse (SeaweedFS из deploy/core). Hadoop S3A-клиент не используем;
+#   * Dremio AuthManager for Apache Iceberg — альтернативный OAuth2 AuthManager,
+#     который умеет обновлять access-token через refresh_token grant (штатный
+#     OAuth2Manager Iceberg умеет только client_credentials/token exchange).
+#     Нужен для каталога за APISIX/OPA с JWT Keycloak: см.
+#     examples/iceberg-rest-jwt-authmgr.ipynb.
 # ==============================================================================
 
 ARG BASE_IMAGE=quay.io/jupyterhub/k8s-singleuser-sample:4.3.5
@@ -28,6 +33,8 @@ ARG ICEBERG_VERSION=1.12.0
 ARG SPARK_MAJOR=3.5
 # AWS SDK v2, против которого собран Iceberg 1.12.0 (awssdk-bom=2.54.17)
 ARG AWSSDK_VERSION=2.54.17
+# Dremio AuthManager for Apache Iceberg (uber-jar, зависимости зашэйдены).
+ARG AUTHMGR_VERSION=1.3.0
 
 ENV JAVA_VERSION=17
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
@@ -69,10 +76,26 @@ RUN SPARK_JARS_DIR="$(python3 -c 'import os, pyspark; print(os.path.join(os.path
       "${M2_BASE}/software/amazon/awssdk/bundle/${AWSSDK_VERSION}/bundle-${AWSSDK_VERSION}.jar" \
  && curl -fsSL -o "${SPARK_JARS_DIR}/url-connection-client-${AWSSDK_VERSION}.jar" \
       "${M2_BASE}/software/amazon/awssdk/url-connection-client/${AWSSDK_VERSION}/url-connection-client-${AWSSDK_VERSION}.jar" \
+ # Dremio AuthManager: OAuth2 AuthManager с обновлением access-token через
+ # refresh_token grant (см. examples/iceberg-rest-jwt-authmgr.ipynb).
+ # org.apache.iceberg и Apache HttpClient в бандл не входят (excluded) —
+ # берутся из iceberg-spark-runtime; nimbus/smallrye зашэйдены.
+ && curl -fsSL -o "${SPARK_JARS_DIR}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" \
+      "${M2_BASE}/com/dremio/iceberg/authmgr/authmgr-oauth2-runtime/${AUTHMGR_VERSION}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" \
  && ls -1 "${SPARK_JARS_DIR}"
 
 # ---------- Проверка ----------------------------------------------------------
 RUN python3 -c "import pyspark, pyiceberg; print('pyspark', pyspark.__version__); print('pyiceberg', pyiceberg.__version__)"
+# AuthManager должен реально резолвиться из jars/ (иначе ошибка всплывёт только в ноутбуке).
+RUN SPARK_JARS_DIR="$(python3 -c 'import os, pyspark; print(os.path.join(os.path.dirname(pyspark.__file__), "jars"))')" \
+ && python3 - "${SPARK_JARS_DIR}/authmgr-oauth2-runtime-${AUTHMGR_VERSION}.jar" <<'PY'
+import sys, zipfile
+jar = sys.argv[1]
+with zipfile.ZipFile(jar) as z:
+    name = "com/dremio/iceberg/authmgr/oauth2/OAuth2Manager.class"
+    assert name in z.namelist(), f"{name} not found in {jar}"
+print("authmgr OK:", jar)
+PY
 
 # Назад к обычному пользователю (задаёт базовый образ).
 USER ${NB_USER}
