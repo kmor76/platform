@@ -81,8 +81,8 @@ deploy/core/
 │   ├── oauth2-proxy.yaml          # values чарта oauth2-proxy (OIDC-gateway)
 │   └── apisix.yaml                # values чарта apisix (gateway + OPA-плагин)
 ├── values.example.yaml            # пример оверлея с реальными значениями
-├── values.local.yaml              # локальный оверлей (НЕ в git)
-├── values.<name>.local.yaml       # оверлеи доп. экземпляров (НЕ в git)
+├── values.local.yaml              # оверлей экземпляра core (в git)
+├── values.<name>.local.yaml       # оверлеи доп. экземпляров (в git)
 ├── files/
 │   ├── openldap/
 │   │   └── directory.ldif         # демо-каталог: 4 группы + 4 пользователя (tpl, шаблон)

@@ -301,8 +301,10 @@ Ingress без реального хоста бессмысленен. Хост 
 - `deploy/core/templates/demo/gateway-demo.yaml` — демо-сервис за gateway
   (raw Deployment/Service/Ingress).
 
-> **Важно:** `values.local.yaml` содержит секреты — **не коммитить** в git.
-> Рекомендуется добавить в `.gitignore` строку `deploy/core/values.local.yaml`.
+> **Важно:** `values.local.yaml` содержит секреты dev-стенда и **хранится в
+> git** (как и `values.<name>.local.yaml`): root-приложению он нужен
+> постоянно. Для реального стенда секреты держите вне git (Sealed Secrets,
+> External Secrets, отдельный приватный репозиторий).
 >
 > **Миграция 0.1.0 → 0.2.0:** ключи `common.postgres.*`,
 > `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
@@ -355,7 +357,7 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
   --name <repo> --username <логин> --password '<токен или SSH-ключ>'
 
 # 2. Создать root-приложение (app-of-apps).
-#    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
+#    values.local.yaml (с секретами) передаётся через
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
 #    --set-finalizer вешает на Application финализатор

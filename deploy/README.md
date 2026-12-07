@@ -199,7 +199,7 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 | Значение | Где править |
 |---|---|
 | Namespace, storageClass, imagePullSecret | `common.*` в `core/values.yaml` |
-| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`core/values.local.yaml`** (не в git) |
+| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`core/values.local.yaml`** |
 | Версии чартов, releaseName, `syncPolicy` | `core/templates/<chart>-app.yaml` |
 | Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `core/values/iceberg-metastore.yaml` |
 | Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `core/values/seaweedfs.yaml` |
@@ -227,7 +227,7 @@ cd deploy/core
 #    deploy/core/values/apisix.yaml              — APISIX/OPA-плагин
 #    deploy/core/files/opa/iceberg.rego          — политика OPA
 #    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
-#    deploy/core/values.local.yaml               — секреты (не в git)
+#    deploy/core/values.local.yaml               — секреты (в git, dev-стенд)
 $EDITOR values.yaml
 $EDITOR values/iceberg-metastore.yaml
 $EDITOR values/seaweedfs.yaml
