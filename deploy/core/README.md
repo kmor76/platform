@@ -473,6 +473,13 @@ OPA-сервер — raw-манифесты `templates/opa/opa.yaml`:
 (файл `files/opa/iceberg.rego`). Плагин APISIX обращается к
 `/v1/data/iceberg` и ожидает объект с полем `allow`.
 
+OPA запускается с `--set decision_logs.console=true`: каждое решение
+(`input` + `result`: `allow`/`reason`/`status_code`) печатается в stdout пода.
+Смотреть: `kubectl -n core logs deploy/opa` (или `logs -f`). Это удобный способ
+разобрать живой 401/403 от APISIX. **В `input` попадает заголовок
+`authorization` в открытом виде** (полный JWT), поэтому в продакшене логи
+включайте только вместе с маскировкой (`decision_logs.mask_decision`).
+
 Политика `files/opa/iceberg.rego` требует **JWT Keycloak**:
 
 - токен берётся из `Authorization: Bearer <jwt>`;
@@ -502,6 +509,9 @@ ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
 kubectl -n core get pods | grep -E 'apisix|opa'
 kubectl -n core get svc apisix-gateway opa
 kubectl -n core get ingress apisix
+
+# Решения OPA по живому трафику (decision_logs.console=true в templates/opa/opa.yaml)
+kubectl -n core logs -f deploy/opa
 
 # Токен Keycloak (tenant-member)
 TOKEN="$(curl -s -X POST \
@@ -568,6 +578,10 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
   `scripts/keycloak-ensure-iceberg-client.sh`.
 - **Изменение политики OPA** подхватывается после rollout пода `opa`;
   Deployment содержит checksum-аннотацию политики.
+- **Decision logs пишут JWT в лог.** `decision_logs.console=true` печатает
+  `input` целиком, включая `authorization: Bearer <jwt>` в открытом виде.
+  На dev-стенде это осознанный компромисс ради отладки; в продакшене включайте
+  только с маскировкой (`decision_logs.mask_decision`) или не включайте вовсе.
 - **Ingress-nginx должен быть установлен заранее** — umbrella-чарт его не
   разворачивает.
 

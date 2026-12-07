@@ -69,6 +69,14 @@ spec:
             - --server
             - --addr=:8181
             - --log-level=info
+            # Каждое решение OPA (input + result: allow/reason/status_code)
+            # печатается в stdout пода — смотреть: kubectl -n <ns> logs deploy/opa.
+            # Удобно для разбора 401/403 по живому трафику APISIX.
+            # ВНИМАНИЕ: в input попадает заголовок authorization в открытом
+            # виде (полный JWT). Для продакшена включайте только с маскировкой
+            # через decision_logs.mask_decision.
+            - --set
+            - decision_logs.console=true
             # Указываем конкретный файл, а не каталог: ConfigMap-том содержит
             # служебные symlink'и (..data, ..2026_...), и OPA загрузил бы
             # политику несколько раз.
