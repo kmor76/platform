@@ -14,10 +14,11 @@
 | `pyiceberg` (pip) | Python-клиент Iceberg | 0.12.0 |
 | `iceberg-spark-runtime-3.5_2.12` | интеграция Iceberg (REST-catalog) со Spark; внутри — `org.apache.iceberg.aws.s3.S3FileIO` | 1.12.0 |
 | `software.amazon.awssdk:bundle` + `url-connection-client` | AWS SDK v2 — runtime для нативного S3-клиента Iceberg (`S3FileIO`) | 2.54.17 |
+| `authmgr-oauth2-runtime` | [Dremio AuthManager for Apache Iceberg](https://github.com/dremio/iceberg-auth-manager) — OAuth2 AuthManager с обновлением токена через `refresh_token` grant | 1.3.0 |
 
-Iceberg-runtime и AWSS SDK v2 кладутся в `jars/` установленного pip-пакета
-`pyspark`, поэтому они попадают в classpath Spark автоматически — в коде ноутбука
-не нужен `--packages`. Для работы с S3 (SeaweedFS warehouse) используется
+Iceberg-runtime, AWSS SDK v2 и AuthManager кладутся в `jars/` установленного
+pip-пакета `pyspark`, поэтому они попадают в classpath Spark автоматически — в
+коде ноутбука не нужен `--packages`. Для работы с S3 (SeaweedFS warehouse) используется
 **нативный клиент Iceberg `S3FileIO`** (схема `s3://`, свойства каталога `s3.*`),
 а **не** Hadoop S3A — классы `hadoop-aws`/`aws-java-sdk` в образ не включены.
 
@@ -37,6 +38,7 @@ images/singleuser-pyspark-iceberg/
 └── examples/
     ├── iceberg-rest.ipynb      # пример: локальный Spark (local[*]) + Iceberg REST + S3FileIO
     ├── iceberg-rest-jwt.ipynb  # то же, но REST-каталог за APISIX/OPA: JWT Keycloak (password grant)
+    ├── iceberg-rest-jwt-authmgr.ipynb # JWT Keycloak + автообновление токена (Dremio AuthManager)
     ├── iceberg-rest-k8s.ipynb  # то же, но Spark в master=k8s:// (экзекьюторы — поды)
     └── spark-k8s-executor-template.yaml  # pod template экзекьютора для k8s-режима
 ```
@@ -70,9 +72,9 @@ images/singleuser-pyspark-iceberg/
 
 ```bash
 cd images/singleuser-pyspark-iceberg
-docker build -t registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.2.0 .
+docker build -t registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.3.0 .
 docker login registry.gitflic.ru            # понадобятся креды (см. ниже)
-docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.2.0
+docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.3.0
 ```
 
 > Реестр и имя образа должны совпадать с `singleuser.image.name` в
@@ -82,7 +84,7 @@ docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-icebe
 Проверить образ локально до пуша:
 
 ```bash
-docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.2.0 \
+docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.3.0 \
   python3 -c "import pyspark, pyiceberg; print(pyspark.__version__, pyiceberg.__version__)"
 ```
 
@@ -172,9 +174,63 @@ spark = (
   другой `iss` и `401`.
 * **Группы.** `*-member` — чтение и запись, `*-consumer` — только чтение
   (`files/opa/iceberg.rego`).
-* **TTL.** Access-token живёт `expires_in` (обычно 300 с). Refresh в Iceberg —
-  это `client_credentials`/token-exchange с `credential`, у публичного клиента
-  секрета нет, поэтому `token-refresh-enabled=false`, а по истечении токена
-  ноутбук перевыпускает его и пересоздаёт `SparkSession`.
+* **TTL.** Access-token живёт `expires_in` (обычно 300 с). Штатный
+  `OAuth2Manager` Iceberg обновлять пользовательский JWT не умеет (его refresh —
+  это `client_credentials`/token-exchange с `credential`, а клиент `iceberg`
+  публичный), поэтому в `iceberg-rest-jwt.ipynb` стоит `token-refresh-enabled=false`
+  и токен перевыпускается вручную. Если нужен автоматический refresh — см.
+  `iceberg-rest-jwt-authmgr.ipynb` и раздел ниже.
 * **S3 — мимо JWT.** APISIX/OPA защищают только REST API каталога; файлы идут в
   SeaweedFS через `S3FileIO` со своими ключами.
+
+## JWT Keycloak + автообновление токена (Dremio AuthManager)
+
+Если `SparkSession` должна жить дольше access-token (типичный случай: модель
+обучается часами, а токен живёт 5 минут), используйте
+`examples/iceberg-rest-jwt-authmgr.ipynb`. Вместо статического `token` там
+подключается `com.dremio.iceberg.authmgr.oauth2.OAuth2Manager`:
+
+```python
+spark = (
+    SparkSession.builder
+    .config("spark.sql.catalog.iceberg", "org.apache.iceberg.spark.SparkCatalog")
+    .config("spark.sql.catalog.iceberg.type", "rest")
+    .config("spark.sql.catalog.iceberg.uri", ICEBERG_REST_URI)
+    # --- Авторизация: Dremio AuthManager ---------------------------------
+    .config("spark.sql.catalog.iceberg.rest.auth.type",
+            "com.dremio.iceberg.authmgr.oauth2.OAuth2Manager")
+    # issuer → discovery token endpoint; он же задаёт ожидаемый iss токена
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.issuer-url", KEYCLOAK_ISSUER)
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.grant-type", "password")
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.client-id", "iceberg")
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.client-auth", "none")
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.resource-owner.username", USERNAME)
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.resource-owner.password", PASSWORD)
+    # без scope groups в токене не будет claim groups → OPA вернёт 401
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.scope", "openid email profile groups")
+    .config("spark.sql.catalog.iceberg.rest.auth.oauth2.token-refresh.enabled", "true")
+    # ... warehouse/S3FileIO/s3.*/client.region — как в обычном примере
+    .getOrCreate()
+)
+```
+
+Почему именно Dremio AuthManager:
+
+* первый токен — **password grant** (публичный клиент `iceberg`, `client-auth=none`);
+* дальше — **refresh_token grant** за `safety-window` (10 с) до истечения;
+* если refresh-токен истёк/отозван — **сам откатывается на password grant**;
+* транзиентные ошибки refresh ретраятся с backoff и учётом `Retry-After`;
+* claim `groups`/`aud`/`azp`/`iss` после refresh сохраняются, так что OPA
+  продолжает пропускать запросы.
+
+Полезные свойства (значения по умолчанию):
+
+| Свойство (`...rest.auth.oauth2.`) | Default | Что делает |
+|---|---|---|
+| `token-refresh.safety-window` | `PT10S` | за сколько до `exp` обновлять токен |
+| `token-refresh.idle-timeout` | `PT30S` | сколько держать токен свежим после последней активности |
+| `token-refresh.max-retries` | `3` | ретраи транзиентных ошибок refresh |
+
+> **Секреты.** `resource-owner.username/password` попадают в конфиг Spark-сессии
+> (видно в Spark UI). Для прода — `smallrye.config.locations=/path/to/oauth2.properties`
+> (файл 0600) или env `REST_AUTH_OAUTH2_RESOURCE_OWNER_USERNAME/PASSWORD`.
