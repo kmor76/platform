@@ -233,7 +233,7 @@ common:
       auth:
         # По умолчанию выключена, чтобы upgrade не ломал существующих
         # клиентов без токена. Включается в values.local.yaml/values.example.yaml.
-        enabled: false
+        enabled: true
         # Issuer токена. Пусто -> собирается из common.domain,
         # common.gateway.httpPort и common.keycloak.realm.
         issuer: ""
