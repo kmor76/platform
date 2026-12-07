@@ -244,7 +244,7 @@ argocd app create core-umbrella \
   --path deploy/core --revision master \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
-  --values-literal-file deploy/core/values.core.local.yaml
+  --values-literal-file deploy/core/values.local.yaml
 
 # core2-umbrella из ветки feat/... -> namespace core2   (common.name: core2)
 argocd app create core2-umbrella \
@@ -267,7 +267,7 @@ argocd app create core2-umbrella \
 Проверка изоляции двух экземпляров без кластера:
 
 ```bash
-helm template a deploy/core -f values.core.local.yaml  > /tmp/a.yaml
+helm template a deploy/core -f values.local.yaml  > /tmp/a.yaml
 helm template b deploy/core -f values.core2.local.yaml > /tmp/b.yaml
 # имена Application/Namespace/хостов не должны пересекаться
 grep -E '^  (name|namespace): ' /tmp/a.yaml | sort -u

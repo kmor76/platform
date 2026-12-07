@@ -333,6 +333,11 @@ helm template . -f values.local.yaml > /tmp/umbrella.yaml
 helm template . -f values.local.yaml | kubectl apply -f -
 ```
 
+> При обновлении с версии < 0.13.0 старые Application (`seaweedfs`,
+> `openldap`, ...) останутся в кластере рядом с новыми (`<name>-seaweedfs`,
+> ...), потому что изменились имена. Удалите их (и старый namespace), см.
+> «Переход на 0.13.0».
+
 ArgoCD заметит новые `Application` и синканет их автоматически
 (порядок — через sync-wave: сначала wave 1 — SeaweedFS, OpenLDAP и PostgreSQL
 Keycloak, затем wave 2 — Keycloak, metastore и OPA, wave 3 — APISIX и
@@ -378,7 +383,9 @@ argocd app create core-umbrella \
 > отрендерит старые жёсткие имена и столкнётся с первым экземпляром:
 >
 > ```bash
-> cp deploy/core/values.core.local.yaml deploy/core/values.core2.local.yaml
+> # values.core.local.yaml = копия values.local.yaml (тот же экземпляр core,
+> # можно просто использовать values.local.yaml); для второго экземпляра:
+> cp deploy/core/values.local.yaml deploy/core/values.core2.local.yaml
 > $EDITOR deploy/core/values.core2.local.yaml   # common.name: core2 (+ свои секреты)
 >
 > argocd app create core2-umbrella \
