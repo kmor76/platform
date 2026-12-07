@@ -439,6 +439,12 @@ ingress:
   annotations:
     # LOCAL: стенд без TLS — не редиректим http -> https.
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    # LOCAL: oauth2-proxy на /oauth2/callback отдаёт Set-Cookie с сессией
+    # (id_token + refresh_token) — заголовок больше дефолтных 4k буфера
+    # ingress-nginx, и клиент получает 502 «upstream sent too big header».
+    # С запасом поднимаем буферы именно на этом Ingress.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    nginx.ingress.kubernetes.io/proxy-buffers-number: "4"
   # tls:
   # Secrets must be manually created in the namespace.
   # - secretName: chart-example-tls
