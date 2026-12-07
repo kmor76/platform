@@ -1,5 +1,2 @@
-# Локальные оверлеи с секретами (не коммитятся).
-# values.local.yaml              — экземпляр по умолчанию (core);
-# values.<name>.local.yaml       — дополнительные экземпляры (core2 и т.п.).
-values.local.yaml
-values.*.local.yaml
+# Локальные оверлеи экземпляров (values.local.yaml, values.<name>.local.yaml)
+# теперь хранятся в git вместе с секретами dev-стенда.
