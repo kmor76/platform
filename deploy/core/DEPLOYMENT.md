@@ -1063,6 +1063,13 @@ namespace не удалён).
   30080). Также убедитесь, что Ingress'ы `oauth2-proxy` и `gateway-demo`
   существуют (`kubectl -n <name> get ingress`), а сервис `<name>-oauth2-proxy` есть
   (`kubectl -n <name> get svc <name>-oauth2-proxy`).
+- **После логина `502 Bad Gateway` на `/oauth2/callback`, в логах ingress-nginx
+  `upstream sent too big header while reading response header`** — oauth2-proxy
+  отдаёт `Set-Cookie` с id_token и refresh_token, он не влезает в дефолтный
+  4k-буфер ingress-nginx. В `values/oauth2-proxy.yaml` для Ingress уже заданы
+  `proxy-buffer-size: 16k` и `proxy-buffers-number: 4`; если правили аннотации
+  сами — проверьте их на живом Ingress
+  (`kubectl -n <name> get ingress <name>-oauth2-proxy -o yaml`).
 - **Редирект после логина ведёт на `localhost`/неверный хост** — не совпали
   `--redirect-url` (собирается из `common.gateway.*`) и `redirectUris` клиента
   `gateway`. Обновите клиента командой из «Клиент Keycloak для gateway».
