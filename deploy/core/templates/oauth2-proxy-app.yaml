@@ -1,4 +1,12 @@
 {{- if .Values.common.gateway.enabled }}
+{{- /* oauth2-proxy тянет discovery по публичному issuer Keycloak, поэтому
+       нужны оба хоста: демо (callback) и Keycloak (issuer). */}}
+{{- if not (include "core.demoHost" .) }}
+{{- fail "common.domain (or common.hosts.demoHost) is required when common.gateway.enabled=true" }}
+{{- end }}
+{{- if not (include "core.keycloakHost" .) }}
+{{- fail "common.domain (or common.hosts.keycloakHost) is required when common.gateway.enabled=true" }}
+{{- end }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
