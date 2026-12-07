@@ -36,6 +36,7 @@ images/singleuser-pyspark-iceberg/
 ├── requirements.txt            # пинованные pip-зависимости (для справки)
 └── examples/
     ├── iceberg-rest.ipynb      # пример: локальный Spark (local[*]) + Iceberg REST + S3FileIO
+    ├── iceberg-rest-jwt.ipynb  # то же, но REST-каталог за APISIX/OPA: JWT Keycloak (password grant)
     ├── iceberg-rest-k8s.ipynb  # то же, но Spark в master=k8s:// (экзекьюторы — поды)
     └── spark-k8s-executor-template.yaml  # pod template экзекьютора для k8s-режима
 ```
@@ -129,3 +130,51 @@ spark.sql("SELECT * FROM iceberg.db.events").show()
 
 Endpoints/ключи — из конфигурации `deploy/core` (REST-метастор Iceberg и
 SeaweedFS S3). В примере они задаются из переменных окружения с дефолтами-заглушками.
+
+## JWT Keycloak (REST-каталог за APISIX/OPA)
+
+Если JWT-проверка включена (`common.apisix.opa.auth.enabled: true` в
+`deploy/core`), каталог доступен **только через APISIX** и каждый запрос к `/v1/*`
+должен нести `Authorization: Bearer <jwt>` от клиента `iceberg`. Прямой
+`iceberg-metastore:8181` токен не проверяет. Полный пример —
+`examples/iceberg-rest-jwt.ipynb`; ключевое:
+
+```python
+# 1. Токен: password grant, публичный адрес Keycloak (из него собирается iss,
+#    который сверяет OPA). client_id=iceberg, direct access grants включены.
+TOKEN = requests.post(
+    f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/token",
+    data={"grant_type": "password", "client_id": "iceberg",
+          "username": USERNAME, "password": PASSWORD,
+          "scope": "openid email profile groups"},
+).json()["access_token"]
+
+# 2. Каталог — URI APISIX (без /v1: Iceberg добавит сам) + свойства токена
+spark = (
+    SparkSession.builder
+    .config("spark.sql.catalog.iceberg", "org.apache.iceberg.spark.SparkCatalog")
+    .config("spark.sql.catalog.iceberg.type", "rest")
+    .config("spark.sql.catalog.iceberg.uri", "http://apisix-gateway.core.svc.cluster.local")
+    .config("spark.sql.catalog.iceberg.rest.auth.type", "oauth2")
+    .config("spark.sql.catalog.iceberg.token", TOKEN)
+    # client_credentials-refresh у публичного клиента не работает
+    .config("spark.sql.catalog.iceberg.token-refresh-enabled", "false")
+    # ... warehouse/S3FileIO/s3.*/client.region — как в обычном примере
+    .getOrCreate()
+)
+```
+
+Что нужно помнить:
+
+* **iss.** Keycloak с `KC_HOSTNAME_STRICT=false` собирает `iss` из `Host` запроса,
+  а OPA ждёт `http://<gateway.keycloakHost>:<gateway.httpPort>/realms/<realm>`.
+  Токен, полученный по внутреннему `keycloak-http.core.svc.cluster.local`, даст
+  другой `iss` и `401`.
+* **Группы.** `*-member` — чтение и запись, `*-consumer` — только чтение
+  (`files/opa/iceberg.rego`).
+* **TTL.** Access-token живёт `expires_in` (обычно 300 с). Refresh в Iceberg —
+  это `client_credentials`/token-exchange с `credential`, у публичного клиента
+  секрета нет, поэтому `token-refresh-enabled=false`, а по истечении токена
+  ноутбук перевыпускает его и пересоздаёт `SparkSession`.
+* **S3 — мимо JWT.** APISIX/OPA защищают только REST API каталога; файлы идут в
+  SeaweedFS через `S3FileIO` со своими ключами.
