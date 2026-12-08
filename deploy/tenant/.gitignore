@@ -1,4 +1,4 @@
-# Локальные оверлеи экземпляров с секретами (не коммитятся).
-# Один экземпляр = один файл values.<name>.local.yaml.
-values.local.yaml
+# values.local.yaml — локальный оверлей основного экземпляра (tenant),
+# коммитится вместе с dev-секретами, как deploy/core/values.local.yaml.
+# Дополнительные экземпляры (values.<name>.local.yaml) не коммитятся.
 values.*.local.yaml

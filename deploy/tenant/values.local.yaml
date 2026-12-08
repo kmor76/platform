@@ -1,0 +1,24 @@
+# -----------------------------------------------------------------------------
+# Локальный оверлей экземпляра tenant (dev-стенд, в git не коммитится).
+#
+#   helm template deploy/tenant -f deploy/tenant/values.local.yaml
+#   argocd app create tenant-umbrella ... --values-literal-file deploy/tenant/values.local.yaml
+#
+# proxySecretToken сгенерирован для этого экземпляра. При пересоздании можно
+# заменить на новую случайную hex-строку (openssl rand -hex 32).
+# -----------------------------------------------------------------------------
+common:
+  name: tenant
+  domain: 89.169.130.142.nip.io
+  hosts: {}
+  ingress:
+    enabled: true
+    className: nginx
+  storageClass: ""
+  imagePullSecret: regcred
+  jupyterhub:
+    proxySecretToken: 6177696a5739af550ca3574ede3682e6a60e7e3e20c58fc7e8f4065a8fff36d7
+
+# Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
+jupyterHub:
+  values: {}
