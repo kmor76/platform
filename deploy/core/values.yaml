@@ -1,6 +1,11 @@
 # =============================================================================
 # Umbrella chart (app-of-apps) для ArgoCD.
 #
+# Чарт можно развернуть НЕСКОЛЬКО раз в одном кластере: всё именование
+# (namespace, AppProject, Application, releaseName, ClusterIP-DNS и публичные
+# хосты) выводится из common.name + common.domain. Второй экземпляр — это
+# второй root-Application с другим common.name (см. DEPLOYMENT.md).
+#
 # Чарт рендерит шесть базовых ArgoCD Application, OPA raw-манифесты и
 # (опционально) oauth2-proxy/демо-сервис:
 #   seaweedfs           — S3-совместимый warehouse;
@@ -49,13 +54,31 @@
 # =============================================================================
 
 common:
-  # Namespace, куда деплоятся дочерние чарты (создаётся этим umbrella-чартом).
-  namespace: core
-  # Имя AppProject (создаётся этим umbrella-чартом).
-  project: core
+  # Имя экземпляра. Это одновременно:
+  #   * namespace, куда деплоятся дочерние чарты (создаётся этим чартом);
+  #   * имя AppProject и префикс имён Application (<name>-seaweedfs и т.д.);
+  #   * префикс releaseName дочерних чартов (<name>-keycloak, <name>-opa, ...),
+  #     то есть и ClusterIP-DNS: <name>-keycloak-http.<name>.svc.cluster.local;
+  #   * префикс публичных хостов: <name>-iceberg.<common.domain>.
+  # Два экземпляра с разными name не пересекаются ничем, поэтому один и тот
+  # же чарт можно развернуть в кластере несколько раз (в т.ч. из разных веток
+  # git — по одному root-Application на ветку, см. DEPLOYMENT.md).
+  # Допустимо: DNS-label ([a-z0-9-], начинается с буквы), максимум 24 символа.
+  name: core
+  # Домен для публичных Ingress-хостов: <name>-<service>.<domain>.
+  # Для доступа по IP без DNS удобно nip.io: 89.169.130.142.nip.io.
+  # Пусто -> хосты не собираются, публикация (gateway/apisix.ingress) должна
+  # быть выключена; при попытке включить её без домена рендер упадёт.
+  domain: ""
+  # Явные переопределения публичных хостов (если есть настоящий DNS).
+  # Пусто -> "<name>-<service>.<common.domain>", см. common.domain.
+  hosts: {}
+    # demoHost: core-demo.example.com
+    # keycloakHost: core-keycloak.example.com
+    # icebergHost: core-iceberg.example.com
   # Secret dockerconfigjson для pull приватного образа iceberg-rest.
   # Создайте заранее в namespace:
-  #   kubectl -n <namespace> create secret docker-registry regcred \
+  #   kubectl -n <name> create secret docker-registry regcred \
   #     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
   # Используется чартами, которым нужен приватный образ: iceberg
   # (imagePullSecrets) и seaweedfs (global.imagePullSecrets). Остальные чарты
@@ -75,18 +98,19 @@ common:
     # Iceberg использует его как s3://<bucket>/warehouse.
     bucket: lakehouse
     region: us-east-1
-    # ClusterIP сервиса S3-шлюза SeaweedFS (release seaweedfs -> сервис seaweedfs-s3).
-    # Если меняете releaseName в templates/seaweedfs-app.yaml — обновите endpoint.
-    endpoint: http://seaweedfs-s3:8333
+    # Эндпоинт S3 для iceberg-metastore. Пусто -> S3-шлюз SeaweedFS этого
+    # экземпляра: http://<name>-seaweedfs-s3:8333 (см. хелпер core.s3Endpoint).
+    # Задавайте явно только для внешнего S3/MinIO.
+    endpoint: ""
 
   # --- Каталог OpenLDAP ------------------------------------------------------
   # Параметры читает чарт openldap-stack-ha (values/openldap.yaml).
   openldap:
     # Суффикс каталога: LDAP_ROOT = dc=<domain>,dc=<tld> (например platform.local).
     domain: platform.local
-    # Имя Service каталога (= releaseName в templates/openldap-app.yaml).
+    # Имя Service каталога. Пусто -> <name>-openldap (releaseName чарта).
     # Keycloak ходит в каталог по ldap://<serviceName>:389.
-    serviceName: openldap
+    serviceName: ""
     # Пароль администратора каталога (cn=admin,<root>) и пароль config-админа
     # (cn=admin,cn=config). В git — плейсхолдеры, реальные значения — оверлей
     # values.local.yaml (common.openldap.adminPassword / configPassword).
@@ -124,17 +148,15 @@ common:
   # templates/demo/gateway-demo.yaml.
   gateway:
     # Включить gateway: Application oauth2-proxy + Ingress'ы демо-сервиса и
-    # Keycloak. По умолчанию false, потому что без реальных host/секретов
-    # (values.local.yaml) публикация бессмысленна. Включается в values.local.yaml.
+    # Keycloak. По умолчанию false, потому что без домена (common.domain)
+    # публикация бессмысленна. Включается в values.local.yaml.
     enabled: false
-    # Публичные хосты (без схемы). Подставляются в Ingress'ы, issuer и
-    # redirect_uri. Для доступа по IP без DNS удобно nip.io:
-    #   host:          demo.<IP-ноды>.nip.io
-    #   keycloakHost:  keycloak.<IP-ноды>.nip.io
-    # Должны резолвиться и снаружи, и изнутри кластера (oauth2-proxy тянет
-    # discovery по публичному адресу).
-    host: CHANGE_ME_DEMO_HOST
-    keycloakHost: CHANGE_ME_KEYCLOAK_HOST
+    # Публичные хосты не задаются здесь: они собираются из common.domain как
+    #   demo:     <name>-demo.<common.domain>
+    #   keycloak: <name>-keycloak.<common.domain>
+    # (или берутся из common.hosts.*, см. хелперы core.demoHost/core.keycloakHost).
+    # Хосты должны резолвиться и снаружи, и изнутри кластера: oauth2-proxy тянет
+    # discovery по публичному issuer Keycloak.
     # Публичный порт ingress-nginx (у нас Service NodePort 80:30080).
     # Попадает в issuer Keycloak, redirect_uri и redirect-url oauth2-proxy.
     httpPort: 30080
@@ -178,9 +200,8 @@ common:
     # apisix и raw-манифесты OPA; iceberg-metastore при этом остаётся доступен
     # напрямую внутри кластера.
     enabled: true
-    # Публичный хост для Ingress (без схемы). Для доступа по IP без DNS удобно
-    # nip.io: iceberg.<IP-ноды>.nip.io. Обязателен при ingress.enabled=true.
-    host: ""
+    # Публичный хост собирается из common.domain: <name>-iceberg.<common.domain>
+    # (или common.hosts.icebergHost, см. хелпер core.icebergHost).
     # Путь, который публикует ingress-nginx и проксирует APISIX. Iceberg REST
     # API живёт под /v1.
     path: /v1
@@ -210,14 +231,16 @@ common:
       # scripts/keycloak-ensure-iceberg-client.sh: realm JSON импортируется
       # только при первоначальном создании realm.
       auth:
-        # По умолчанию выключена, чтобы upgrade не ломал существующих
-        # клиентов без токена. Включается в values.local.yaml/values.example.yaml.
-        enabled: false
-        # Issuer токена. Пусто -> собирается из common.gateway.keycloakHost,
+        # Включена по умолчанию: REST API каталога за APISIX требует
+        # JWT Keycloak. Это осознанное breaking change для клиентов без
+        # токена — им нужно получить токен (см. README, раздел JWT).
+        # Выключить можно в values.local.yaml: common.apisix.opa.auth.enabled: false
+        enabled: true
+        # Issuer токена. Пусто -> собирается из common.domain,
         # common.gateway.httpPort и common.keycloak.realm.
         issuer: ""
-        # JWKS Keycloak. Пусто -> внутренний Service keycloak-http:
-        # http://keycloak-http.<namespace>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs
+        # JWKS Keycloak. Пусто -> внутренний Service этого экземпляра:
+        # http://<name>-keycloak-http.<name>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs
         jwksUrl: ""
         # Проверяемый audience токена (должен совпадать с audience mapper
         # клиента Iceberg в Keycloak).

@@ -4,11 +4,29 @@
 #
 #   helm template deploy/core -f values.local.yaml | kubectl apply -f -
 #
+# Второй экземпляр (например, из другой ветки) — отдельный файл
+# values.<name>.local.yaml с другим common.name:
+#
+#   deploy/core/values.core.local.yaml      # common.name: core
+#   deploy/core/values.core2.local.yaml     # common.name: core2
+#
 # Здесь задаются только общие значения (common.*) и оверлеи values дочерних
 # чартов. Дефолты самих чартов лежат в values/<chart>.yaml и повторяют
 # структуру их values.yaml.
 # -----------------------------------------------------------------------------
 common:
+  # Имя экземпляра: namespace + префикс Application/release'ов + префикс
+  # публичных хостов. Должно быть уникальным в кластере.
+  name: core
+  # Домен публичных Ingress-хостов: <name>-<service>.<domain>.
+  # Для доступа по IP без DNS удобно nip.io.
+  domain: 89.169.130.142.nip.io
+  # Явные override'ы хостов (необязательно; по умолчанию собираются из domain).
+  hosts: {}
+    # demoHost: core-demo.example.com
+    # keycloakHost: core-keycloak.example.com
+    # icebergHost: core-iceberg.example.com
+
   imagePullSecret: regcred
   storageClass: ""
 
@@ -18,15 +36,17 @@ common:
     secretKey: my-long-secret-key-32char-min                   # >= 8 символов
     bucket: lakehouse
     region: us-east-1
-    endpoint: http://seaweedfs-s3:8333
+    # Пусто -> S3-шлюз SeaweedFS этого экземпляра
+    # (http://<name>-seaweedfs-s3:8333). Задавайте только для внешнего S3.
+    endpoint: ""
 
   # --- Каталог OpenLDAP ------------------------------------------------------
   openldap:
     # LDAP_ROOT = dc=<domain>,dc=<tld>
     domain: platform.local
-    # Service каталога (= releaseName в templates/openldap-app.yaml);
+    # Service каталога; пусто -> <name>-openldap.
     # Keycloak подключается по ldap://<serviceName>:389.
-    serviceName: openldap
+    serviceName: ""
     adminPassword: strong-ldap-admin-password
     configPassword: strong-ldap-config-admin-password
     storageSize: 2Gi
@@ -47,11 +67,9 @@ common:
   # --- OIDC-gateway (oauth2-proxy + ingress-nginx) ---------------------------
   gateway:
     enabled: true
-    # Публичные хосты без схемы. <IP> — внешний IP ноды кластера; nip.io
-    # резолвит *.nip.io в этот IP. Должны резолвиться и снаружи, и изнутри
-    # кластера (oauth2-proxy тянет discovery по публичному issuer).
-    host: demo.89.169.130.142.nip.io
-    keycloakHost: keycloak.89.169.130.142.nip.io
+    # Публичные хосты НЕ задаются: они собираются из common.domain как
+    # <name>-demo.<domain> и <name>-keycloak.<domain>
+    # (или берутся из common.hosts.*).
     # Публичный порт ingress-nginx (NodePort 80:30080).
     httpPort: 30080
     clientId: gateway
@@ -73,16 +91,15 @@ common:
       tag: "43"
 
   # --- APISIX gateway перед iceberg-metastore --------------------------------
-  # APISIX проксирует Iceberg REST API на iceberg-metastore:8181 и вызывает
-  # OPA-плагин на каждый запрос. Внешний вход — через существующий
+  # APISIX проксирует Iceberg REST API на <name>-iceberg-metastore:8181 и
+  # вызывает OPA-плагин на каждый запрос. Внешний вход — через существующий
   # ingress-nginx (NodePort 30080), APISIX — ClusterIP.
   apisix:
     enabled: true
-    # Публичный хост для Ingress. <IP> — внешний IP ноды кластера; nip.io
-    # резолвит *.nip.io в этот IP.
-    host: iceberg.89.169.130.142.nip.io
+    # Публичный хост собирается из common.domain: <name>-iceberg.<domain>
+    # (или common.hosts.icebergHost).
     path: /v1
-    # Включить Ingress через ingress-nginx. Без реального host оставьте false.
+    # Включить Ingress через ingress-nginx. Требует common.domain.
     ingress:
       enabled: true
     # OPA-сервер (raw Deployment/Service/ConfigMap). Политика проверяет JWT
@@ -98,10 +115,10 @@ common:
       # клиента: scripts/keycloak-ensure-iceberg-client.sh.
       auth:
         enabled: true
-        # Пусто -> issuer собирается из common.gateway.keycloakHost,
+        # Пусто -> issuer собирается из <name>-keycloak.<domain>,
         # common.gateway.httpPort и common.keycloak.realm.
         issuer: ""
-        # Пусто -> внутренний keycloak-http Service в namespace core.
+        # Пусто -> внутренний Service <name>-keycloak-http в namespace экземпляра.
         jwksUrl: ""
         audience: iceberg
         clientId: iceberg

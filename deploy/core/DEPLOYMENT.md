@@ -185,11 +185,12 @@ argocd repo add https://apache.github.io/apisix-helm-chart --type helm --name ap
 ## Шаг 2. Создать Secret `regcred` для pull приватного образа
 
 Образ `iceberg-rest` (`registry.gitflic.ru/.../iceberg-rest:1.12.0`) приватный.
-Создайте dockerconfigjson-секрет **в целевом namespace** `core`:
+Создайте dockerconfigjson-секрет **в целевом namespace** — он равен
+`common.name` (для одного экземпляра удобно `core`, для второго `core2`):
 
 ```bash
-kubectl create ns core
-kubectl -n core create secret docker-registry regcred \
+kubectl create ns <name>
+kubectl -n <name> create secret docker-registry regcred \
   --docker-server=registry.gitflic.ru \
   --docker-username=<логин> \
   --docker-password=<транспортный токен>
@@ -221,10 +222,12 @@ Gateway по умолчанию выключен (`common.gateway.enabled: false
 без реальных хостов и секретов публиковать нечего. В `values.local.yaml`
 включите его (`enabled: true`) и заполните:
 
-- `common.gateway.host` — публичный хост демо-сервиса, например
-  `demo.<IP-ноды>.nip.io`;
-- `common.gateway.keycloakHost` — публичный хост Keycloak, например
-  `keycloak.<IP-ноды>.nip.io`;
+- `common.name` — имя экземпляра: namespace, имя AppProject и префикс имён
+  Application/release'ов (для одного экземпляра удобно `core`);
+- `common.domain` — домен публичных хостов, например `<IP-ноды>.nip.io`. Из
+  него вычисляются хосты демо-сервиса `<name>-demo.<domain>` и Keycloak
+  `<name>-keycloak.<domain>` (override — `common.hosts.demoHost` /
+  `common.hosts.keycloakHost`);
 - `common.gateway.httpPort` — публичный порт ingress-nginx (в этом кластере
   `30080`, NodePort сервиса ingress-nginx на порт 80);
 - `common.gateway.clientSecret` — секрет OIDC-клиента `gateway`; сгенерируйте
@@ -242,18 +245,21 @@ Ingress'ы).
 
 APISIX перед `iceberg-metastore` включён по умолчанию
 (`common.apisix.enabled: true`), но публикация через ingress-nginx — нет:
-Ingress без реального хоста бессмысленен. В `values.local.yaml` задайте:
+Ingress без реального хоста бессмысленен. Хост вычисляется из `common.domain`
+как `<name>-iceberg.<domain>` (или `common.hosts.icebergHost`). В
+`values.local.yaml` задайте:
 
-- `common.apisix.host` — публичный хост Iceberg REST API, например
-  `iceberg.<IP-ноды>.nip.io`;
+- `common.domain` — домен публичных хостов, например `<IP-ноды>.nip.io`
+  (тогда APISIX будет на `<name>-iceberg.<IP-ноды>.nip.io`);
 - `common.apisix.ingress.enabled: true` — создать Ingress через ingress-nginx;
-- `common.apisix.opa.auth.enabled: true` — включить JWT-проверку Keycloak и
-  группы (по умолчанию в чарте `false`, чтобы upgrade не ломал клиентов);
+- `common.apisix.opa.auth.enabled` — JWT-проверка Keycloak и группы. По
+  умолчанию в чарте **включена** (`true`); выключить можно явным `false`
+  (тогда каталог пускает запросы без токена, и `iss`/`groups` не проверяются);
 - при необходимости `common.apisix.path` (по умолчанию `/v1`),
   `common.apisix.opa.image.*` и `common.apisix.opa.auth.*`.
 
 Внутри кластера APISIX доступен и без Ingress:
-`http://apisix-gateway.core.svc.cluster.local/v1/config`.
+`http://<name>-apisix-gateway.<name>.svc.cluster.local/v1/config`.
 
 > `common.openldap.adminPassword` используется дважды: как пароль
 > администратора каталога и как `bindCredential` LDAP-провайдера Keycloak
@@ -296,8 +302,10 @@ Ingress без реального хоста бессмысленен. В `value
 - `deploy/core/templates/demo/gateway-demo.yaml` — демо-сервис за gateway
   (raw Deployment/Service/Ingress).
 
-> **Важно:** `values.local.yaml` содержит секреты — **не коммитить** в git.
-> Рекомендуется добавить в `.gitignore` строку `deploy/core/values.local.yaml`.
+> **Важно:** `values.local.yaml` содержит секреты dev-стенда и **хранится в
+> git** (как и `values.<name>.local.yaml`): root-приложению он нужен
+> постоянно. Для реального стенда секреты держите вне git (Sealed Secrets,
+> External Secrets, отдельный приватный репозиторий).
 >
 > **Миграция 0.1.0 → 0.2.0:** ключи `common.postgres.*`,
 > `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
@@ -328,6 +336,11 @@ helm template . -f values.local.yaml > /tmp/umbrella.yaml
 helm template . -f values.local.yaml | kubectl apply -f -
 ```
 
+> При обновлении с версии < 0.13.0 старые Application (`seaweedfs`,
+> `openldap`, ...) останутся в кластере рядом с новыми (`<name>-seaweedfs`,
+> ...), потому что изменились имена. Удалите их (и старый namespace), см.
+> «Переход на 0.13.0».
+
 ArgoCD заметит новые `Application` и синканет их автоматически
 (порядок — через sync-wave: сначала wave 1 — SeaweedFS, OpenLDAP и PostgreSQL
 Keycloak, затем wave 2 — Keycloak, metastore и OPA, wave 3 — APISIX и
@@ -345,7 +358,7 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
   --name <repo> --username <логин> --password '<токен или SSH-ключ>'
 
 # 2. Создать root-приложение (app-of-apps).
-#    Локальный values.local.yaml (с секретами, НЕ в git) передаётся через
+#    values.local.yaml (с секретами) передаётся через
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
 #    --set-finalizer вешает на Application финализатор
@@ -356,6 +369,7 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 argocd app create core-umbrella \
   --repo git@gitflic.ru:kmor76/platform.git \
   --path deploy/core \
+  --revision master \
   --project default \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd \
@@ -363,6 +377,29 @@ argocd app create core-umbrella \
   --set-finalizer \
   --values-literal-file deploy/core/values.local.yaml
 ```
+
+> **Несколько экземпляров.** Root-приложение создаётся на каждый экземпляр;
+> имя приложения (`core-umbrella`, `core2-umbrella`) произвольное, а
+> namespace/имена ресурсов задаёт `common.name` в values. Чтобы второй
+> экземпляр брал код из другой ветки, добавьте `--revision <ветка>`. Ветка
+> должна содержать уже переработанный чарт (с `common.name`), иначе она
+> отрендерит старые жёсткие имена и столкнётся с первым экземпляром:
+>
+> ```bash
+> # values.core.local.yaml = копия values.local.yaml (тот же экземпляр core,
+> # можно просто использовать values.local.yaml); для второго экземпляра:
+> cp deploy/core/values.local.yaml deploy/core/values.core2.local.yaml
+> $EDITOR deploy/core/values.core2.local.yaml   # common.name: core2 (+ свои секреты)
+>
+> argocd app create core2-umbrella \
+>   --repo git@gitflic.ru:kmor76/platform.git \
+>   --path deploy/core --revision feat/my-branch \
+>   --project default \
+>   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
+>   --sync-policy automated --auto-prune --self-heal \
+>   --set-finalizer \
+>   --values-literal-file deploy/core/values.core2.local.yaml
+> ```
 
 > **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
 > системы, где работает CLI. Используйте alias из раздела «CLI через Docker» —
@@ -404,9 +441,10 @@ argocd app sync core-umbrella
 ```
 
 Root-приложение применит umbrella, тот создаст `Namespace`, `AppProject`
-и дочерние `Application` (`seaweedfs`, `openldap`, `keycloak-postgresql`,
-`keycloak`, `iceberg-metastore` и `apisix`; при `common.gateway.enabled: true`
-ещё и `oauth2-proxy`), а также raw-манифесты OPA. ArgoCD синканет их
+и дочерние `Application` (`<name>-seaweedfs`, `<name>-openldap`,
+`<name>-keycloak-postgresql`, `<name>-keycloak`, `<name>-iceberg-metastore` и
+`<name>-apisix`; при `common.gateway.enabled: true` ещё и
+`<name>-oauth2-proxy`), а также raw-манифесты OPA. ArgoCD синканет их
 автоматически.
 
 ### Обновить значения root-приложения
@@ -439,51 +477,52 @@ kubectl -n argocd get app core-umbrella \
 
 ```bash
 # Состояние приложений
-kubectl -n core get pods
-kubectl -n core get svc iceberg-metastore seaweedfs-s3 openldap keycloak-http \
-  keycloak-postgresql openldap-phpldapadmin apisix-gateway opa
-kubectl -n core get ingress
+kubectl -n <name> get pods
+kubectl -n <name> get svc <name>-iceberg-metastore <name>-seaweedfs-s3 \
+  <name>-openldap <name>-keycloak-http <name>-keycloak-postgresql \
+  <name>-openldap-phpldapadmin <name>-apisix-gateway <name>-opa
+kubectl -n <name> get ingress
 argocd app list | grep -E 'seaweedfs|openldap|keycloak|iceberg|apisix'
 
 # При common.gateway.enabled: true дополнительно
-kubectl -n core get svc oauth2-proxy gateway-demo
+kubectl -n <name> get svc <name>-oauth2-proxy <name>-gateway-demo
 argocd app list | grep oauth2-proxy
 
 # REST API метастора (должен ответить конфигом)
-kubectl -n core port-forward svc/iceberg-metastore 8181:8181 &
+kubectl -n <name> port-forward svc/<name>-iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 
 # Iceberg REST API через APISIX (нужен bearer-токен Keycloak)
 TOKEN="$(curl -s -X POST \
-  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
-kubectl -n core port-forward svc/apisix-gateway 9080:80 &
+kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
 curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
 curl -s -H "Authorization: Bearer ${TOKEN}" \
-  http://<common.apisix.host>:<common.gateway.httpPort>/v1/config
+  http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config
 
 # OPA-политика: разрешающий запрос (headers должны быть в input)
-kubectl -n core port-forward svc/opa 8181:8181 &
+kubectl -n <name> port-forward svc/<name>-opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
   -H 'Content-Type: application/json' \
   -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
 
 # Каталог LDAP
-kubectl -n core port-forward svc/openldap 389:389 &
+kubectl -n <name> port-forward svc/<name>-openldap 389:389 &
 ldapsearch -x -H ldap://localhost:389 \
   -D "cn=admin,dc=platform,dc=local" -w '<common.openldap.adminPassword>' \
   -b "dc=platform,dc=local" -s base
 
 # Веб-панель каталога (phpLDAPadmin)
-kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80 &
+kubectl -n <name> port-forward svc/<name>-openldap-phpldapadmin 8080:80 &
 # http://localhost:8080/ — логин "cn=admin,dc=platform,dc=local",
 # пароль common.openldap.adminPassword
 
 # Keycloak
-kubectl -n core port-forward svc/keycloak-http 8080:80 &
+kubectl -n <name> port-forward svc/<name>-keycloak-http 8080:80 &
 curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 ```
 
@@ -626,7 +665,7 @@ OIDC-клиент `gateway` объявлен в `files/keycloak/platform-realm.j
 
 ```bash
 # Параметры — из values.local.yaml
-KC_URL=http://localhost:8080          # kubectl -n core port-forward svc/keycloak-http 8080:80
+KC_URL=http://localhost:8080          # kubectl -n <name> port-forward svc/<name>-keycloak-http 8080:80
 REALM=platform
 ADMIN_USER=admin
 ADMIN_PASSWORD='<common.keycloak.adminPassword>'
@@ -731,7 +770,7 @@ PY
 Ожидаемо:
 
 ```text
-iss = http://keycloak.<IP>.nip.io:30080/realms/platform
+iss = http://<name>-keycloak.<IP>.nip.io:30080/realms/platform
 azp = iceberg
 aud = iceberg
 groups = ['tenant-member']
@@ -747,55 +786,55 @@ groups = ['tenant-member']
 
 ```bash
 # issuer через ingress — должен совпасть с --oidc-issuer-url
-curl -s "http://keycloak.<IP>.nip.io:30080/realms/platform/.well-known/openid-configuration" | jq .issuer
+curl -s "http://<name>-keycloak.<IP>.nip.io:30080/realms/platform/.well-known/openid-configuration" | jq .issuer
 
 # без сессии демо отдаёт 302 на Keycloak
-curl -si "http://demo.<IP>.nip.io:30080/" | head -5
+curl -si "http://<name>-demo.<IP>.nip.io:30080/" | head -5
 
 # логи oauth2-proxy (ошибки discovery / client_secret)
-kubectl -n core logs deploy/oauth2-proxy --tail=50
+kubectl -n <name> logs deploy/<name>-oauth2-proxy --tail=50
 ```
 
 Полный сценарий входа (получить `_oauth2_proxy` cookie и увидеть
 `X-Auth-Request-*`) удобнее проходить в браузере: откройте
-`http://demo.<IP>.nip.io:30080/`, войдите пользователем каталога
+`http://<name>-demo.<IP>.nip.io:30080/`, войдите пользователем каталога
 (пароль = логин), после возврата демо-сервис покажет заголовки запроса.
 
 ### APISIX gateway + OPA
 
 APISIX (`Application apisix`, chart 3.1.0) работает в standalone-режиме и
-проксирует Iceberg REST API на `iceberg-metastore:8181`. Внешний вход — через
+проксирует Iceberg REST API на `<name>-iceberg-metastore:8181`. Внешний вход — через
 существующий ingress-nginx:
 
 ```
-клиент ─► ingress-nginx ─► apisix-gateway:80 ─► APISIX /v1/*
-                                                    ├─ opa ─► opa:8181
-                                                    └──────► iceberg-metastore:8181
+клиент ─► ingress-nginx ─► <name>-apisix-gateway:80 ─► APISIX /v1/*
+                                                    ├─ opa ─► <name>-opa:8181
+                                                    └──────► <name>-iceberg-metastore:8181
 ```
 
 Проверка:
 
 ```bash
-kubectl -n core get pods | grep -E 'apisix|opa'
-kubectl -n core get svc apisix-gateway opa
-kubectl -n core get ingress apisix
+kubectl -n <name> get pods | grep -E 'apisix|opa'
+kubectl -n <name> get svc <name>-apisix-gateway <name>-opa
+kubectl -n <name> get ingress <name>-apisix
 
 # Токен Keycloak
 TOKEN="$(curl -s -X POST \
-  http://<common.gateway.keycloakHost>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
 
 # APISIX внутри кластера
-kubectl -n core port-forward svc/apisix-gateway 9080:80 &
+kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
 curl -s -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Через ingress-nginx (common.apisix.ingress.enabled=true)
 curl -s -H "Authorization: Bearer ${TOKEN}" \
-  "http://<common.apisix.host>:<common.gateway.httpPort>/v1/config"
+  "http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config"
 
 # OPA: политика iceberg.rego
-kubectl -n core port-forward svc/opa 8181:8181 &
+kubectl -n <name> port-forward svc/<name>-opa 8181:8181 &
 curl -s -X POST http://localhost:8181/v1/data/iceberg \
   -H 'Content-Type: application/json' \
   -d "$(jq -n --arg t "${TOKEN}" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .
@@ -831,8 +870,9 @@ ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
   deploy/core/scripts/keycloak-ensure-iceberg-client.sh
 ```
 
-После изменения политики Deployment `opa` перезапускается автоматически
-(checksum-аннотация).
+После изменения политики (или `common.apisix.opa.auth.*`) Deployment `opa`
+перезапускается автоматически: checksum-аннотация считается от
+**отрендеренной** политики.
 
 Ограничения:
 
@@ -852,7 +892,7 @@ post-install hook SeaweedFS.
 
 ---
 
-## Удаление приложений `core`
+## Удаление экземпляра
 
 Если root-приложение создано с `--set-finalizer` (см. Шаг 4), достаточно
 удалить его — ArgoCD каскадно уберёт всё остальное:
@@ -861,10 +901,11 @@ post-install hook SeaweedFS.
 # ArgoCD удалит Namespace, AppProject и дочерние Application,
 # а те (через свои ресурс-финализаторы) — StatefulSet/Deployment,
 # Services, ConfigMap/Secret и PVC. PV уходят по reclaimPolicy: Delete.
-kubectl -n argocd delete app core-umbrella
+kubectl -n argocd delete app <name>-umbrella
 ```
 
-Проверка, что ничего не осталось:
+Остальные экземпляры (`core2-umbrella`, ...) это не затрагивает — у каждого
+своё root-приложение и свой namespace. Проверка, что ничего не осталось:
 
 ```bash
 kubectl -n argocd get app
@@ -878,10 +919,11 @@ kubectl get pv            # PV из core должны исчезнуть (reclai
 Application финализатор уже стоит в шаблонах:
 
 ```bash
-kubectl -n argocd delete app openldap keycloak keycloak-postgresql \
-  seaweedfs iceberg-metastore apisix oauth2-proxy
-kubectl delete ns core
-kubectl -n argocd delete appproject iceberg
+kubectl -n argocd delete app <name>-openldap <name>-keycloak \
+  <name>-keycloak-postgresql <name>-seaweedfs <name>-iceberg-metastore \
+  <name>-apisix <name>-oauth2-proxy
+kubectl delete ns <name>
+kubectl -n argocd delete appproject <name>
 ```
 
 > **Внимание: PVC удаляются вместе с namespace, данные не восстановить.**
@@ -892,10 +934,48 @@ kubectl -n argocd delete appproject iceberg
 
 ---
 
+## Переход на 0.13.0 (multi-instance)
+
+В 0.13.0 имена всех ресурсов получили префикс `common.name`, поэтому у
+существующего экземпляра переименовываются release'ы и объекты:
+`seaweedfs` → `core-seaweedfs`, `keycloak-http` → `core-keycloak-http` и т.д.
+ArgoCD с `prune: true` удалит старые Application и создаст новые, а новые
+StatefulSet'ы — новые PVC. **Данные (SeaweedFS, PostgreSQL Keycloak, LDAP,
+PostgreSQL Iceberg) не переносятся.**
+
+Переход «с нуля» (сценарий для dev-стенда):
+
+```bash
+# 1. Удалить старый root-app и дождаться очистки namespace/apps
+kubectl -n argocd delete app core-umbrella
+kubectl get ns core            # должен исчезнуть
+
+# 2. Обновить values.local.yaml под новую схему:
+#    common.namespace/common.project -> common.name (+ common.domain);
+#    удалить common.gateway.host/keycloakHost и common.apisix.host;
+#    common.s3.endpoint и common.openldap.serviceName можно оставить "".
+$EDITOR deploy/core/values.local.yaml
+
+# 3. Пересоздать root-app на новой версии чарта (см. Шаг 4)
+argocd app create core-umbrella ... --revision master
+```
+
+Если данные всё-таки нужно сохранить — это ручная операция: удалить дочерние
+Application с `--cascade=orphan`, затем пересоздать StatefulSet'ы с
+`existingClaim`/`persistentVolumeClaim` на прежние PVC (имена PVC содержат
+namespace, но не release, поэтому они переживут переименование, пока
+namespace не удалён).
+
+> **Realm пересоздаётся из JSON** с новыми хостами (`<name>-demo.<domain>`),
+> поэтому клиенты `gateway` и `iceberg` появятся автоматически. На уже
+> существующем realm правьте их вручную (команды выше).
+
+---
+
 ## Устранение неполадок
 
 - **Метастор не поднимается (ImagePullBackOff)** — не создан Secret `regcred`
-  или неверный токен. Проверьте `kubectl -n core get secret regcred`.
+  или неверный токен. Проверьте `kubectl -n <name> get secret regcred`.
 - **Application `OutOfSync`/`ErrImagePull` на iceberg-чарте** — OCI-репозиторий
   не зарегистрирован либо `repoURL` не является префиксом зарегистрированного
   пути. Проверьте `argocd repo list`.
@@ -939,19 +1019,20 @@ kubectl -n argocd delete appproject iceberg
   (`keycloak-postgresql`) ещё не готова или не совпали пароли
   `common.keycloak.dbPassword` в БД и в Keycloak. Первый старт БД занимает
   время (init-скрипт создаёт пользовательскую БД); `dbchecker` ждёт порт, но
-  не права. Проверьте `kubectl -n core logs keycloak-postgresql-0` и
-  `kubectl -n core logs statefulset/keycloak`.
+  не права. Проверьте `kubectl -n <name> logs keycloak-postgresql-0` и
+  `kubectl -n <name> logs statefulset/keycloak`.
 - **OpenLDAP не стартует / пустой каталог** — проверьте, что
   `common.openldap.domain` задан без опечаток (это `LDAP_ROOT`), а пароли в
   `values.local.yaml` совпадают с теми, которыми вы биндитесь. При смене
   домена/пароля на уже существующем PVC старые данные сохраняются: либо
   подключайтесь старыми кредами, либо пересоздайте PVC.
 - **phpLDAPadmin: «Could not start TLS» / не видит сервер** — подчарт
-  подключается к `<release>.<namespace>` (`openldap.core`) по StartTLS на 389
-  и не даёт переопределить адрес. Проверьте, что `openldap` и
-  `openldap-phpldapadmin` в одном namespace, а в каталоге включён StartTLS
-  (`LDAP_ENABLE_TLS`). Если сервер отвергает StartTLS, панель логином не
-  пользуется — проверьте `kubectl -n core logs deploy/openldap-phpldapadmin`.
+  подключается к `<release>.<namespace>` (`core-openldap.core`) по StartTLS на
+  389 и не даёт переопределить адрес. Проверьте, что `<name>-openldap` и
+  `<name>-openldap-phpldapadmin` в одном namespace, а в каталоге включён
+  StartTLS (`LDAP_ENABLE_TLS`). Если сервер отвергает StartTLS, панель логином
+  не пользуется — проверьте
+  `kubectl -n <name> logs deploy/<name>-openldap-phpldapadmin`.
 - **phpLDAPadmin: вход admin'ом не проходит** — логин должен быть **полным
   DN** (`cn=admin,dc=platform,dc=local`), а не `admin`: в каталоге запись
   админа — `cn=admin` без `uid`/`posixAccount`. Пароль —
@@ -959,7 +1040,7 @@ kubectl -n argocd delete appproject iceberg
 - **`iceberg-metastore` рестартует сразу после sync (CrashLoopBackOff)** — часто
   транзиентно: контейнер стартует раньше, чем готов Postgres/JdbcCatalog, а
   readiness-проба ходит на `GET /v1/config`. Дождитесь пары рестартов и
-  проверьте `kubectl -n core get pods` (`1/1 Running`) — затем
+  проверьте `kubectl -n <name> get pods` (`1/1 Running`) — затем
   `curl /v1/config`.
 - **`permission denied` при записи `~/.config/argocd/config` из CLI в Docker** —
   в образе CLI работает под UID 999 (`argocd`), а смонтированная папка на хосте
@@ -971,19 +1052,26 @@ kubectl -n argocd delete appproject iceberg
   из passwd. Добавьте `-e HOME=/home/argocd` (см. alias выше) и выполните
   `argocd login` заново.
 - **`oauth2-proxy` в `CrashLoopBackOff`, в логах про `oidc-issuer-url` /
-  `unable to discover issuer`** — `common.gateway.keycloakHost` не резолвится
+  `unable to discover issuer`** — `<name>-keycloak.<domain>` не резолвится
   изнутри кластера или `httpPort` не совпадает с публичным портом ingress.
   Проверьте из пода:
-  `kubectl -n core run -it --rm t --image=curlimages/curl -- curl -sI http://<keycloakHost>:<httpPort>/realms/platform/.well-known/openid-configuration`.
+  `kubectl -n <name> run -it --rm t --image=curlimages/curl -- curl -sI http://<name>-keycloak.<domain>:<httpPort>/realms/platform/.well-known/openid-configuration`.
   Важно: issuer у Keycloak формируется из `Host` запроса, поэтому адрес в
   `--oidc-issuer-url` должен быть ровно тем, по которому ходит браузер.
 - **Демо отдаёт 500/502 при заходе** — проверьте аннотацию `auth-url`: она
   должна указывать на Service по кластерному DNS
-  (`http://oauth2-proxy.<namespace>.svc.cluster.local/oauth2/auth`), а не на
+  (`http://<name>-oauth2-proxy.<name>.svc.cluster.local/oauth2/auth`), а не на
   `http://$host/...` — порт 80 на IP ноды не слушается (открыт только NodePort
   30080). Также убедитесь, что Ingress'ы `oauth2-proxy` и `gateway-demo`
-  существуют (`kubectl -n core get ingress`), а сервис `oauth2-proxy` есть
-  (`kubectl -n core get svc oauth2-proxy`).
+  существуют (`kubectl -n <name> get ingress`), а сервис `<name>-oauth2-proxy` есть
+  (`kubectl -n <name> get svc <name>-oauth2-proxy`).
+- **После логина `502 Bad Gateway` на `/oauth2/callback`, в логах ingress-nginx
+  `upstream sent too big header while reading response header`** — oauth2-proxy
+  отдаёт `Set-Cookie` с id_token и refresh_token, он не влезает в дефолтный
+  4k-буфер ingress-nginx. В `values/oauth2-proxy.yaml` для Ingress уже заданы
+  `proxy-buffer-size: 16k` и `proxy-buffers-number: 4`; если правили аннотации
+  сами — проверьте их на живом Ingress
+  (`kubectl -n <name> get ingress <name>-oauth2-proxy -o yaml`).
 - **Редирект после логина ведёт на `localhost`/неверный хост** — не совпали
   `--redirect-url` (собирается из `common.gateway.*`) и `redirectUris` клиента
   `gateway`. Обновите клиента командой из «Клиент Keycloak для gateway».
@@ -1003,13 +1091,13 @@ kubectl -n argocd delete appproject iceberg
   версию контроллера.
 - **APISIX отдаёт 503/502 на `/v1/config`** — проверьте, что
   `iceberg-metastore` готов и его Service существует:
-  `kubectl -n core get svc iceberg-metastore endpoints iceberg-metastore`.
+  `kubectl -n <name> get svc <name>-iceberg-metastore endpoints <name>-iceberg-metastore`.
   Маршрут APISIX резолвит upstream по DNS в момент запроса, поэтому рестарт
   метастора не требует рестарта APISIX.
 - **APISIX отдаёт 500, в логах `opa` / `connection refused`** — OPA-под не
   готов или Service `opa` не найден. Проверьте
-  `kubectl -n core get pods,svc opa` и
-  `kubectl -n core logs deploy/opa --tail=50`.
+  `kubectl -n <name> get pods,svc <name>-opa` и
+  `kubectl -n <name> logs deploy/<name>-opa --tail=50`.
 - **OPA всегда возвращает `allow: false`** — проверьте путь, метод, токен и
   группу. Политика разрешает только `/v1*`, стандартные методы и требует
   валидный JWT с группой `*-member`/`*-consumer`. Проверьте напрямую (headers
@@ -1022,12 +1110,12 @@ kubectl -n argocd delete appproject iceberg
 - **APISIX отдаёт `403 ... token group is not allowed`** — токен валиден, но
   в `groups` нет `*-member`/`*-consumer` (для write нужен `*-member`).
 - **OPA не может получить JWKS** — проверьте из пода OPA доступ к
-  `http://keycloak-http.<namespace>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs`
-  и `kubectl -n core logs deploy/opa`. При недоступном Keycloak и пустом
+  `http://<name>-keycloak-http.<name>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs`
+  и `kubectl -n <name> logs deploy/<name>-opa`. При недоступном Keycloak и пустом
   кэше политика закрывает доступ.
 - **Ingress APISIX не создаётся / `host` пустой** — при
-  `common.apisix.ingress.enabled: true` обязательно задайте
-  `common.apisix.host`; иначе рендер упадёт с ошибкой `required`.
+  `common.apisix.ingress.enabled: true` обязательно задайте `common.domain`
+  (или `common.hosts.icebergHost`); иначе рендер упадёт с ошибкой `required`.
 - **Ошибка `ADMIN KEY ERROR` при синке APISIX** — в
   `values/apisix.yaml` admin-ключи должны быть непустыми и не совпадать с
   публичными дефолтами чарта. Они не используются (Admin API выключен), но

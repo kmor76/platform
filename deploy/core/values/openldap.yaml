@@ -639,10 +639,11 @@ ltb-passwd:
 ## For more parameters check following file: ./charts/phpldapadmin/values.yaml
 phpldapadmin:
   # LOCAL: web-UI каталога включён (администрирование дерева OpenLDAP).
-  # Собственный Service: openldap-phpldapadmin:80 (http).
+  # Собственный Service: <name>-openldap-phpldapadmin:80 (http).
   # Важно: подчарт жёстко задаёт адрес сервера как "<release>.<namespace>"
-  # (= openldap.core) и StartTLS — см. charts/phpldapadmin/templates/configmap.yaml.
-  # Поэтому phpLDAPadmin должен жить в том же namespace, что и openldap.
+  # (= core-openldap.core) и StartTLS — см. charts/phpldapadmin/templates/configmap.yaml.
+  # Поэтому phpLDAPadmin должен жить в том же namespace, что и openldap;
+  # префикс release'а (<name>-openldap) подхватывается автоматически.
   enabled: true
   image:
     tag: 0.9.0
@@ -652,7 +653,7 @@ phpldapadmin:
     PHPLDAPADMIN_LDAP_CLIENT_TLS_REQCERT: "never"
   ingress:
     # LOCAL: наружу не публикуем — доступ через port-forward
-    # (kubectl -n core port-forward svc/openldap-phpldapadmin 8080:80).
+    # (kubectl -n <name> port-forward svc/<name>-openldap-phpldapadmin 8080:80).
     # Для публикации: enabled: true, hosts: [phpldapadmin.<домен>], tls.
     enabled: false
     annotations: {}

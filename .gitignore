@@ -1,3 +1,2 @@
-# Секреты / локальные оверлеи — не коммитить
-deploy/core/values.local.yaml
-values.local.yaml
+# Секреты / локальные оверлеи раньше игнорировались; теперь values.local.yaml
+# (и values.<name>.local.yaml) хранятся в git — см. deploy/core/.gitignore.

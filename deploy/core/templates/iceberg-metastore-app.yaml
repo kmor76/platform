@@ -1,11 +1,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: iceberg-metastore
+  name: {{ include "core.prefixed" (list . "iceberg-metastore") }}
   namespace: {{ include "argocd.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: iceberg
+    app.kubernetes.io/part-of: core-umbrella
   annotations:
     # После SeaweedFS (wave 1): метастору нужен S3-эндпоинт.
     argocd.argoproj.io/sync-wave: "2"
@@ -17,7 +17,7 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   # Разрешающий проект (deploy/core/templates/project.yaml).
-  project: {{ .Values.common.project }}
+  project: {{ include "core.name" . }}
 
   # Источник: OCI Helm-чарт, опубликованный в реестре GitFlic.
   # Для OCI ArgoCD (v3.x) репозиторий должен указывать на полный путь чарта,
@@ -29,7 +29,7 @@ spec:
     chart: iceberg-metastore
     targetRevision: 0.1.1
     helm:
-      releaseName: iceberg-metastore
+      releaseName: {{ include "core.prefixed" (list . "iceberg-metastore") }}
       # Значения: values/iceberg-metastore.yaml (структура чарта) + оверлей
       # icebergMetastore.values (см. templates/_helpers.tpl).
       values: |-
@@ -37,7 +37,7 @@ spec:
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ .Values.common.namespace }}
+    namespace: {{ include "core.name" . }}
 
   syncPolicy:
     automated:

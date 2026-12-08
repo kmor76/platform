@@ -21,7 +21,7 @@
 # Требуется: curl, jq.
 set -euo pipefail
 
-KEYCLOAK_URL="${KEYCLOAK_URL:-http://keycloak.89.169.130.142.nip.io:30080}"
+KEYCLOAK_URL="${KEYCLOAK_URL:-http://core-keycloak.89.169.130.142.nip.io:30080}"
 REALM="${REALM:-platform}"
 ADMIN_USER="${ADMIN_USER:-admin}"
 CLIENT_ID="${CLIENT_ID:-iceberg}"

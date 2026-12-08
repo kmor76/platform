@@ -156,7 +156,9 @@ spark = (
     SparkSession.builder
     .config("spark.sql.catalog.iceberg", "org.apache.iceberg.spark.SparkCatalog")
     .config("spark.sql.catalog.iceberg.type", "rest")
-    .config("spark.sql.catalog.iceberg.uri", "http://apisix-gateway.core.svc.cluster.local")
+    # Имена — из common.name/namespace экземпляра (см. «Параметризация» ниже)
+    .config("spark.sql.catalog.iceberg.uri",
+            "http://<name>-apisix-gateway.<namespace>.svc.cluster.local")
     .config("spark.sql.catalog.iceberg.rest.auth.type", "oauth2")
     .config("spark.sql.catalog.iceberg.token", TOKEN)
     # client_credentials-refresh у публичного клиента не работает
@@ -169,9 +171,9 @@ spark = (
 Что нужно помнить:
 
 * **iss.** Keycloak с `KC_HOSTNAME_STRICT=false` собирает `iss` из `Host` запроса,
-  а OPA ждёт `http://<gateway.keycloakHost>:<gateway.httpPort>/realms/<realm>`.
-  Токен, полученный по внутреннему `keycloak-http.core.svc.cluster.local`, даст
-  другой `iss` и `401`.
+  а OPA ждёт `http://<name>-keycloak.<domain>:<httpPort>/realms/<realm>`.
+  Токен, полученный по внутреннему `<name>-keycloak-http.<namespace>.svc.cluster.local`,
+  даст другой `iss` и `401` — ходить за токеном нужно по публичному хосту.
 * **Группы.** `*-member` — чтение и запись, `*-consumer` — только чтение
   (`files/opa/iceberg.rego`).
 * **TTL.** Access-token живёт `expires_in` (обычно 300 с). Штатный
@@ -222,6 +224,30 @@ spark = (
 * транзиентные ошибки refresh ретраятся с backoff и учётом `Retry-After`;
 * claim `groups`/`aud`/`azp`/`iss` после refresh сохраняются, так что OPA
   продолжает пропускать запросы.
+
+### Параметризация под инстанс
+
+Ноутбук не хардкодит имена: всё выводится из `common.name` / `common.domain`
+(`deploy/core/values.yaml`), дефолты соответствуют развёрнутому `core`.
+Для второго экземпляра достаточно задать env в поде ноутбука:
+
+| Переменная | Default | Что задаёт |
+|---|---|---|
+| `CORE_NAME` | `core` | префикс имён (`<name>-apisix-gateway`, `<name>-keycloak`, ...) |
+| `CORE_NAMESPACE` | = `CORE_NAME` | namespace экземпляра |
+| `CORE_DOMAIN` | `89.169.130.142.nip.io` | домен публичных хостов |
+| `GATEWAY_HTTP_PORT` | `30080` | NodePort ingress-nginx |
+| `ICEBERG_REST_URI` | `<name>-apisix-gateway.<ns>.svc` | адрес каталога (APISIX) |
+| `KEYCLOAK_URL` | `<name>-keycloak.<domain>:<порт>` | issuer/токен (только публичный хост) |
+| `KEYCLOAK_USERNAME` / `KEYCLOAK_PASSWORD` | `tenant-member` | пользователь realm |
+| `AUTHMGR_WAIT_SECONDS` | `expires_in + 20` | сколько ждать в проверке refresh |
+
+Preflight-ячейка сама печатает `issuer`, claim'ы токена и **режим OPA**: если
+`common.apisix.opa.auth.enabled=false` (как на текущем `core`), она честно
+предупреждает, что каталог пускает без токена и успешный запрос не доказывает
+работу JWT. Там же проверяется публичный ingress APISIX
+(`common.apisix.ingress.enabled`): при `404` из пода ноутбука каталог всё равно
+доступен, а снаружи — нет.
 
 Полезные свойства (значения по умолчанию):
 

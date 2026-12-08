@@ -119,12 +119,23 @@ SSRF-риск** — тогда верните ограничения, выста
    ```bash
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
    ```
-3. (Необязательно) в namespace создан imagePullSecret, если образы приватные;
-   имя задаётся через `common.imagePullSecret`, например:
+3. **(Обязательно при приватных образах)** в namespace создан imagePullSecret,
+   имя задаётся через `common.imagePullSecret` (в `values.local.yaml` —
+   `regcred`), например:
    ```bash
    kubectl -n tenant create secret docker-registry regcred \
      --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
    ```
+
+   > Сделайте это **до первого синка**. Шаблон `imagePullSecrets` ссылается на
+   > секрет по имени, но не создаёт его: без `regcred` hook
+   > `hook-image-puller` (sync-wave -5) не может скачать singleuser-образ,
+   > падает в `Init:ImagePullBackOff`, и `Application jupyterhub` навсегда
+   > остаётся `OutOfSync/Missing` с сообщением
+   > `waiting for completion of hook apps/DaemonSet/hook-image-puller`.
+   > Лечение постфактум: создать секрет и удалить поды-puller
+   > (`kubectl -n tenant delete pod -l component=image-puller`), ArgoCD сам
+   > повторит hook.
 
 ## Установка
 

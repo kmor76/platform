@@ -31,10 +31,11 @@ image:
 imagePullSecrets: []
 nameOverride: ""
 # LOCAL: имя release'а = имя сервиса, на который смотрит Keycloak
-# (database.hostname в values/keycloak.yaml).
+# (database.hostname в values/keycloak.yaml). Префикс экземпляра:
+# <name>-keycloak-postgresql.
 # LOCAL: совпадает с releaseName в templates/keycloak-postgresql-app.yaml и с
 # database.hostname в values/keycloak.yaml.
-fullnameOverride: keycloak-postgresql
+fullnameOverride: "{{ include "core.prefixed" (list . "keycloak-postgresql") }}"
 
 ## Additional labels for Deployment or StatefulSet
 customLabels: {}

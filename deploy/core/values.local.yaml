@@ -1,0 +1,42 @@
+common:
+  name: core
+  domain: 89.169.130.142.nip.io
+  hosts: {}
+  imagePullSecret: regcred
+  storageClass: ''
+  s3:
+    accessKey: 86w1JqjGpqoVTAVcHSPw
+    secretKey: Nr02MrOypJJBnUAQg3vTsq1L
+    bucket: lakehouse
+    region: us-east-1
+    endpoint: ""
+  openldap:
+    domain: platform.local
+    serviceName: ""
+    adminPassword: l6iG6doonEGc5KBd8toE-qCA
+    configPassword: oidgP6LOzVyYv_HvfiDfk4mz
+    storageSize: 2Gi
+  keycloak:
+    adminUser: admin
+    adminPassword: XL84VIK17o56yQtXf8m_3VdL
+    database: keycloak
+    dbUser: keycloak
+    dbPassword: wyqJq3TYIr7pA-P9SLVnqXqn
+    storageSize: 5Gi
+  gateway:
+    enabled: true
+    httpPort: 30080
+    clientId: gateway
+    clientSecret: iC1TFz4HdmH2MZv06UyuzvqRVzKh07aq
+    cookieSecret: wIf2yU1qd4-DKqzC34ViInixPEAtVNV0-3fE4i80gBY
+    allowedGroups: []
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: '43'
+icebergMetastore:
+  values:
+    catalog:
+      jdbc:
+        password: FndubLjgMoFbY9BKjL4K

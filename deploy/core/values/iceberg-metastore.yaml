@@ -76,9 +76,10 @@ catalog:
   # Бакет общий с SeaweedFS (создаётся его post-install хуком).
   warehouse: "s3://{{ .Values.common.s3.bucket }}/warehouse"
   s3:
-    # Эндпоинт внешнего S3. Обязателен (MinIO в chart не разворачивается),
-    # например https://s3.example.com или http://minio:9000
-    endpoint: "{{ .Values.common.s3.endpoint }}"
+    # Эндпоинт внешнего S3. Пусто -> S3-шлюз SeaweedFS этого экземпляра:
+    # http://<name>-seaweedfs-s3:8333 (хелпер core.s3Endpoint).
+    # Задавайте только для внешнего S3/MinIO: https://s3.example.com.
+    endpoint: "{{ include "core.s3Endpoint" . }}"
     accessKeyId: "{{ .Values.common.s3.accessKey }}"
     secretAccessKey: "{{ .Values.common.s3.secretKey }}"
     pathStyleAccess: true
