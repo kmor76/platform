@@ -1,8 +1,13 @@
 # =============================================================================
 # Umbrella chart (app-of-apps) для ArgoCD — tenant.
 #
+# Чарт можно развернуть НЕСКОЛЬКО раз в одном кластере: всё именование
+# (namespace, AppProject, Application, releaseName, ClusterIP-DNS и публичный
+# хост) выводится из common.name + common.domain. Второй экземпляр — это
+# второй root-Application с другим common.name (см. README.md).
+#
 # Чарт рендерит одно ArgoCD Application:
-#   jupyterhub — интерактивные ноутбуки.
+#   <name>-jupyterhub — интерактивные ноутбуки.
 #
 # Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
 # управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
@@ -21,26 +26,52 @@
 # накладываются поверх (mergeOverwrite).
 #
 # Секретные значения (proxy.secretToken) НЕ хранятся в git: здесь плейсхолдер
-# CHANGE_ME_32PLUS_HEX. Реальные значения задавайте оверлеем values.local.yaml
-# (см. values.example.yaml).
+# CHANGE_ME_32PLUS_HEX. Реальные значения задавайте оверлеем
+# values.<name>.local.yaml (см. values.example.yaml).
 # =============================================================================
 
 common:
-  # Namespace, куда деплоится приложение (создаётся этим umbrella-чартом).
-  namespace: tenant
-  # Имя AppProject (создаётся этим umbrella-чартом).
-  project: tenant
+  # Имя экземпляра. Это одновременно:
+  #   * namespace, куда деплоится приложение (создаётся этим чартом);
+  #   * имя AppProject и префикс имени Application (<name>-jupyterhub);
+  #   * префикс releaseName дочернего чарта (<name>-jupyterhub), то есть и
+  #     всех его ресурсов, включая cluster-scoped
+  #     <name>-jupyterhub-user-scheduler;
+  #   * префикс публичного хоста: <name>-jupyter.<common.domain>.
+  # Два экземпляра с разными name не пересекаются ничем, поэтому один и тот
+  # же чарт можно развернуть в кластере несколько раз (в т.ч. из разных веток
+  # git — по одному root-Application на ветку, см. README.md).
+  # Допустимо: DNS-label ([a-z0-9-], начинается с буквы), максимум 24 символа.
+  name: tenant
+  # Домен для публичного Ingress-хоста: <name>-jupyter.<domain>.
+  # Для доступа по IP без DNS удобно nip.io: 89.169.130.142.nip.io.
+  # Пусто -> хост не собирается, публикация (common.ingress.enabled) должна
+  # быть выключена; при попытке включить её без домена рендер упадёт.
+  domain: ""
+  # Явное переопределение публичного хоста (если есть настоящий DNS).
+  # Пусто -> "<name>-jupyter.<common.domain>", см. common.domain.
+  hosts: {}
+    # jupyterHost: tenant-jupyter.example.com
+  # Публикация JupyterHub через ingress-nginx.
+  # По умолчанию выключена: без реального домена Ingress бессмысленен.
+  # Включается в values.<name>.local.yaml.
+  ingress:
+    enabled: false
+    # IngressClass существующего ingress-nginx.
+    className: nginx
   # StorageClass для PVC JupyterHub (пусто -> дефолтная).
   # Проставляется в singleuser.storage.dynamic.storageClass.
   storageClass: ""
   # Имя imagePullSecret для приватных образов (пусто -> не используется).
   # Проставляется в top-level imagePullSecrets чарта jupyterhub.
+  # Секрет создаётся в namespace экземпляра (<common.name>) заранее.
   imagePullSecret: ""
 
-  # --- Секреты JupyterHub (переопределяются в values.local.yaml) ----------
+  # --- Секреты JupyterHub (переопределяются в values.<name>.local.yaml) ----
   jupyterhub:
     # proxy.secretToken: случайная hex-строка >= 32 символов (обязательна:
     # без неё чарт генерирует новый токен при каждом рендере -> OutOfSync).
+    # У каждого экземпляра должен быть свой токен.
     proxySecretToken: CHANGE_ME_32PLUS_HEX
 
 # -------------------------------------------------------------------------------

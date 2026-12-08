@@ -1,10 +1,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: {{ .Values.common.project }}
+  name: {{ include "tenant.name" . }}
   namespace: {{ include "argocd.tenant.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
 spec:
   # Разрешённые источники чартов. "*" — как в deploy/core: репозиторий чарта
   # уже зарегистрирован в ArgoCD, а конкретный URL задан в
@@ -12,14 +13,16 @@ spec:
   sourceRepos:
     - "*"
 
-  # Разрешённые destination: только указанный namespace кластера.
+  # Разрешённые destination: только namespace этого экземпляра.
   destinations:
     - name: in-cluster
       server: https://kubernetes.default.svc
-      namespace: {{ .Values.common.namespace }}
+      namespace: {{ include "tenant.name" . }}
 
   # Нужно для создания Namespace (CreateNamespace / наш template) и
-  # cluster-ресурсов чарта jupyterhub (ClusterRole/ClusterRoleBinding для hub).
+  # cluster-ресурсов чарта jupyterhub (ClusterRole/ClusterRoleBinding
+  # user-scheduler). Имена этих cluster-ресурсов префиксуются common.name,
+  # поэтому экземпляры не конфликтуют.
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace

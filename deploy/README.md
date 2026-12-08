@@ -1,7 +1,7 @@
 # deploy — развёртывание через ArgoCD
 
-В этой папке лежит **umbrella-чарт (app-of-apps)** `core/`, с помощью
-которого ArgoCD разворачивает в Kubernetes:
+В этой папке лежат **umbrella-чарты (app-of-apps)** `core/` и `tenant/`, с
+помощью которых ArgoCD разворачивает в Kubernetes:
 
 - **Apache Iceberg REST metastore** — из Helm-чарта, опубликованного в
   OCI-реестре GitFlic
@@ -15,7 +15,9 @@
   (`https://apache.github.io/apisix-helm-chart`) с **OPA**-авторизацией
   (raw Deployment/Service/ConfigMap и политика `files/opa/iceberg.rego`).
   OPA проверяет JWT Keycloak и группы: `*-member` — чтение/запись,
-  `*-consumer` — только чтение.
+  `*-consumer` — только чтение;
+- **JupyterHub** — интерактивные ноутбуки (`tenant/`, публичный helm-чарт
+  `https://hub.jupyter.org/helm-chart`).
 
 Ниже описано: как устроен umbrella-чарт, как менять значения и как добавить
 в него ещё один Helm-чарт.
@@ -83,6 +85,13 @@ root-Application (`core-umbrella` → `master`, `core2-umbrella` → `feat/...`)
 root app core-umbrella  (revision master)   -> common.name=core  -> ns core
 root app core2-umbrella (revision feat/x)   -> common.name=core2 -> ns core2
 ```
+
+`deploy/tenant` устроен так же: `common.name` задаёт namespace, AppProject,
+префикс Application/release/ресурсов (`<name>-jupyterhub`, `<name>-spark`) и
+публичный хост `<name>-jupyter.<common.domain>`. Второй tenant — второй
+root-Application (`tenant2-umbrella`) со своим `values.<name>.local.yaml`
+и, при необходимости, `--revision` другой ветки. Имена `common.name` должны
+быть уникальны в кластере.
 
 Локальные секреты — `core/values.<name>.local.yaml` (в git не попадают).
 

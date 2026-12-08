@@ -1,11 +1,15 @@
+{{- if and .Values.common.ingress.enabled (not (include "tenant.jupyterHost" .)) }}
+{{- fail "common.domain (or common.hosts.jupyterHost) is required when common.ingress.enabled=true" }}
+{{- end }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: jupyterhub
+  name: {{ include "tenant.prefixed" (list . "jupyterhub") }}
   namespace: {{ include "argocd.tenant.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: tenant
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
     argocd.argoproj.io/sync-wave: "1"
   finalizers:
@@ -16,7 +20,7 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   # Разрешающий проект (templates/project.yaml).
-  project: {{ .Values.common.project }}
+  project: {{ include "tenant.name" . }}
 
   # Источник: публичный Helm-репозиторий JupyterHub.
   # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
@@ -30,7 +34,9 @@ spec:
     # пересоберите singleuser-образ под ту же версию jupyterhub.
     targetRevision: 4.3.5
     helm:
-      releaseName: jupyterhub
+      # Префикс экземпляра: releaseName и fullnameOverride в
+      # values/jupyterhub.yaml дают <name>-jupyterhub для всех ресурсов чарта.
+      releaseName: {{ include "tenant.prefixed" (list . "jupyterhub") }}
       # Значения: values/jupyterhub.yaml (структура чарта) + оверлей
       # jupyterHub.values (см. templates/_helpers.tpl).
       values: |-
@@ -38,7 +44,7 @@ spec:
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ .Values.common.namespace }}
+    namespace: {{ include "tenant.name" . }}
 
   syncPolicy:
     automated:
