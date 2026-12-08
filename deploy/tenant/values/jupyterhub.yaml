@@ -17,7 +17,7 @@
 #
 # Секретов в файле нет: proxy.secretToken берётся из
 # common.jupyterhub.proxySecretToken (значение задаётся оверлеем
-# values.local.yaml, см. values.example.yaml).
+# values.<name>.local.yaml, см. values.example.yaml).
 #
 # Обновление до новой версии чарта:
 #   deploy/tenant/scripts/sync-child-values.sh jupyterhub <version>
@@ -26,7 +26,11 @@
 
 # fullnameOverride and nameOverride distinguishes blank strings, null values,
 # and non-blank strings. For more details, see the configuration reference.
-fullnameOverride: ""
+# LOCAL: префикс всех ресурсов чарта — <name>-jupyterhub. Пустая строка здесь
+# означала бы "без префикса": ресурсы назывались бы hub/proxy-public/
+# user-scheduler, и два экземпляра столкнулись бы на cluster-scoped
+# <...>-user-scheduler ClusterRole/ClusterRoleBinding.
+fullnameOverride: "{{ include "tenant.prefixed" (list . "jupyterhub") }}"
 nameOverride:
 
 # enabled is ignored by the jupyterhub chart itself, but a chart depending on
@@ -70,7 +74,7 @@ hub:
       # включите OAuth (например hub.config.GoogleOAuthenticator).
       admin_access: true
       authenticator_class: dummy
-    # LOCAL: монтировать токен ServiceAccount `spark` в под ноутбука
+    # LOCAL: монтировать токен ServiceAccount <name>-spark в под ноутбука
     # (Spark-on-K8s); см. singleuser.serviceAccountName и spark-rbac.yaml.
     KubeSpawner:
       automount_service_account_token: true
@@ -454,7 +458,15 @@ singleuser:
   extraLabels:
     hub.jupyter.org/network-access-hub: "true"
   extraFiles: {}
-  extraEnv: {}
+  # LOCAL: параметры экземпляра для примеров ноутбуков (Spark-on-K8s).
+  # K8S_NAMESPACE/SPARK_SA читают examples/iceberg-rest-k8s.ipynb; так при
+  # нескольких tenant-ах ноутбук автоматически работает со своим namespace и SA.
+  extraEnv:
+    K8S_NAMESPACE: "{{ .Values.common.name }}"
+    SPARK_SA: "{{ include "tenant.prefixed" (list . "spark") }}"
+    {{- if .Values.common.imagePullSecret }}
+    IMAGE_PULL_SECRET: "{{ .Values.common.imagePullSecret }}"
+    {{- end }}
   lifecycleHooks: {}
   initContainers: []
   extraContainers: []
@@ -462,10 +474,11 @@ singleuser:
   uid: 1000
   fsGid: 100
   # LOCAL: ServiceAccount с правами на создание подов — нужен для Spark-on-K8s
-  # (deploy/tenant/templates/spark-rbac.yaml). Токен по умолчанию НЕ монтируется
+  # (deploy/tenant/templates/spark-rbac.yaml). Имя префиксуется common.name:
+  # <name>-spark. Токен по умолчанию НЕ монтируется
   # (KubeSpawner: automount_service_account_token=False), поэтому включаем его
-  # в hub.config.KubeSpawner ниже.
-  serviceAccountName: spark
+  # в hub.config.KubeSpawner выше.
+  serviceAccountName: "{{ include "tenant.prefixed" (list . "spark") }}"
   storage:
     type: dynamic
     extraLabels: {}
@@ -791,10 +804,20 @@ prePuller:
       pullSecrets: []
 
 ingress:
-  enabled: false
-  annotations: {}
-  ingressClassName:
-  hosts: []
+  # LOCAL: публикация экземпляра через ingress-nginx. Хост вычисляется из
+  # common.name/common.domain: <name>-jupyter.<domain> (override —
+  # common.hosts.jupyterHost). При enabled=true без хоста рендер падает.
+  enabled: {{ .Values.common.ingress.enabled }}
+  annotations:
+    # Стенд без TLS: не редиректим http -> https.
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  ingressClassName: {{ .Values.common.ingress.className }}
+  hosts:
+    {{- if .Values.common.ingress.enabled }}
+    - {{ include "tenant.jupyterHost" . | quote }}
+    {{- else }}
+    []
+    {{- end }}
   pathSuffix:
   pathType: Prefix
   tls: []

@@ -1,17 +1,39 @@
 # -----------------------------------------------------------------------------
-# Пример оверлея с реальными значениями. Скопируйте в values.local.yaml
-# (файл исключён из git) и передайте при рендере/установке umbrella:
+# Пример оверлея с реальными значениями. Скопируйте в
+# values.<name>.local.yaml (файл исключён из git) и передайте при
+# рендере/установке umbrella:
 #
-#   helm template deploy/tenant -f deploy/tenant/values.local.yaml | kubectl apply -f -
+#   helm template deploy/tenant -f deploy/tenant/values.tenant.local.yaml \
+#     | kubectl apply -f -
 #
+# Второй экземпляр — отдельный файл с другим common.name:
+#
+#   deploy/tenant/values.tenant.local.yaml   # common.name: tenant
+#   deploy/tenant/values.tenant2.local.yaml  # common.name: tenant2
+#
+# Имя экземпляра (common.name) должно быть уникальным в кластере: это
+# namespace, имя AppProject и префикс ресурсов/хостов.
 # -----------------------------------------------------------------------------
 common:
-  namespace: tenant
+  # Namespace + AppProject + префикс Application/release/ресурсов + хост.
+  name: tenant
+  # Домен публичного Ingress-хоста: <name>-jupyter.<domain>.
+  # Для доступа по IP без DNS удобно nip.io.
+  domain: 89.169.130.142.nip.io
+  # Явные override'ы хостов (необязательно; по умолчанию собираются из domain).
+  hosts: {}
+    # jupyterHost: tenant-jupyter.example.com
+  # Публикация JupyterHub через ingress-nginx. Требует common.domain
+  # (или common.hosts.jupyterHost).
+  ingress:
+    enabled: true
+    className: nginx
   storageClass: ""
-  imagePullSecret: ""          # напр. regcred, если образы приватные
+  imagePullSecret: regcred     # напр. regcred, если образы приватные
 
   jupyterhub:
     # >32-символьная случайная hex-строка (openssl rand -hex 32).
+    # У каждого экземпляра должен быть свой токен.
     proxySecretToken: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 # Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).

@@ -53,9 +53,10 @@ images/singleuser-pyspark-iceberg/
 
 | Что | Зачем |
 |---|---|
-| `singleuser.serviceAccountName: spark` + `KubeSpawner.automount_service_account_token: true` | драйверу нужны права создавать поды экзекьюторов |
-| `templates/spark-rbac.yaml` (SA `spark` + Role/RoleBinding `spark-driver`) | pods/services/configmaps/PVC и pods/log в namespace `tenant` |
-| `singleuser.networkPolicy.ingress` на `7078/7079/4040` | экзекьюторы должны достучаться до драйвера (штатно открыт только 8888) |
+| `singleuser.serviceAccountName: <name>-spark` + `KubeSpawner.automount_service_account_token: true` | драйверу нужны права создавать поды экзекьюторов |
+| `templates/spark-rbac.yaml` (SA `<name>-spark` + Role/RoleBinding `<name>-spark-driver`) | pods/services/configmaps/PVC и pods/log в namespace экземпляра (`common.name`) |
+| `singleuser.extraEnv.K8S_NAMESPACE` / `SPARK_SA` / `IMAGE_PULL_SECRET` | ноутбук автоматически знает namespace, имя Spark SA и imagePullSecret своего экземпляра |
+| NetworkPolicy | в tenant отключены, порты `7078/7079/4040` доступны без дополнительных правил |
 | `examples/spark-k8s-executor-template.yaml` | обойти ENTRYPOINT образа и добавить `--add-opens` для JDK 17 |
 
 Две особенности, из-за которых «в лоб» не работает:
@@ -78,8 +79,8 @@ docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-icebe
 ```
 
 > Реестр и имя образа должны совпадать с `singleuser.image.name` в
-> `deploy/tenant/values.yaml`. Тег в `values.yaml` — заменить на реальный после
-> публикации.
+> `deploy/tenant/values/jupyterhub.yaml`. Тег там же — заменить на реальный
+> после публикации.
 
 Проверить образ локально до пуша:
 
@@ -95,7 +96,7 @@ docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspa
 репозитории. При первой публикации запросите их у владельца реестра и выполните
 `docker login registry.gitflic.ru` (или настройте `imagePullSecret` в кластере,
 если образ приватный — см. `common.imagePullSecret` в
-`deploy/tenant/values.yaml`).
+`deploy/tenant/values.<name>.local.yaml`).
 
 ## Использование в ноутбуке
 

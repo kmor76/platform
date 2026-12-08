@@ -1,3 +1,69 @@
+{{/*
+Имя экземпляра tenant: namespace дочернего приложения, имя AppProject,
+префикс Application/release'ов, имён ресурсов дочернего чарта и публичного
+хоста.
+
+Одно значение делает экземпляр самодостаточным: второй tenant-umbrella с
+common.name=tenant2 не пересекается с первым ни именами объектов, ни хостами.
+
+Валидация: DNS-label (это имя namespace) и максимум 24 символа. Ограничение
+длины — чтобы "<name>-<chart>" и ClusterIP-DNS оставались валидными для самого
+длинного суффикса (jupyterhub-user-scheduler) и чтобы имена не расползались.
+*/}}
+{{- define "tenant.name" -}}
+{{- $name := required "common.name is required (e.g. tenant)" .Values.common.name -}}
+{{- if not (regexMatch "^[a-z]([-a-z0-9]{0,22}[a-z0-9])?$" $name) -}}
+{{- fail (printf "common.name %q must be a lowercase DNS label of at most 24 characters ([a-z0-9-], start with a letter)" $name) -}}
+{{- end -}}
+{{- $name -}}
+{{- end }}
+
+{{/*
+Имя объекта с префиксом экземпляра: "<name>-<suffix>".
+Аргументы: list <ctx> <suffix>.
+Пример: (list . "jupyterhub") -> "tenant2-jupyterhub".
+*/}}
+{{- define "tenant.prefixed" -}}
+{{- $ctx := index . 0 -}}
+{{- $suffix := index . 1 -}}
+{{- printf "%s-%s" (include "tenant.name" $ctx) $suffix | trunc 53 | trimSuffix "-" -}}
+{{- end }}
+
+{{/*
+Публичный хост сервиса экземпляра.
+
+Порядок: явный override (<service>Host в common.hosts) ->
+"<name>-<service>.<common.domain>" -> пустая строка (публикация выключена).
+Аргументы: list <ctx> <service>.
+Пример: (list . "jupyter") -> "tenant2-jupyter.89.169.130.142.nip.io".
+*/}}
+{{- define "tenant.host" -}}
+{{- $ctx := index . 0 -}}
+{{- $service := index . 1 -}}
+{{- $hosts := $ctx.Values.common.hosts | default dict -}}
+{{- $override := index $hosts (printf "%sHost" $service) -}}
+{{- $domain := $ctx.Values.common.domain | default "" -}}
+{{- if $override -}}
+{{- $override -}}
+{{- else if $domain -}}
+{{- printf "%s-%s.%s" (include "tenant.name" $ctx) $service $domain -}}
+{{- end -}}
+{{- end }}
+
+{{/* Публичный хост JupyterHub. */}}
+{{- define "tenant.jupyterHost" -}}{{ include "tenant.host" (list . "jupyter") }}{{- end }}
+
+{{/*
+Внутренний ClusterIP-DNS экземпляра:
+  "<name>-<service>.<name>.svc.cluster.local".
+Аргументы: list <ctx> <service>. Пример: (list . "jupyterhub-proxy-public").
+*/}}
+{{- define "tenant.svc" -}}
+{{- $ctx := index . 0 -}}
+{{- $service := index . 1 -}}
+{{- printf "%s.%s.svc.cluster.local" (include "tenant.prefixed" (list $ctx $service)) (include "tenant.name" $ctx) -}}
+{{- end }}
+
 {{/* Namespace, где создаются объекты ArgoCD (Application/AppProject). */}}
 {{- define "argocd.tenant.controlNamespace" -}}
 {{- default "argocd" .Values.argocd.namespace -}}
@@ -19,7 +85,7 @@
 без дублирования и без кода-маппинга по путям дочернего чарта.
 
 Поверх отрендеренного файла накладывается оверлей <app>.values
-(mergeOverwrite): секреты и точечные правки из values.local.yaml.
+(mergeOverwrite): секреты и точечные правки из values.<name>.local.yaml.
 Внимание: списки mergeOverwrite заменяет целиком, не поэлементно.
 */}}
 {{- define "argocd.childValues" -}}

@@ -2,10 +2,13 @@ apiVersion: v2
 name: argocd-tenant
 description: |
   Umbrella chart (app-of-apps) для ArgoCD: разворачивает JupyterHub
-  (интерактивные ноутбуки) в tenant-неймспейсе. Values дочернего чарта
-  лежат в отдельном файле values/<chart>.yaml (структура идентична default
-  values.yaml чарта); в общем values.yaml остались только действительно
-  общие настройки под `common.*`.
+  (интерактивные ноутбуки) в namespace, имя которого задаётся common.name.
+  Чарт можно развернуть несколько раз одновременно: common.name — это
+  namespace, AppProject, префикс Application/release/ресурсов и публичного
+  хоста <name>-jupyter.<domain>. Values дочернего чарта лежат в отдельном
+  файле values/<chart>.yaml (структура идентична default values.yaml чарта);
+  в общем values.yaml остались только действительно общие настройки под
+  `common.*`.
 type: application
 
 # Chart version.
@@ -24,11 +27,19 @@ type: application
 # PodDisruptionBudget (scheduling.userScheduler.pdb.enabled: false,
 # scheduling.userPlaceholder.enabled: false — заодно убран и StatefulSet
 # user-placeholder, который держал 0 реплик).
-version: 0.4.0
+# 0.5.0 — breaking: multi-instance. common.namespace/common.project заменены
+# на common.name (namespace + имя AppProject + префикс Application/release/
+# ресурсов/публичного хоста). Добавлены common.domain, common.hosts.jupyterHost
+# и common.ingress.*; JupyterHub публикуется по хосту <name>-jupyter.<domain>.
+# fullnameOverride дочернего чарта теперь <name>-jupyterhub (раньше пустая
+# строка отключала префикс, и cluster-scoped user-scheduler конфликтовал).
+# Spark RBAC переименован в <name>-spark / <name>-spark-driver.
+version: 0.5.0
 
 keywords:
   - argocd
   - app-of-apps
+  - multi-instance
   - tenant
   - jupyter
   - jupyterhub
