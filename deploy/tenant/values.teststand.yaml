@@ -1,0 +1,37 @@
+# =============================================================================
+# Оверлей тестового тенанта tenant2 (стенд teststand).
+#
+# Root-приложение tenant2-umbrella: deploy/tenant + values.teststand.yaml.
+# Core: core-test (namespace core-test), собственный бакет tenant2.
+# =============================================================================
+
+common:
+  name: tenant2
+  domain: 89.169.130.142.nip.io
+  hosts: {}
+  ingress:
+    enabled: true
+    className: nginx
+  storageClass: ""
+  imagePullSecret: regcred
+
+  jupyterhub:
+    proxySecretToken: feadd0051b18f23414f97d787f3cd686e278d5d17e4a4e483654e84159b9e41c
+
+jupyterHub:
+  values:
+    # Параметры окружения для примеров ноутбуков (Spark/PyIceberg).
+    # S3-ключ ограничен бакетом tenant2 (см. S3-конфиг core-test).
+    singleuser:
+      extraEnv:
+        K8S_NAMESPACE: tenant2
+        SPARK_SA: tenant2-spark
+        IMAGE_PULL_SECRET: regcred
+        ICEBERG_REST_URI: http://core-test-iceberg-metastore.core-test.svc.cluster.local:8181
+        S3_ENDPOINT: http://core-test-seaweedfs-s3.core-test.svc.cluster.local:8333
+        S3_ACCESS_KEY: Hw7TB5edb8c4eQ7frIJy
+        S3_SECRET_KEY: LqiDQtetIkgrbXd6oZ59sBrhexZpcjQ9EGxbeOnS
+        S3_BUCKET: tenant2
+        S3_REGION: us-east-1
+      storage:
+        capacity: 2Gi
