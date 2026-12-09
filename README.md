@@ -1,0 +1,225 @@
+# Lakehouse
+
+Предполагается реализовать lakehouse, работающий в парадигме **Data Mesh**.
+
+## Коммунальные сервисы
+
+Lakehouse в k8s namespace `core` содержит коммунальные сервисы:
+
+1. **Iceberg metastore** — метастор.
+2. **SeaweedFS** — S3-хранилище.
+3. **OpenLDAP** — хранилище пользователей и групп.
+4. **Keycloak** — OIDC-провайдер. Keycloak получает пользователей и группы из OpenLDAP.
+5. **APICIX + OPA** — авторизационный gateway перед метастором.
+
+## Онбординг тенантов и RBAC модель
+
+Тенанты создаются с помощью процедуры онбординга, (приведены примеры для тенанта с именем tenant1)  которая включает в себя:
+
+1. Создание k8s namespace `tenant1`.
+2. Развёртывание в k8s namespace через ArgoCD необходимых инструментов, например Jupyter, Spark, Starrocks
+3. Создание LDAP-групп тенант
+    1. tenant1-admin - администратор
+    2. tenant1-member - разработчик
+    3. tenant1-consumer - read only потребитель данных. Группа выдается в том числе для УЗ других тенантов для пользования публичными данными tenant1 
+4. Создание бакета тенанта tenant1 с двумя областями доступа
+    1. tenant1/private - частная область тенанта куда имеют доступ на чтение и запись только обладатели групп tenant1-member
+    2. tenant1/public - публичная область, где тенант публикует доступные для других тенантов витрины. tenant1-member имеют сюда полный доступ, а вот обладатели группы tenant1-consumer имеют доступ только на чтение
+5. Создание iceberg namespaces
+	1. tenant1-private c location в s3 на tenant1/private. OPA обеспечивает сюда полный доступ для членов группы tenant1-member
+	2. tenant1-public c location в s3 на tenant1/public. OPA обеспечивает сюда полный доступ для членов группы tenant1-member и доступ только на чтение для членов tenant1-consumer
+
+**Таким образом обеспечивается RBAC модель согласованного доступа для S3 и метастора**
+
+---
+
+## Саммари обсуждения: архитектура и RBAC
+
+Ниже — итоги обсуждения модели выше. Это не замена разделу «Онбординг
+тенантов и RBAC модель», а уточнение того, что нужно учесть при реализации.
+
+### Жёсткие ограничения
+
+- один метастор (один REST-каталог);
+- один S3-сервис (SeaweedFS);
+- **один тенант = один бакет** — строгое требование;
+- датапродукт = тенант (публичная область бакета тенанта);
+- потребитель может использовать любой Iceberg-движок: Spark, Trino,
+  StarRocks, PyIceberg, Flink и т.п.;
+- тенантов может быть много (пример: 100), у одного потребителя может быть
+  20 грантов на публичные датапродукты других тенантов.
+
+### Ключевой вывод
+
+S3 легко хранит N бакетов; ограничение — каталог. В текущем образе
+(`iceberg-rest-fixture` / `JdbcCatalog`):
+
+- у каталога один `CATALOG_WAREHOUSE`;
+- `location` namespace'а сохраняется, но **не используется** при создании
+  таблиц: `defaultWarehouseLocation` = `<warehouse>/<namespace>/<table>`;
+- `spark.sql.catalog.*.warehouse` на клиенте не меняет размещение таблиц —
+  сервер его игнорирует;
+- сервер обслуживает один каталог; `{prefix}` не даёт отдельный warehouse.
+
+Следствие: «один бакет на тенанта» + «один каталог» + «таблица без `LOCATION`
+попадает в бакет тенанта» в текущем виде несовместимы. Нужна доработка
+каталога либо явный `LOCATION` в каждом DDL.
+
+### Рассмотренные варианты
+
+| Вариант | 1 бакет = тенант | Потребителю 1 каталог | Default location в бакете тенанта | Изоляция | Сложность |
+|---|---|---|---|---|---|
+| Каталог на тенанта | да | нет: 20 каталогов/URI/кредов | да | сильная | высокая для потребителя |
+| Один каталог + explicit `LOCATION` | да | да | нет: нужен `LOCATION` в каждом `CREATE TABLE` | средняя | средняя, хрупкая |
+| Один каталог + namespace-location-aware каталог | да | да | да | средняя/сильная | средняя: кастомный каталог |
+| Один shared bucket + префиксы `tenantN/...` | нет | да | да | средняя | низкая |
+
+**Рекомендуемый вариант — третий**: один общий REST-каталог, но каталог
+учитывает `location` namespace'а.
+
+### Рекомендуемая схема
+
+#### Каталог и namespace'ы
+
+- Один REST-каталог `lakehouse`.
+- Namespace'ы: `tenantN_private`, `tenantN_public`.
+  - Лучше underscore, а не hyphen: `tenant1-public` в Spark/Trino придётся
+    квотировать, `tenant1_public` — нет.
+- Location namespace'ов:
+  - `tenantN_private` → `s3://tenantN/private`
+  - `tenantN_public` → `s3://tenantN/public`
+- Бакет на тенанта: `tenantN`, префиксы `private/`, `public/`.
+- Таблица без `LOCATION` автоматически ложится в namespace location.
+- Потребитель использует **один** каталог и 20 namespace'ов, а не 20
+  каталогов:
+
+```sql
+SELECT * FROM lakehouse.tenant1_public.sales;
+SELECT * FROM lakehouse.tenant2_public.orders;
+```
+
+#### Доработка метастора (критично)
+
+Нужен `TenantJdbcCatalog` — наследник `JdbcCatalog` или wrapper, который:
+
+1. В `defaultWarehouseLocation` берёт `location` из metadata namespace:
+   `namespace.location + "/" + table`, а не
+   `<CATALOG_WAREHOUSE>/<namespace>/<table>`.
+2. Валидирует, что все пути таблицы находятся под namespace location:
+   `createTable.location`, `registerTable.metadata-location`, `set-location`,
+   `write.data.path`, `write.metadata.path`, `add-snapshot.manifest-list`.
+   Если путь вне namespace location — reject.
+3. Подключается через `catalog-impl` в образе метастора
+   (`CATALOG_CATALOG__IMPL`).
+
+Это engine-agnostic: любой движок работает со стандартным REST + S3, а сервер
+сам следит, чтобы таблица тенанта не оказалась в чужом бакете. Заодно это
+снимает необходимость парсить тело запроса в APISIX/OPA ради проверки
+`location`.
+
+Альтернатива без патча — explicit `LOCATION` + OPA body inspection. Но для
+«любого движка» и 100 тенантов это хуже: пользователь может забыть `LOCATION`,
+а штатный APISIX OPA plugin тело запроса не передаёт.
+
+#### RBAC в OPA
+
+OPA остаётся авторизационным слоем перед каталогом, но данные для него — не
+хардкод:
+
+```yaml
+tenants:
+  tenant1:
+    namespaces:
+      tenant1_private:
+        read:  [tenant1-admin, tenant1-member]
+        write: [tenant1-admin, tenant1-member]
+      tenant1_public:
+        read:  [tenant1-admin, tenant1-member, tenant1-consumer]
+        write: [tenant1-admin, tenant1-member]
+```
+
+- `tenantN-admin` — полный доступ + административные операции.
+- `tenantN-member` — read/write в `tenantN_private` и `tenantN_public`.
+- `tenantN-consumer` — read-only в `tenantN_public`; группа может выдаваться
+  пользователям других тенантов.
+- Пользователь с `tenant2-member` + `tenant1-consumer` получает read/write
+  в tenant2 и read в `tenant1_public`. Права объединяются по группам.
+- `tenantN-consumer` не даёт write: `POST/PUT/DELETE` в чужой namespace
+  запрещены.
+- `POST /v1/namespaces/{ns}/tables/{t}/plan` — read-only операция, её нужно
+  разрешать read-гранту, если движок использует server-side planning.
+
+#### S3 и креды
+
+- Бакет `tenantN`, префиксы `private/`, `public/`.
+- Writer key: `Read/Write/List` на `tenantN/private/*` и `tenantN/public/*`.
+- Consumer key: `Read/List` на `tenantN/public/*`.
+- Потребитель tenant2 с 20 грантами: **один** ключ с read на 20
+  `tenantM/public/*`. Это 20 префиксов, а не 20 каталогов.
+- Если гранты выдаются конкретным пользователям, а не тенанту целиком, одного
+  ключа на тенант недостаточно: нужны per-user ключи или credential
+  vending/STS. Иначе все пользователи tenant2 получат read на все
+  public-префиксы, даже если группа выдана не всем.
+- `include-credentials=true` в каталоге включать нельзя: иначе сервер начнёт
+  отдавать клиентам свой широкий S3-ключ.
+
+#### Движки
+
+Схема работает для любого движка с Iceberg REST:
+
+- **Spark**: один каталог `lakehouse`, `type=rest`, `uri=<...>/v1`,
+  `io-impl=org.apache.iceberg.aws.s3.S3FileIO`, `s3.*`; `warehouse` можно не
+  задавать или задать нейтральный — реальные location приходят из каталога.
+- **Trino / StarRocks**: один Iceberg REST catalog, схемы `tenantN_public`.
+- **PyIceberg**: `load_catalog("lakehouse", type="rest", uri=..., **s3)`.
+
+Никаких 20 каталогов и 20 наборов кредов.
+
+### Что нужно доработать/учесть
+
+1. **`TenantJdbcCatalog`** — namespace location и валидация путей (см. выше).
+2. **OPA**:
+   - `POST /v1/tables/rename`, `POST /v1/transactions/commit`,
+     `POST /v1/namespaces` — цель в body. Либо запретить тенантам, либо
+     добавить body-aware прокси. Для read-нагрузок они обычно не нужны.
+   - `DELETE ...?purgeRequested=true` — запретить тенантам, оставить админу:
+     иначе crafted manifest может удалить чужие файлы admin-ключом.
+   - `GET /v1/namespaces` — покажет все `tenantN_*`, включая private. Либо
+     принять утечку имён, либо фильтровать ответ отдельным прокси.
+3. **S3**:
+   - генерация buckets/prefixes/identity actions из реестра тенантов;
+   - обновление грантов (добавление/отзыв) и перезагрузка конфигурации S3;
+   - при частых изменениях грантов — bucket policies или credential vending.
+4. **Сеть**: NetworkPolicy, чтобы тенанты ходили только через APISIX/OPA, а
+   метастор был доступен только APISIX/OPA.
+5. **Онбординг**: генератор, который создаёт namespace/бакет/группы/ключи/
+   OPA data из одного описания тенанта.
+
+### Остаточные риски и ограничения
+
+- Метастор остаётся с admin-ключом ко всем бакетам: компрометация сервера —
+  общий риск. Валидация location не даёт использовать его для записи вне
+  namespace, но не отменяет blast radius.
+- `GET /v1/namespaces` в одном каталоге раскрывает имена всех namespace'ов.
+- `rename`/`transactions`/`POST /v1/namespaces` без body-aware слоя либо
+  запрещены, либо остаются дырой.
+- `DROP ... PURGE` и crafted manifest'ы: purge должен быть админским.
+- Per-user S3 RBAC без per-user ключей/credential vending невозможен.
+- Кастомный каталог — это код, который нужно поддерживать при обновлении
+  Iceberg.
+
+### Открытые вопросы
+
+- `tenantN-consumer` выдаётся тенанту целиком или отдельным пользователям?
+  От этого зависит, достаточно ли одного S3-ключа на тенант.
+- Допустима ли утечка имён namespace'ов через `GET /v1/namespaces`?
+- Нужны ли тенантам `rename`, multi-table transactions, `CREATE NAMESPACE`,
+  или это админские операции?
+- Согласны ли вы поддерживать кастомный `TenantJdbcCatalog`?
+
+### Примечание к разделу выше
+
+В п. 5.1, вероятно, опечатка: у namespace `tenant1-private` location указан
+`tenant1/public`; по смыслу должен быть `tenant1/private`.
+
+
