@@ -6,11 +6,11 @@
 
 Lakehouse в k8s namespace `core` содержит коммунальные сервисы:
 
-1. **Iceberg metastore** — метастор.
+1. **Iceberg REST metastore** — метастор.
 2. **SeaweedFS** — S3-хранилище.
 3. **OpenLDAP** — хранилище пользователей и групп.
 4. **Keycloak** — OIDC-провайдер. Keycloak получает пользователей и группы из OpenLDAP.
-5. **APICIX + OPA** — авторизационный gateway перед метастором.
+5. **APICIX + OPA** — авторизационный gateway перед метастором
 
 ## Онбординг тенантов и RBAC модель
 
@@ -18,7 +18,7 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
 
 1. Создание k8s namespace `tenant1`.
 2. Развёртывание в k8s namespace через ArgoCD необходимых инструментов, например Jupyter, Spark, Starrocks
-3. Создание LDAP-групп тенант
+3. Создание LDAP-групп тенанта
     1. tenant1-admin - администратор
     2. tenant1-member - разработчик
     3. tenant1-consumer - read only потребитель данных. Группа выдается в том числе для УЗ других тенантов для пользования публичными данными tenant1 
