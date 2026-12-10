@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180">
+<defs>
+  <marker id="arrowhead" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto">
+    <path d="M0,0 L10,4 L0,8 Z" fill="#64748b"/>
+  </marker>
+  <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+    <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+  </filter>
+</defs>
+<rect width="1600" height="1180" fill="#f8fafc"/>
+<text x="60" y="58" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="34" font-weight="800" fill="#0f172a" text-anchor="start">Iceberg RBAC: два тенанта</text>
+<text x="60" y="90" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="400" fill="#475569" text-anchor="start">tenant и tenant2 — пример одной и той же модели. Тенант берётся из суффикса группы, namespace — из пути запроса.</text>
+<rect x="60" y="125" width="330" height="118" rx="16" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1.6" filter="url(#shadow)"/>
+<text x="80" y="155" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800" fill="#3730a3" text-anchor="start">JWT Keycloak</text>
+<text x="80" y="183" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">groups: &lt;tenant&gt;-admin / -member / -consumer</text>
+<text x="80" y="204" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">tenant2-* — второй тенант</text>
+<text x="80" y="225" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">platform-admin — глобальная группа</text>
+<rect x="420" y="125" width="330" height="118" rx="16" fill="#fff7ed" stroke="#fed7aa" stroke-width="1.6" filter="url(#shadow)"/>
+<text x="440" y="155" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800" fill="#9a3412" text-anchor="start">APISIX gateway</text>
+<text x="440" y="183" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">route /v1/*</text>
+<text x="440" y="204" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">плагин opa: /v1/data/iceberg</text>
+<text x="440" y="225" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">method, path, headers, query</text>
+<rect x="780" y="125" width="330" height="118" rx="16" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.6" filter="url(#shadow)"/>
+<text x="800" y="155" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800" fill="#5b21b6" text-anchor="start">OPA policy iceberg</text>
+<text x="800" y="183" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">группа → tenant + role</text>
+<text x="800" y="204" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">namespace из пути запроса</text>
+<text x="800" y="225" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">точное имя &lt;tenant&gt;-private|public</text>
+<rect x="1140" y="125" width="330" height="118" rx="16" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.6" filter="url(#shadow)"/>
+<text x="1160" y="155" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800" fill="#047857" text-anchor="start">Iceberg REST + S3</text>
+<text x="1160" y="183" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">метастор за APISIX</text>
+<text x="1160" y="204" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">namespace ↔ S3 prefix</text>
+<text x="1160" y="225" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">tenant-private → tenant/private</text>
+<line x1="400" y1="184.0" x2="430" y2="184.0" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrowhead)"/>
+<line x1="760" y1="184.0" x2="790" y2="184.0" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrowhead)"/>
+<line x1="1120" y1="184.0" x2="1150" y2="184.0" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrowhead)"/>
+<text x="60" y="292" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800" fill="#334155" text-anchor="start">Как принимается решение</text>
+<text x="60" y="340" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="28" font-weight="800" fill="#0f172a" text-anchor="start">Матрица доступа: JWT-группа × Iceberg namespace</text>
+<text x="60" y="368" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="400" fill="#475569" text-anchor="start">tenant и tenant2 — примеры; в политике нет хардкода тенантов. Имена групп и namespace сравниваются точно.</text>
+<rect x="322" y="382" width="608" height="573" rx="18" fill="#f0fdfa" stroke="#ccfbf1" stroke-width="1.2" />
+<rect x="942" y="382" width="616" height="573" rx="18" fill="#fefce8" stroke="#fef08a" stroke-width="1.2" />
+<text x="626.0" y="406" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="800" fill="#0f766e" text-anchor="middle">Тенант tenant</text>
+<text x="1250.0" y="406" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="800" fill="#a16207" text-anchor="middle">Тенант tenant2</text>
+<rect x="330" y="417" width="290" height="76" rx="12" fill="#ffffff" stroke="#99f6e4" stroke-width="1.5" filter="url(#shadow)"/>
+<text x="346" y="447" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#0f172a" text-anchor="start">tenant-private</text>
+<text x="346" y="472" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#64748b" text-anchor="start">s3://tenant/private</text>
+<rect x="640" y="417" width="290" height="76" rx="12" fill="#ffffff" stroke="#99f6e4" stroke-width="1.5" filter="url(#shadow)"/>
+<text x="656" y="447" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#0f172a" text-anchor="start">tenant-public</text>
+<text x="656" y="472" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#64748b" text-anchor="start">s3://tenant/public</text>
+<rect x="950" y="417" width="290" height="76" rx="12" fill="#ffffff" stroke="#fde68a" stroke-width="1.5" filter="url(#shadow)"/>
+<text x="966" y="447" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#0f172a" text-anchor="start">tenant2-private</text>
+<text x="966" y="472" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#64748b" text-anchor="start">s3://tenant2/private</text>
+<rect x="1260" y="417" width="290" height="76" rx="12" fill="#ffffff" stroke="#fde68a" stroke-width="1.5" filter="url(#shadow)"/>
+<text x="1276" y="447" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#0f172a" text-anchor="start">tenant2-public</text>
+<text x="1276" y="472" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#64748b" text-anchor="start">s3://tenant2/public</text>
+<rect x="60" y="495" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="530" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">platform-admin</text>
+<rect x="330" y="495" width="290" height="56" rx="12" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1.2" />
+<text x="475.0" y="530" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#6d28d9" text-anchor="middle">L</text>
+<rect x="640" y="495" width="290" height="56" rx="12" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1.2" />
+<text x="785.0" y="530" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#6d28d9" text-anchor="middle">L</text>
+<rect x="950" y="495" width="290" height="56" rx="12" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1.2" />
+<text x="1095.0" y="530" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#6d28d9" text-anchor="middle">L</text>
+<rect x="1260" y="495" width="290" height="56" rx="12" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1.2" />
+<text x="1405.0" y="530" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#6d28d9" text-anchor="middle">L</text>
+<rect x="60" y="561" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="596" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">tenant-admin</text>
+<rect x="330" y="561" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="475.0" y="596" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="640" y="561" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="785.0" y="596" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="950" y="561" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1095.0" y="596" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="1260" y="561" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1405.0" y="596" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="60" y="627" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="662" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">tenant-member</text>
+<rect x="330" y="627" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="475.0" y="662" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="640" y="627" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="785.0" y="662" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="950" y="627" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1095.0" y="662" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="1260" y="627" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1405.0" y="662" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="60" y="693" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="728" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">tenant-consumer</text>
+<rect x="330" y="693" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="475.0" y="728" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="640" y="693" width="290" height="56" rx="12" fill="#dbeafe" stroke="#93c5fd" stroke-width="1.2" />
+<text x="785.0" y="728" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#1d4ed8" text-anchor="middle">R</text>
+<rect x="950" y="693" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1095.0" y="728" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="1260" y="693" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1405.0" y="728" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="60" y="759" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="794" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">tenant2-admin</text>
+<rect x="330" y="759" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="475.0" y="794" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="640" y="759" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="785.0" y="794" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="950" y="759" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="1095.0" y="794" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="1260" y="759" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="1405.0" y="794" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="60" y="825" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="860" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">tenant2-member</text>
+<rect x="330" y="825" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="475.0" y="860" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="640" y="825" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="785.0" y="860" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="950" y="825" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="1095.0" y="860" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="1260" y="825" width="290" height="56" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1.2" />
+<text x="1405.0" y="860" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<rect x="60" y="891" width="250" height="56" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="76" y="926" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="18" font-weight="700" fill="#0f172a" text-anchor="start">tenant2-consumer</text>
+<rect x="330" y="891" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="475.0" y="926" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="640" y="891" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="785.0" y="926" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="950" y="891" width="290" height="56" rx="12" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="1095.0" y="926" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<rect x="1260" y="891" width="290" height="56" rx="12" fill="#dbeafe" stroke="#93c5fd" stroke-width="1.2" />
+<text x="1405.0" y="926" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#1d4ed8" text-anchor="middle">R</text>
+<text x="60" y="982" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="800" fill="#334155" text-anchor="start">Легенда:</text>
+<rect x="150" y="962" width="46" height="28" rx="7" fill="#dcfce7" stroke="#86efac" stroke-width="1.1" />
+<text x="173" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="800" fill="#15803d" text-anchor="middle">RW</text>
+<text x="206" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">чтение + запись</text>
+<rect x="430" y="962" width="46" height="28" rx="7" fill="#dbeafe" stroke="#93c5fd" stroke-width="1.1" />
+<text x="453" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="800" fill="#1d4ed8" text-anchor="middle">R</text>
+<text x="486" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">только чтение</text>
+<rect x="700" y="962" width="46" height="28" rx="7" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1.1" />
+<text x="723" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="800" fill="#6d28d9" text-anchor="middle">L</text>
+<text x="756" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">lifecycle namespace</text>
+<rect x="1010" y="962" width="46" height="28" rx="7" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.1" />
+<text x="1033" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="800" fill="#94a3b8" text-anchor="middle">—</text>
+<text x="1066" y="981" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">доступ запрещён</text>
+<rect x="60" y="1008" width="760" height="74" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" />
+<text x="78" y="1033" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="800" fill="#0f172a" text-anchor="start">Пример кросс-тенантного доступа</text>
+<text x="78" y="1056" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">tenant2-member + tenant-consumer: RW в tenant2-*, R в tenant-public.</text>
+<text x="78" y="1076" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">Права объединяются по всем группам токена.</text>
+<rect x="840" y="1008" width="718" height="74" rx="14" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.2" />
+<text x="858" y="1033" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="17" font-weight="800" fill="#9f1239" text-anchor="start">Что запрещено всегда</text>
+<text x="858" y="1056" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#881337" text-anchor="start">consumer → private; tenant → чужой namespace;</text>
+<text x="858" y="1076" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#881337" text-anchor="start">tenant-admin/member → lifecycle; rename / transactions → deny.</text>
+<text x="60" y="1112" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#475569" text-anchor="start">POST /v1/namespaces разрешён только platform-admin. APISIX не передаёт body в OPA, поэтому имя при создании не проверяется;</text>
+<text x="60" y="1135" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#475569" text-anchor="start">тенантам такой namespace всё равно недоступен. POST .../plan считается чтением. GET /v1/namespaces и /v1/config — любому с известной группой.</text>
+<text x="60" y="1158" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="15" font-weight="400" fill="#475569" text-anchor="start">platform-admin управляет namespace, но не читает данные тенантов. Namespace с именем вне &lt;tenant&gt;-private|public тенантам недоступен.</text>
+</svg>

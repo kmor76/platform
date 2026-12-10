@@ -153,6 +153,9 @@ body не проверяется: `platform-admin` — доверенная гр
 жёсткой проверки имени при создании нужен body-aware слой (Lua-мост в
 APISIX или создание namespace вне gateway).
 
+Схема модели: [`docs/iceberg-rbac.svg`](docs/iceberg-rbac.svg), описание и
+матрица доступа: [`docs/iceberg-rbac.md`](docs/iceberg-rbac.md).
+
 #### S3 и креды
 
 - Бакет `tenantN`, префиксы `private/`, `public/`.
