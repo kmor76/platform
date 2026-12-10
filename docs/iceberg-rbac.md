@@ -8,6 +8,8 @@
 
 Векторная версия: [iceberg-rbac.svg](iceberg-rbac.svg).
 
+Редактируемая версия для draw.io / diagrams.net: [iceberg-rbac.drawio](iceberg-rbac.drawio).
+
 ## Матрица доступа
 
 `RW` — чтение и запись, `R` — только чтение, `L` — lifecycle namespace
