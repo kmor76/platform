@@ -4,7 +4,9 @@
 `tenant` и `tenant2`. Хардкода тенантов в политике нет: тенант выводится из
 суффикса JWT-группы, а namespace — из пути запроса.
 
-![RBAC-модель Iceberg](iceberg-rbac.svg)
+![RBAC-модель Iceberg](iceberg-rbac.png)
+
+Векторная версия: [iceberg-rbac.svg](iceberg-rbac.svg).
 
 ## Матрица доступа
 
