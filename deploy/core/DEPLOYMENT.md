@@ -285,7 +285,7 @@ Ingress без реального хоста бессмысленен. Хост 
 - `deploy/core/values/apisix.yaml` — values чарта `apisix` (standalone-маршрут
   `/v1/*` на iceberg-metastore, плагин `opa`, Ingress через ingress-nginx);
 - `deploy/core/files/opa/iceberg.rego` — политика OPA: JWT Keycloak + группы;
-- `deploy/core/files/opa/iceberg_test.rego` — unit-тесты групповых правил;
+- `deploy/core/files/opa/iceberg_test.rego` — unit-тесты tenant/namespace RBAC;
 - `deploy/core/scripts/keycloak-ensure-iceberg-client.sh` — создание клиента
   `iceberg` в существующем realm;
 - `deploy/core/files/keycloak/platform-realm.json` — шаблон realm `platform`
@@ -858,7 +858,8 @@ Keycloak:
 
 - `Authorization: Bearer <jwt>`;
 - проверка подписи по JWKS Keycloak, `iss`, `aud`, `azp`;
-- `*-member` — чтение и запись, `*-consumer` — только чтение;
+- `<tenant>-admin`/`<tenant>-member` — read/write в namespace тенанта, `<tenant>-consumer` — read-only в `<tenant>-public`;
+- `platform-admin` — создание/drop namespace и properties;
 - `OPTIONS` — без токена;
 - без/битый токен — `401`, нет группы/запрещённый метод — `403`.
 
@@ -883,7 +884,7 @@ ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
 - Стенд без TLS (`ssl-redirect: "false"` на Ingress APISIX).
 - JWT обязателен для всех `/v1*`, кроме `OPTIONS`: клиенты должны получать
   токен у Keycloak-клиента `iceberg`.
-- Группы: `*-member` — чтение/запись, `*-consumer` — только чтение.
+- Группы: `<tenant>-admin`/`<tenant>-member` — read/write в namespace тенанта, `<tenant>-consumer` — read-only в `<tenant>-public`; `platform-admin` — lifecycle namespace.
   Tenant-isolation по namespace пока не проверяется.
 - OPA ходит за JWKS в Keycloak; кэш JWKS — `common.apisix.opa.auth.jwksCacheSeconds`.
 
@@ -1100,7 +1101,7 @@ namespace не удалён).
   `kubectl -n <name> logs deploy/<name>-opa --tail=50`.
 - **OPA всегда возвращает `allow: false`** — проверьте путь, метод, токен и
   группу. Политика разрешает только `/v1*`, стандартные методы и требует
-  валидный JWT с группой `*-member`/`*-consumer`. Проверьте напрямую (headers
+  валидный JWT с группой тенанта (`<tenant>-admin`/`<tenant>-member`/`<tenant>-consumer`) или `platform-admin`. Проверьте напрямую (headers
   должны быть внутри `input`, а не только HTTP-заголовком):
   `curl -s -X POST http://localhost:8181/v1/data/iceberg -H 'Content-Type: application/json' -d "$(jq -n --arg t "$TOKEN" '{input:{request:{method:"GET",path:"/v1/config",headers:{authorization:("Bearer " + $t)}}}}')" | jq .`
 - **APISIX отдаёт `401 missing or invalid bearer token`** — нет заголовка
@@ -1108,7 +1109,7 @@ namespace не удалён).
   что токен выпущен клиентом `iceberg`, а `iss`/`aud` совпадают с
   `common.apisix.opa.auth.*` и Keycloak.
 - **APISIX отдаёт `403 ... token group is not allowed`** — токен валиден, но
-  в `groups` нет `*-member`/`*-consumer` (для write нужен `*-member`).
+  в `groups` нет подходящей группы (для write нужен `<tenant>-admin`/`<tenant>-member`).
 - **OPA не может получить JWKS** — проверьте из пода OPA доступ к
   `http://<name>-keycloak-http.<name>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs`
   и `kubectl -n <name> logs deploy/<name>-opa`. При недоступном Keycloak и пустом

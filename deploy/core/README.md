@@ -5,7 +5,7 @@ REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
 (S3-совместимый warehouse), **OpenLDAP** (каталог LDAP с веб-панелью
 phpLDAPadmin), **Keycloak** (SSO) с отдельной **PostgreSQL** для него и
 **Apache APISIX** с **OPA**-авторизацией перед метастором: OPA проверяет
-JWT Keycloak и группы (`*-member` — чтение/запись, `*-consumer` — чтение).
+JWT Keycloak и tenant-scoped RBAC: `<tenant>-admin`/`<tenant>-member` — read/write в `<tenant>-private`/`<tenant>-public`, `<tenant>-consumer` — read-only в `<tenant>-public`, `platform-admin` — только жизненный цикл namespace.
 
 Values каждого дочернего чарта лежат в **отдельном файле** и повторяют
 структуру default `values.yaml` этого чарта. В общем `values.yaml` остались
@@ -90,7 +90,7 @@ deploy/core/
 │   │   └── platform-realm.json    # realm platform + LDAP + клиенты gateway/iceberg (tpl)
 │   └── opa/
 │       ├── iceberg.rego           # политика OPA: JWT Keycloak + группы (tpl)
-│       └── iceberg_test.rego      # unit-тесты групповых правил
+│       └── iceberg_test.rego      # unit-тесты tenant/namespace RBAC
 ├── scripts/
 │   ├── gen-cookie-secret.sh
 │   ├── keycloak-ensure-iceberg-client.sh
@@ -562,7 +562,8 @@ OPA запускается с `--set decision_logs.console=true`: каждое �
 - OPA проверяет подпись по JWKS Keycloak (`io.jwt.decode_verify`), а также
   `iss`, `aud` и `azp`;
 - JWKS кэшируется в OPA на `common.apisix.opa.auth.jwksCacheSeconds`;
-- группы: `*-member` — чтение и запись, `*-consumer` — только чтение;
+- группы: `<tenant>-admin`/`<tenant>-member` — read/write в namespace тенанта, `<tenant>-consumer` — read-only в `<tenant>-public`;
+- `platform-admin` — создание/drop namespace и properties (без доступа к данным);
 - `OPTIONS` (CORS preflight) разрешён без токена;
 - нет/битый/просроченный токен — `401` + `WWW-Authenticate: Bearer`;
 - валидный токен без нужной группы или запрещённый метод — `403`.
@@ -644,9 +645,10 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 - **Нет TLS.** Ingress и APISIX работают по HTTP, как и остальной dev-стенд.
 - **JWT обязателен.** Все запросы к `/v1*`, кроме `OPTIONS`, должны нести
   `Authorization: Bearer <jwt>` от клиента `iceberg`. Без токена — `401`.
-- **Группы и права.** `*-member` может читать и писать, `*-consumer` — только
-  читать. Tenant-isolation по префиксу пути пока не проверяется: `tenant-member`
-  может писать в namespace другого tenant.
+- **Группы и права.** `<tenant>-admin`/`<tenant>-member` могут читать и писать
+  только `<tenant>-private`/`<tenant>-public`; `<tenant>-consumer` — только
+  читать `<tenant>-public`. `platform-admin` управляет namespace, но не читает
+  данные тенантов.
 - **Зависимость от Keycloak.** OPA проверяет подпись по JWKS Keycloak. JWKS
   кэшируется на `common.apisix.opa.auth.jwksCacheSeconds`; если Keycloak
   недоступен дольше TTL и кэш пуст, запросы закрываются (`401`).

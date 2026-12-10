@@ -23,11 +23,11 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
     2. tenant1-member - разработчик
     3. tenant1-consumer - read only потребитель данных. Группа выдается в том числе для УЗ других тенантов для пользования публичными данными tenant1 
 4. Создание бакета тенанта tenant1 с двумя областями доступа
-    1. tenant1/private - частная область тенанта куда имеют доступ на чтение и запись только обладатели групп tenant1-member
-    2. tenant1/public - публичная область, где тенант публикует доступные для других тенантов витрины. tenant1-member имеют сюда полный доступ, а вот обладатели группы tenant1-consumer имеют доступ только на чтение
-5. Создание iceberg namespaces
-	1. tenant1-private c location в s3 на tenant1/private. OPA обеспечивает сюда полный доступ для членов группы tenant1-member
-	2. tenant1-public c location в s3 на tenant1/public. OPA обеспечивает сюда полный доступ для членов группы tenant1-member и доступ только на чтение для членов tenant1-consumer
+    1. tenant1/private - частная область тенанта куда имеют доступ на чтение и запись только обладатели групп tenant1-admin и tenant1-member
+    2. tenant1/public - публичная область, где тенант публикует доступные для других тенантов витрины. tenant1-admin и tenant1-member имеют сюда полный доступ, а вот обладатели группы tenant1-consumer имеют доступ только на чтение
+5. Создание iceberg namespaces (выполняет глобальная группа platform-admin; тело запроса в OPA не проверяется, поэтому она создаёт только разрешённые имена)
+	1. tenant1-private c location в s3 на tenant1/private. OPA обеспечивает сюда полный доступ для членов групп tenant1-admin и tenant1-member
+	2. tenant1-public c location в s3 на tenant1/public. OPA обеспечивает сюда полный доступ для членов групп tenant1-admin и tenant1-member и доступ только на чтение для членов группы tenant1-consumer
 
 **Таким образом обеспечивается RBAC модель согласованного доступа для S3 и метастора**
 
@@ -82,19 +82,19 @@ S3 легко хранит N бакетов; ограничение — ката
 #### Каталог и namespace'ы
 
 - Один REST-каталог `lakehouse`.
-- Namespace'ы: `tenantN_private`, `tenantN_public`.
-  - Лучше underscore, а не hyphen: `tenant1-public` в Spark/Trino придётся
-    квотировать, `tenant1_public` — нет.
+- Namespace'ы: `tenantN-private`, `tenantN-public`.
+  - OPA проверяет именно эти имена; в Spark/Trino hyphen-имена нужно
+    квотировать.
 - Location namespace'ов:
-  - `tenantN_private` → `s3://tenantN/private`
-  - `tenantN_public` → `s3://tenantN/public`
+  - `tenantN-private` → `s3://tenantN/private`
+  - `tenantN-public` → `s3://tenantN/public`
 - Бакет на тенанта: `tenantN`, префиксы `private/`, `public/`.
 - Таблица без `LOCATION` автоматически ложится в namespace location.
 - Потребитель использует **один** каталог и 20 namespace'ов, а не 20
   каталогов:
 
 ```sql
-SELECT * FROM lakehouse.tenant1_public.sales;
+SELECT * FROM lakehouse."tenant1-public".sales;
 SELECT * FROM lakehouse.tenant2_public.orders;
 ```
 
@@ -123,31 +123,35 @@ SELECT * FROM lakehouse.tenant2_public.orders;
 
 #### RBAC в OPA
 
-OPA остаётся авторизационным слоем перед каталогом, но данные для него — не
-хардкод:
+OPA связывает группу пользователя с тенантом и проверяет namespace из пути
+запроса. Хардкода тенантов нет: тенант выводится из суффикса группы.
 
-```yaml
-tenants:
-  tenant1:
-    namespaces:
-      tenant1_private:
-        read:  [tenant1-admin, tenant1-member]
-        write: [tenant1-admin, tenant1-member]
-      tenant1_public:
-        read:  [tenant1-admin, tenant1-member, tenant1-consumer]
-        write: [tenant1-admin, tenant1-member]
-```
+| Группа | Доступ |
+|---|---|
+| `<tenant>-admin` | read/write в `<tenant>-private` и `<tenant>-public` |
+| `<tenant>-member` | read/write в `<tenant>-private` и `<tenant>-public` |
+| `<tenant>-consumer` | read-only в `<tenant>-public` |
+| `platform-admin` | создание/drop namespace и изменение properties; доступа к данным тенантов нет |
 
-- `tenantN-admin` — полный доступ + административные операции.
-- `tenantN-member` — read/write в `tenantN_private` и `tenantN_public`.
-- `tenantN-consumer` — read-only в `tenantN_public`; группа может выдаваться
-  пользователям других тенантов.
 - Пользователь с `tenant2-member` + `tenant1-consumer` получает read/write
-  в tenant2 и read в `tenant1_public`. Права объединяются по группам.
-- `tenantN-consumer` не даёт write: `POST/PUT/DELETE` в чужой namespace
-  запрещены.
-- `POST /v1/namespaces/{ns}/tables/{t}/plan` — read-only операция, её нужно
-  разрешать read-гранту, если движок использует server-side planning.
+  в namespace тенанта `tenant2` и read в `tenant1-public`. Права объединяются
+  по группам.
+- `tenantN-consumer` не даёт write: `POST/PUT/DELETE` в namespace запрещены.
+- `POST /v1/namespaces/{ns}/tables/{t}/plan` — read-only операция, она
+  разрешается read-гранту (важно для server-side planning).
+- `POST /v1/tables/rename`, `POST /v1/namespaces/{ns}/tables/rename`,
+  `POST /v1/namespaces/{ns}/views/rename` и `POST /v1/transactions/commit`
+  запрещены: цель находится в body и не может быть проверена.
+- `GET /v1/namespaces` показывает имена всех namespace, включая private.
+  Это осознанно принятая утечка (фильтрация ответа в OPA невозможна).
+
+Создание namespace (`POST /v1/namespaces`) разрешено только глобальной группе
+`platform-admin`. APISIX OPA-плагин не передаёт тело запроса, поэтому имя из
+body не проверяется: `platform-admin` — доверенная группа, которая создаёт
+только `<tenant>-private` и `<tenant>-public`. Любой другой namespace будет
+недоступен тенантам, потому что доступ проверяется по точному имени. Для
+жёсткой проверки имени при создании нужен body-aware слой (Lua-мост в
+APISIX или создание namespace вне gateway).
 
 #### S3 и креды
 
@@ -170,7 +174,7 @@ tenants:
 - **Spark**: один каталог `lakehouse`, `type=rest`, `uri=<...>/v1`,
   `io-impl=org.apache.iceberg.aws.s3.S3FileIO`, `s3.*`; `warehouse` можно не
   задавать или задать нейтральный — реальные location приходят из каталога.
-- **Trino / StarRocks**: один Iceberg REST catalog, схемы `tenantN_public`.
+- **Trino / StarRocks**: один Iceberg REST catalog, схемы `"tenantN-public"`.
 - **PyIceberg**: `load_catalog("lakehouse", type="rest", uri=..., **s3)`.
 
 Никаких 20 каталогов и 20 наборов кредов.
@@ -179,12 +183,16 @@ tenants:
 
 1. **`TenantJdbcCatalog`** — namespace location и валидация путей (см. выше).
 2. **OPA**:
-   - `POST /v1/tables/rename`, `POST /v1/transactions/commit`,
-     `POST /v1/namespaces` — цель в body. Либо запретить тенантам, либо
-     добавить body-aware прокси. Для read-нагрузок они обычно не нужны.
-   - `DELETE ...?purgeRequested=true` — запретить тенантам, оставить админу:
-     иначе crafted manifest может удалить чужие файлы admin-ключом.
-   - `GET /v1/namespaces` — покажет все `tenantN_*`, включая private. Либо
+   - `POST /v1/tables/rename`, `POST /v1/transactions/commit` и
+     `POST /v1/namespaces/{ns}/tables|views/rename` — цель в body, поэтому
+     запрещены целиком.
+   - `POST /v1/namespaces` разрешён только `platform-admin`; имя из body не
+     проверяется (APISIX не передаёт body). Для жёсткой проверки имени нужен
+     body-aware слой.
+   - `DELETE ...?purgeRequested=true` — запретить тенантам, оставить
+     `platform-admin`/`<tenant>-admin`: иначе crafted manifest может удалить
+     чужие файлы admin-ключом.
+   - `GET /v1/namespaces` — покажет все `<tenant>-*`, включая private. Либо
      принять утечку имён, либо фильтровать ответ отдельным прокси.
 3. **S3**:
    - генерация buckets/prefixes/identity actions из реестра тенантов;
@@ -201,8 +209,9 @@ tenants:
   общий риск. Валидация location не даёт использовать его для записи вне
   namespace, но не отменяет blast radius.
 - `GET /v1/namespaces` в одном каталоге раскрывает имена всех namespace'ов.
-- `rename`/`transactions`/`POST /v1/namespaces` без body-aware слоя либо
-  запрещены, либо остаются дырой.
+- `rename`/`transactions` запрещены, но `POST /v1/namespaces` без body-aware
+  слоя позволяет `platform-admin` создать namespace с любым именем; такой
+  namespace будет недоступен тенантам, но останется в каталоге.
 - `DROP ... PURGE` и crafted manifest'ы: purge должен быть админским.
 - Per-user S3 RBAC без per-user ключей/credential vending невозможен.
 - Кастомный каталог — это код, который нужно поддерживать при обновлении
@@ -214,7 +223,7 @@ tenants:
   От этого зависит, достаточно ли одного S3-ключа на тенант.
 - Допустима ли утечка имён namespace'ов через `GET /v1/namespaces`?
 - Нужны ли тенантам `rename`, multi-table transactions, `CREATE NAMESPACE`,
-  или это админские операции?
+  или это операции `platform-admin`?
 - Согласны ли вы поддерживать кастомный `TenantJdbcCatalog`?
 
 ### Примечание к разделу выше

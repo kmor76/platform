@@ -15,10 +15,23 @@
 #   * проверяются issuer, audience и clientId (azp);
 #   * JWKS кэшируется в OPA на common.apisix.opa.auth.jwksCacheSeconds.
 #
-# Авторизация по группам Keycloak:
-#   * группы с суффиксом -member   — чтение и запись;
-#   * группы с суффиксом -consumer — только чтение;
+# Авторизация:
+#   * группы тенанта: <tenant>-admin, <tenant>-member, <tenant>-consumer;
+#   * namespace тенанта: <tenant>-private, <tenant>-public;
+#   * <tenant>-admin и <tenant>-member — read/write в оба namespace тенанта;
+#   * <tenant>-consumer — read-only в <tenant>-public;
+#   * <tenant>-admin не управляет жизненным циклом namespace;
+#   * platform-admin (глобальная группа) — единственная, кому разрешены
+#     POST /v1/namespaces, DELETE /v1/namespaces/{ns} и
+#     POST /v1/namespaces/{ns}/properties;
+#   * platform-admin не получает доступ к данным тенантов;
 #   * OPTIONS (CORS preflight) разрешён без токена.
+#
+# Важно: APISIX OPA-плагин не передаёт тело запроса в OPA. Поэтому при
+# создании namespace (POST /v1/namespaces) проверить имя из body невозможно:
+# platform-admin считается доверенной группой, которая создаёт только
+# <tenant>-private и <tenant>-public. Любой другой namespace будет недоступен
+# тенантам, потому что доступ проверяется по точному имени.
 #
 # Файл рендерится через Helm `tpl` (см. templates/opa/opa.yaml), поэтому
 # значения ниже подставляются из common.apisix.opa.auth.*.
@@ -53,12 +66,16 @@ client_id := {{ $auth.clientId | toJson }}
 jwks_cache_seconds := {{ $auth.jwksCacheSeconds | int }}
 
 # --- Методы и пути ----------------------------------------------------------
-read_methods := {"GET", "HEAD", "OPTIONS"}
+read_methods := {"GET", "HEAD"}
 write_methods := {"POST", "PUT", "PATCH", "DELETE"}
-allowed_methods := read_methods | write_methods
+allowed_methods := read_methods | write_methods | {"OPTIONS"}
 
 iceberg_path if {
-    startswith(input.request.path, "/v1")
+    input.request.path == "/v1"
+}
+
+iceberg_path if {
+    startswith(input.request.path, "/v1/")
 }
 
 is_preflight if {
@@ -132,9 +149,165 @@ token_groups := [group] if {
     group != ""
 }
 
-group_can_read(group) if endswith(group, "-member")
-group_can_read(group) if endswith(group, "-consumer")
-group_can_write(group) if endswith(group, "-member")
+# --- Группы: <tenant>-admin / <tenant>-member / <tenant>-consumer ------------
+# Keycloak может отдавать полный путь группы ("/tenant-member"), поэтому
+# ведущий слэш убираем.
+norm_groups := {group |
+    some raw_group in token_groups
+    is_string(raw_group)
+    group := trim_prefix(raw_group, "/")
+    group != ""
+}
+
+# platform-admin — глобальная группа управления namespace, а не тенант
+# "platform". Она не участвует в tenant-правах на данные.
+tenant_groups := norm_groups - {"platform-admin"}
+
+role_of_group(group) := "admin" if endswith(group, "-admin")
+role_of_group(group) := "member" if endswith(group, "-member")
+role_of_group(group) := "consumer" if endswith(group, "-consumer")
+
+tenant_of_group(group) := tenant if {
+    role := role_of_group(group)
+    tenant := trim_suffix(group, sprintf("-%s", [role]))
+    tenant != ""
+}
+
+is_platform_admin if {
+    "platform-admin" in norm_groups
+}
+
+has_known_role if {
+    some group in tenant_groups
+    role_of_group(group) != ""
+}
+
+has_known_role if {
+    is_platform_admin
+}
+
+# --- Разбор пути ------------------------------------------------------------
+path_segments := split(trim(input.request.path, "/"), "/") if {
+    is_string(input.request.path)
+    iceberg_path
+}
+
+namespace_path if {
+    count(path_segments) >= 3
+    path_segments[0] == "v1"
+    path_segments[1] == "namespaces"
+}
+
+# Iceberg кодирует namespace в пути; вложенные namespace разделяются %1F.
+# После decode имя с %1F не совпадёт с <tenant>-private/<tenant>-public и
+# будет запрещено.
+request_namespace := namespace if {
+    namespace_path
+    namespace := urlquery.decode(path_segments[2])
+}
+
+is_namespaces_collection if {
+    count(path_segments) == 2
+    path_segments[0] == "v1"
+    path_segments[1] == "namespaces"
+}
+
+is_global_read_path if {
+    count(path_segments) == 2
+    path_segments[0] == "v1"
+    path_segments[1] in {"config", "namespaces"}
+}
+
+is_create_namespace_request if {
+    input.request.method == "POST"
+    is_namespaces_collection
+}
+
+is_drop_namespace_request if {
+    input.request.method == "DELETE"
+    count(path_segments) == 3
+    path_segments[0] == "v1"
+    path_segments[1] == "namespaces"
+}
+
+is_update_namespace_properties_request if {
+    input.request.method == "POST"
+    count(path_segments) == 4
+    path_segments[0] == "v1"
+    path_segments[1] == "namespaces"
+    path_segments[3] == "properties"
+}
+
+is_namespace_read_request if {
+    input.request.method in read_methods
+    count(path_segments) == 3
+    path_segments[0] == "v1"
+    path_segments[1] == "namespaces"
+}
+
+# rename/transactions не проверяются по body: цель может быть в другом
+# namespace, поэтому запрещаем их целиком.
+is_rename_request if {
+    input.request.method == "POST"
+    endswith(input.request.path, "/tables/rename")
+}
+
+is_rename_request if {
+    input.request.method == "POST"
+    endswith(input.request.path, "/views/rename")
+}
+
+is_namespace_data_request if {
+    count(path_segments) >= 4
+    path_segments[0] == "v1"
+    path_segments[1] == "namespaces"
+    not is_rename_request
+    not is_update_namespace_properties_request
+}
+
+# POST .../tables/{table}/plan — read-only операция (server-side planning).
+is_read_only_post if {
+    input.request.method == "POST"
+    endswith(input.request.path, "/plan")
+}
+
+request_action := "read" if {
+    input.request.method in read_methods
+}
+
+request_action := "read" if {
+    is_read_only_post
+}
+
+request_action := "write" if {
+    input.request.method in write_methods
+    not is_read_only_post
+}
+
+# --- Права на namespace -----------------------------------------------------
+tenant_private(tenant) := sprintf("%s-private", [tenant])
+tenant_public(tenant) := sprintf("%s-public", [tenant])
+
+can_read_namespace(namespace) if {
+    some group in tenant_groups
+    role_of_group(group) in {"admin", "member"}
+    tenant := tenant_of_group(group)
+    namespace in {tenant_private(tenant), tenant_public(tenant)}
+}
+
+can_read_namespace(namespace) if {
+    some group in tenant_groups
+    role_of_group(group) == "consumer"
+    tenant := tenant_of_group(group)
+    namespace == tenant_public(tenant)
+}
+
+can_write_namespace(namespace) if {
+    some group in tenant_groups
+    role_of_group(group) in {"admin", "member"}
+    tenant := tenant_of_group(group)
+    namespace in {tenant_private(tenant), tenant_public(tenant)}
+}
 
 # --- Разрешение запроса -----------------------------------------------------
 default allow := false
@@ -152,26 +325,72 @@ allow if {
     is_preflight
 }
 
-# Чтение: *-member или *-consumer.
+# config и список namespace — любому пользователю с известной группой.
+# Список раскрывает имена всех namespace; это осознанно принятая утечка.
 allow if {
     auth_enabled
     not is_preflight
     token_valid
-    iceberg_path
+    has_known_role
     input.request.method in read_methods
-    some group in token_groups
-    group_can_read(group)
+    is_global_read_path
 }
 
-# Запись: только *-member.
+# Создание namespace — только platform-admin.
+# Имя из body не проверяется: APISIX не передаёт body в OPA.
 allow if {
     auth_enabled
     not is_preflight
     token_valid
-    iceberg_path
-    input.request.method in write_methods
-    some group in token_groups
-    group_can_write(group)
+    is_platform_admin
+    is_create_namespace_request
+}
+
+# Drop namespace — только platform-admin.
+allow if {
+    auth_enabled
+    not is_preflight
+    token_valid
+    is_platform_admin
+    is_drop_namespace_request
+}
+
+# Изменение properties namespace — только platform-admin.
+allow if {
+    auth_enabled
+    not is_preflight
+    token_valid
+    is_platform_admin
+    is_update_namespace_properties_request
+}
+
+# Загрузка/HEAD namespace.
+allow if {
+    auth_enabled
+    not is_preflight
+    token_valid
+    is_namespace_read_request
+    can_read_namespace(request_namespace)
+}
+
+# Чтение данных (таблицы, views, plan).
+allow if {
+    auth_enabled
+    not is_preflight
+    token_valid
+    is_namespace_data_request
+    request_action == "read"
+    can_read_namespace(request_namespace)
+}
+
+# Запись данных (создание/commit/drop таблиц и views).
+allow if {
+    auth_enabled
+    not is_preflight
+    token_valid
+    is_namespace_data_request
+    request_action == "write"
+    can_write_namespace(request_namespace)
 }
 
 # --- Причина и HTTP-статус отказа -------------------------------------------
@@ -186,7 +405,7 @@ reason := "missing or invalid bearer token" if {
     not token_valid
 }
 
-reason := "request method, path, or token group is not allowed by the iceberg OPA policy" if {
+reason := "namespace or token group is not allowed by the iceberg OPA policy" if {
     auth_enabled
     not is_preflight
     token_valid
