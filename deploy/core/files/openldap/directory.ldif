@@ -97,6 +97,11 @@ sn: Admin
 mail: platform-admin@{{ $domain }}
 userPassword: platform-admin
 
+dn: cn=tenant-member,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant-member
+member: uid=tenant-member,ou=users,{{ $baseDn }}
+
 dn: cn=tenant-admin,ou=groups,{{ $baseDn }}
 objectClass: groupOfNames
 cn: tenant-admin
