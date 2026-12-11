@@ -222,9 +222,16 @@ common:
       # и пускает запрос только при наличии подходящей группы.
       #
       # Правила групп:
-      #   *-member   — чтение и запись;
-      #   *-consumer — только чтение.
+      #   platform-admin        — создание/drop namespace и properties;
+      #   <tenant>-admin        — чтение/запись в <tenant>-private и <tenant>-public;
+      #   <tenant>-member       — чтение/запись в <tenant>-private и <tenant>-public;
+      #   <tenant>-consumer     — только чтение <tenant>-public.
+      # platform-admin не получает доступ к данным тенантов.
       # OPTIONS (CORS preflight) разрешён без токена.
+      #
+      # Создание namespace (POST /v1/namespaces) разрешено только platform-admin.
+      # APISIX OPA-плагин не передаёт тело запроса, поэтому имя из body не
+      # проверяется: platform-admin создаёт только <tenant>-private/<tenant>-public.
       #
       # Токен выпускает client из common.apisix.opa.auth.clientId (по умолчанию
       # iceberg). Для существующего realm клиента создаёт

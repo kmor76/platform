@@ -1,5 +1,11 @@
 {{/*
-Демо-каталог OpenLDAP: 4 группы и по одному пользователю в каждой.
+Демо-каталог OpenLDAP: 7 групп и по одному пользователю в каждой.
+
+Группы тенантов:
+  tenant-admin / tenant-member / tenant-consumer
+  tenant2-admin / tenant2-member / tenant2-consumer
+Глобальная группа управления namespace:
+  platform-admin
 
 Файл рендерится через `tpl` в контексте umbrella-чарта и попадает в
 customLdifFiles (values/openldap.yaml), откуда образ монтирует его в /ldifs.
@@ -37,6 +43,15 @@ sn: Member
 mail: tenant-member@{{ $domain }}
 userPassword: tenant-member
 
+dn: uid=tenant-admin,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: tenant-admin
+cn: Tenant Admin
+givenName: Tenant
+sn: Admin
+mail: tenant-admin@{{ $domain }}
+userPassword: tenant-admin
+
 dn: uid=tenant-consumer,ou=users,{{ $baseDn }}
 objectClass: inetOrgPerson
 uid: tenant-consumer
@@ -55,6 +70,15 @@ sn: Member
 mail: tenant2-member@{{ $domain }}
 userPassword: tenant2-member
 
+dn: uid=tenant2-admin,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: tenant2-admin
+cn: Tenant2 Admin
+givenName: Tenant2
+sn: Admin
+mail: tenant2-admin@{{ $domain }}
+userPassword: tenant2-admin
+
 dn: uid=tenant2-consumer,ou=users,{{ $baseDn }}
 objectClass: inetOrgPerson
 uid: tenant2-consumer
@@ -64,10 +88,24 @@ sn: Consumer
 mail: tenant2-consumer@{{ $domain }}
 userPassword: tenant2-consumer
 
+dn: uid=platform-admin,ou=users,{{ $baseDn }}
+objectClass: inetOrgPerson
+uid: platform-admin
+cn: Platform Admin
+givenName: Platform
+sn: Admin
+mail: platform-admin@{{ $domain }}
+userPassword: platform-admin
+
 dn: cn=tenant-member,ou=groups,{{ $baseDn }}
 objectClass: groupOfNames
 cn: tenant-member
 member: uid=tenant-member,ou=users,{{ $baseDn }}
+
+dn: cn=tenant-admin,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant-admin
+member: uid=tenant-admin,ou=users,{{ $baseDn }}
 
 dn: cn=tenant-consumer,ou=groups,{{ $baseDn }}
 objectClass: groupOfNames
@@ -79,7 +117,17 @@ objectClass: groupOfNames
 cn: tenant2-member
 member: uid=tenant2-member,ou=users,{{ $baseDn }}
 
+dn: cn=tenant2-admin,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: tenant2-admin
+member: uid=tenant2-admin,ou=users,{{ $baseDn }}
+
 dn: cn=tenant2-consumer,ou=groups,{{ $baseDn }}
 objectClass: groupOfNames
 cn: tenant2-consumer
 member: uid=tenant2-consumer,ou=users,{{ $baseDn }}
+
+dn: cn=platform-admin,ou=groups,{{ $baseDn }}
+objectClass: groupOfNames
+cn: platform-admin
+member: uid=platform-admin,ou=users,{{ $baseDn }}

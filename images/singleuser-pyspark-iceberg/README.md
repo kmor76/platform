@@ -39,6 +39,7 @@ images/singleuser-pyspark-iceberg/
     ├── iceberg-rest.ipynb      # пример: локальный Spark (local[*]) + Iceberg REST + S3FileIO
     ├── iceberg-rest-jwt.ipynb  # то же, но REST-каталог за APISIX/OPA: JWT Keycloak (password grant)
     ├── iceberg-rest-jwt-authmgr.ipynb # JWT Keycloak + автообновление токена (Dremio AuthManager)
+    ├── iceberg-tenant-rbac.ipynb # RBAC-тесты: tenant/namespace, platform-admin, consumer
     ├── iceberg-rest-k8s.ipynb  # то же, но Spark в master=k8s:// (экзекьюторы — поды)
     └── spark-k8s-executor-template.yaml  # pod template экзекьютора для k8s-режима
 ```

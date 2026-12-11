@@ -14,8 +14,10 @@
 - **Apache APISIX** — gateway перед Iceberg REST metastore
   (`https://apache.github.io/apisix-helm-chart`) с **OPA**-авторизацией
   (raw Deployment/Service/ConfigMap и политика `files/opa/iceberg.rego`).
-  OPA проверяет JWT Keycloak и группы: `*-member` — чтение/запись,
-  `*-consumer` — только чтение;
+  OPA проверяет JWT Keycloak и tenant-scoped RBAC: `<tenant>-admin`/
+  `<tenant>-member` — read/write в `<tenant>-private`/`<tenant>-public`,
+  `<tenant>-consumer` — read-only в `<tenant>-public`, `platform-admin` —
+  жизненный цикл namespace;
 - **JupyterHub** — интерактивные ноутбуки (`tenant/`, публичный helm-чарт
   `https://hub.jupyter.org/helm-chart`).
 

@@ -62,7 +62,13 @@ type: application
 # Deployment не обновлялся, под не пересоздавался (у OPA нет --watch), и в
 # памяти оставалась старая политика (auth_enabled := false). Теперь хешируется
 # отрендеренный файл. Также opa.auth.enabled теперь true по умолчанию.
-version: 0.13.1
+# 0.14.0 — breaking: tenant-scoped RBAC в OPA. Группы <tenant>-admin/-member
+# получают read/write только в <tenant>-private/<tenant>-public,
+# <tenant>-consumer — read-only в <tenant>-public. Жизненный цикл namespace
+# (создание/drop/properties) — только глобальная группа platform-admin; имя
+# при создании не проверяется, т.к. APISIX не передаёт body в OPA. В демо-LDIF
+# добавлены platform-admin, tenant-admin и tenant2-admin.
+version: 0.14.0
 
 keywords:
   - argocd
