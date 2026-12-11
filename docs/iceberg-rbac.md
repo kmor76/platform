@@ -50,6 +50,25 @@
   известной группой. Список namespace раскрывает имена всех тенантов — это
   осознанно принятая утечка.
 
+## Если пользователь читает чужой public namespace
+
+OPA доверяет claim `groups` из проверенного JWT. Если `tenant-member`
+читает `tenant2-public`, сначала проверьте токен: возможно, в нём есть
+`tenant2-consumer`. Это не ошибка политики — значит, пользователь состоит
+в этой группе в LDAP/Keycloak.
+
+Проверка claim:
+
+```bash
+TOKEN=... # access_token из Keycloak
+echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq '.groups'
+```
+
+Если в `groups` есть лишняя `<other>-consumer`, исправьте членство в
+LDAP/Keycloak и подождите `maxLifespan` LDAP-кеша Keycloak (60 секунд).
+Ноутбук `iceberg-tenant-rbac.ipynb` проверяет точный набор групп у демо-
+пользователей и падает с понятной ошибкой, если появилась лишняя группа.
+
 Политика: [`deploy/core/files/opa/iceberg.rego`](../deploy/core/files/opa/iceberg.rego).
 Тесты: [`deploy/core/files/opa/iceberg_test.rego`](../deploy/core/files/opa/iceberg_test.rego)
 и ноутбук
