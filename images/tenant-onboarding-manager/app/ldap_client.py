@@ -58,7 +58,9 @@ class LdapClient:
             user=self.bind_dn,
             password=self.password,
             auto_bind=True,
-            receive_timeout=self.timeout,
+            # ldap3 передаёт receive_timeout в socket.settimeout(), который
+            # требует int (float падает со struct.error).
+            receive_timeout=int(self.timeout),
             raise_exceptions=False,
         )
         if not connection.bound:

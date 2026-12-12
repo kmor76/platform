@@ -47,8 +47,8 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.0 .
-docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.0
+docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1 .
+docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

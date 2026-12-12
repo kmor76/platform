@@ -757,8 +757,8 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.0 .
-docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.0
+docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1 .
+docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
