@@ -34,7 +34,10 @@ type: application
 # fullnameOverride дочернего чарта теперь <name>-jupyterhub (раньше пустая
 # строка отключала префикс, и cluster-scoped user-scheduler конфликтовал).
 # Spark RBAC переименован в <name>-spark / <name>-spark-driver.
-version: 0.5.0
+# 0.6.0 — feature: namespace получает лейбл tenant.platform/tenant=true для
+# tenant-onboarding-manager в core; опциональный common.platformCore добавляет
+# tenant.platform/core=<core-name> (multi-core).
+version: 0.6.0
 
 keywords:
   - argocd

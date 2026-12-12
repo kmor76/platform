@@ -1,0 +1,223 @@
+{{- if .Values.common.tenantOnboardingManager.enabled }}
+{{- $tom := .Values.common.tenantOnboardingManager -}}
+{{- $baseDn := $tom.ldap.baseDn | default (printf "dc=%s" .Values.common.openldap.domain | replace "." ",dc=") -}}
+{{- $ldapService := $tom.ldap.serviceName | default (.Values.common.openldap.serviceName | default (include "core.prefixed" (list . "openldap"))) -}}
+{{- $bindDn := $tom.ldap.bindDn | default (printf "cn=admin,%s" $baseDn) -}}
+{{- $groupOu := $tom.ldap.groupOu | default (printf "ou=groups,%s" $baseDn) -}}
+{{- $icebergUri := $tom.iceberg.restUri | default (printf "http://%s:8181" (include "core.prefixed" (list . "iceberg-metastore"))) -}}
+{{- $selector := $tom.labelSelector | default "tenant.platform/tenant=true" -}}
+{{- if $tom.additionalLabelSelector -}}
+{{- $selector = printf "%s,%s" $selector $tom.additionalLabelSelector -}}
+{{- end -}}
+{{- $name := include "core.prefixed" (list . "tenant-onboarding-manager") -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "core.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+rules:
+  # Менеджеру нужно читать namespace'ы и писать статус онбординга в аннотации.
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - list
+      - watch
+      - patch
+      - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ include "core.name" . }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "core.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+type: Opaque
+stringData:
+  LDAP_ADMIN_PASSWORD: {{ .Values.common.openldap.adminPassword | quote }}
+  S3_ACCESS_KEY_ID: {{ .Values.common.s3.accessKey | quote }}
+  S3_SECRET_ACCESS_KEY: {{ .Values.common.s3.secretKey | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "core.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+data:
+  tenant-member.json: |
+{{ .Files.Get "files/s3-policies/tenant-member.json" | indent 4 }}
+  tenant-consumer.json: |
+{{ .Files.Get "files/s3-policies/tenant-consumer.json" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "core.name" . }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  schedule: {{ $tom.schedule | default "*/5 * * * *" | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ $name }}
+            app.kubernetes.io/part-of: core-umbrella
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: {{ $name }}
+          {{- with .Values.common.imagePullSecret }}
+          imagePullSecrets:
+            - name: {{ . }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: manager
+              image: "{{ $tom.image.repository }}:{{ $tom.image.tag }}"
+              imagePullPolicy: {{ $tom.image.pullPolicy | default "IfNotPresent" }}
+              command:
+                - python
+                - -m
+                - app.main
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: MANAGER_NAMESPACE
+                  value: {{ include "core.name" . | quote }}
+                - name: LABEL_SELECTOR
+                  value: {{ $selector | quote }}
+                - name: LDAP_URI
+                  value: {{ printf "ldap://%s:389" $ldapService | quote }}
+                - name: LDAP_BASE_DN
+                  value: {{ $baseDn | quote }}
+                - name: LDAP_BIND_DN
+                  value: {{ $bindDn | quote }}
+                - name: LDAP_GROUP_OU
+                  value: {{ $groupOu | quote }}
+                - name: LDAP_ADMIN_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $name }}
+                      key: LDAP_ADMIN_PASSWORD
+                - name: S3_ENDPOINT
+                  value: {{ include "core.s3Endpoint" . | quote }}
+                - name: S3_REGION
+                  value: {{ .Values.common.s3.region | default "us-east-1" | quote }}
+                - name: S3_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $name }}
+                      key: S3_ACCESS_KEY_ID
+                - name: S3_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $name }}
+                      key: S3_SECRET_ACCESS_KEY
+                - name: S3_ACCOUNT_ID
+                  value: {{ $tom.s3.accountId | default "000000000000" | quote }}
+                - name: ICEBERG_REST_URI
+                  value: {{ $icebergUri | quote }}
+                - name: POLICY_TEMPLATE_DIR
+                  value: /etc/tenant-onboarding/policies
+                - name: DRY_RUN
+                  value: {{ $tom.dryRun | default false | quote }}
+                - name: FORCE_RECONCILE
+                  value: {{ $tom.forceReconcile | default false | quote }}
+                - name: HTTP_TIMEOUT
+                  value: {{ $tom.httpTimeout | default 30 | quote }}
+                - name: LDAP_TIMEOUT
+                  value: {{ $tom.ldapTimeout | default 10 | quote }}
+                - name: LOG_LEVEL
+                  value: {{ $tom.logLevel | default "INFO" | quote }}
+                - name: TENANT_DENYLIST
+                  value: {{ $tom.tenantDenylist | default "" | quote }}
+              volumeMounts:
+                - name: policies
+                  mountPath: /etc/tenant-onboarding/policies
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              {{- with $tom.resources }}
+              resources:
+{{ toYaml . | indent 16 }}
+              {{- end }}
+          volumes:
+            - name: policies
+              configMap:
+                name: {{ $name }}
+            - name: tmp
+              emptyDir: {}
+{{- end }}

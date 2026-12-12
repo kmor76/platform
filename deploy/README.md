@@ -112,7 +112,9 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/values/apisix.yaml` | values чарта `apisix` (standalone-маршрут + OPA-плагин) |
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
 | `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API (JWT Keycloak + группы) |
+| `core/files/s3-policies/*.json` | шаблоны IAM policy для tenant-onboarding-manager |
 | `core/scripts/keycloak-ensure-iceberg-client.sh` | создать/обновить клиента `iceberg` в существующем realm |
+| `core/templates/tenant-onboarding-manager.yaml` | CronJob/SA/ClusterRole/Secret/ConfigMap онбординга tenant'ов |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется несколькими чартами — определено один

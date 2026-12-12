@@ -43,6 +43,12 @@ common:
   # git — по одному root-Application на ветку, см. README.md).
   # Допустимо: DNS-label ([a-z0-9-], начинается с буквы), максимум 24 символа.
   name: tenant
+  # Привязка tenant'а к экземпляру core для tenant-onboarding-manager.
+  # Если задано (например, "core"), namespace получает лейбл
+  # tenant.platform/core=<значение>, и менеджер соответствующего core
+  # обрабатывает только свои tenant'ы. Пусто — лейбл не ставится
+  # (single-core; менеджер обрабатывает все tenant.platform/tenant=true).
+  platformCore: ""
   # Домен для публичного Ingress-хоста: <name>-jupyter.<domain>.
   # Для доступа по IP без DNS удобно nip.io: 89.169.130.142.nip.io.
   # Пусто -> хост не собирается, публикация (common.ingress.enabled) должна

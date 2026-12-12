@@ -68,7 +68,11 @@ type: application
 # (создание/drop/properties) — только глобальная группа platform-admin; имя
 # при создании не проверяется, т.к. APISIX не передаёт body в OPA. В демо-LDIF
 # добавлены platform-admin, tenant-admin и tenant2-admin.
-version: 0.14.0
+# 0.15.0 — feature: tenant-onboarding-manager (CronJob + RBAC + Secret +
+# ConfigMap policy). По лейблу tenant.platform/tenant=true создаёт LDAP-группы,
+# S3-бакеты, IAM-группы/policy и Iceberg namespaces. SeaweedFS S3 запускается
+# с -iam.readOnly=false, чтобы IAM API принимал CreateGroup/CreatePolicy.
+version: 0.15.0
 
 keywords:
   - argocd

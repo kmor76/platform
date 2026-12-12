@@ -31,6 +31,8 @@
 #   templates/oauth2-proxy-app.yaml
 #   templates/opa/opa.yaml (raw: Deployment/Service/ConfigMap)
 #   templates/demo/gateway-demo.yaml (raw: Deployment/Service/Ingress)
+#   templates/tenant-onboarding-manager.yaml (raw: CronJob/SA/ClusterRole/
+#     Secret/ConfigMap онбординга тенантов)
 #
 # Values самих дочерних чартов вынесены в отдельные файлы и повторяют
 # структуру их default values.yaml:
@@ -256,6 +258,52 @@ common:
         clientId: iceberg
         # TTL кэша JWKS в OPA, секунды.
         jwksCacheSeconds: 300
+
+  # --- tenant-onboarding-manager --------------------------------------------
+  # CronJob, который по лейблу namespace находит тенанта и идемпотентно
+  # создаёт для него LDAP-группы, S3-бакеты, IAM-группы/policy и Iceberg
+  # namespaces. Подробности — README, раздел «tenant-onboarding-manager».
+  tenantOnboardingManager:
+    enabled: true
+    # Расписание CronJob. */5 * * * * — раз в 5 минут.
+    schedule: "*/5 * * * *"
+    image:
+      repository: registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager
+      tag: "0.1.0"
+      pullPolicy: IfNotPresent
+    # Селектор namespace'ов тенантов.
+    labelSelector: "tenant.platform/tenant=true"
+    # Дополнительный селектор для нескольких экземпляров core, например:
+    #   tenant.platform/core=core
+    additionalLabelSelector: ""
+    # Только логировать действия, не создавать ресурсы.
+    dryRun: false
+    # Обрабатывать и уже готовые tenant'ы (по умолчанию skip по spec-hash).
+    forceReconcile: false
+    logLevel: INFO
+    httpTimeout: 30
+    ldapTimeout: 10
+    # Дополнительные зарезервированные имена namespace'ов (через запятую).
+    tenantDenylist: ""
+    ldap:
+      # Пусто -> вычисляется из common.openldap.* (serviceName, domain).
+      serviceName: ""
+      baseDn: ""
+      bindDn: ""
+      groupOu: ""
+    s3:
+      # accountId в ARN managed policy SeaweedFS.
+      accountId: "000000000000"
+    iceberg:
+      # Пусто -> http://<name>-iceberg-metastore:8181
+      restUri: ""
+    resources: {}
+      # requests:
+      #   cpu: 100m
+      #   memory: 128Mi
+      # limits:
+      #   cpu: 500m
+      #   memory: 256Mi
 
 # -------------------------------------------------------------------------------
 # Оверлеи values дочерних чартов (структура — как у самого чарта).

@@ -9,3 +9,10 @@ metadata:
     # Помогает находить ресурсы конкретного экземпляра:
     #   kubectl get ns -l tenant.platform/instance=tenant2
     tenant.platform/instance: {{ include "tenant.name" . }}
+    # Явный признак тенанта: по нему tenant-onboarding-manager в core
+    # находит новые namespace'ы и создаёт LDAP/S3/IAM/Iceberg-ресурсы.
+    tenant.platform/tenant: "true"
+    {{- with .Values.common.platformCore }}
+    # Привязка к конкретному экземпляру core (для multi-core).
+    tenant.platform/core: {{ . | quote }}
+    {{- end }}
