@@ -12,3 +12,4 @@ kind: Kustomization
 # членства в группах тенантов, S3 IAM-пользователя и Secret с кредами.
 resources:
   - platform-users-info.yaml
+  - users/kmor.yaml
