@@ -22,6 +22,18 @@ def test_member_policy_renders():
     assert "s3:DeleteObject" in rendered
 
 
+def test_admin_policy_renders_read_write():
+    renderer = PolicyRenderer(str(POLICY_DIR))
+    document = renderer.render("tenant-admin.json", "acme")
+    rendered = json.dumps(document)
+
+    assert "${tenant}" not in rendered
+    assert "arn:aws:s3:::acme-private/*" in rendered
+    assert "arn:aws:s3:::acme-public/*" in rendered
+    assert "s3:PutObject" in rendered
+    assert "s3:DeleteObject" in rendered
+
+
 def test_consumer_policy_renders_read_only():
     renderer = PolicyRenderer(str(POLICY_DIR))
     document = renderer.render("tenant-consumer.json", "acme")

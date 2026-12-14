@@ -47,7 +47,12 @@ Values каждого дочернего чарта лежат в **отдель
 - `tenant-onboarding-manager` (CronJob + ServiceAccount/ClusterRole/
   ClusterRoleBinding + Secret/ConfigMap, sync-wave 3/4) — raw-манифесты в
   `templates/tenant-onboarding-manager.yaml`; создаёт ресурсы для namespace
-  с лейблом `tenant.platform/tenant=true`.
+  с лейблом `tenant.platform/tenant=true`;
+- `user-onboarding-manager` (Deployment + CRD `PlatformUser` + RBAC + Secret,
+  sync-wave 1/2/4) и Application `<name>-users` (sync-wave 5) — raw-манифесты
+  в `templates/platform-user-crd.yaml`, `templates/user-onboarding-manager.yaml`
+  и `templates/users-app.yaml`; GitOps-онбординг пользователей из
+  `deploy/users`.
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
@@ -679,8 +684,10 @@ CronJob `core-tenant-onboarding-manager` (raw-манифесты
 1. LDAP-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer` в
    `ou=groups,<LDAP_ROOT>`;
 2. S3-бакеты `<tenant>-private` и `<tenant>-public`;
-3. IAM-группы `<tenant>-member` и `<tenant>-consumer` + managed policy из
-   шаблонов `files/s3-policies/`, привязанные к одноимённым группам;
+3. IAM-группы `<tenant>-admin`, `<tenant>-member` и `<tenant>-consumer` +
+   managed policy из шаблонов `files/s3-policies/`, привязанные к
+   одноимённым группам. `<tenant>-admin` получает тот же RW-доступ, что и
+   member;
 4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
    `s3://<tenant>-private` и `s3://<tenant>-public`.
 
@@ -732,13 +739,14 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 Ограничения:
 
 - **IAM-группы не связаны с LDAP автоматически.** Менеджер создаёт IAM-группы
-  и policy, но не IAM-пользователей и не access keys. Чтобы policy начали
-  действовать, IAM-пользователи должны быть заведены и добавлены в группы
-  отдельным процессом (или нужен STS-слой). LDAP-группы и IAM-группы — разные
-  сущности.
+  и policy, но не IAM-пользователей и не access keys. Пользователей и их
+  членство создаёт `user-onboarding-manager` (см. раздел ниже). LDAP-группы и
+  IAM-группы — разные сущности.
 - **Bucket policy не создаются.** Policy привязана к IAM-группе, а бакеты
   перечислены в `Resource`.
-- **У `<tenant>-admin` нет S3-доступа** — только LDAP-группа.
+- **У `<tenant>-admin` есть S3-доступ**: IAM-группа `<tenant>-admin` и policy
+  `tenant-admin.json` дают RW в private/public. Для ранее созданных тенантов
+  нужен повторный reconcile.
 - **Iceberg `location` пока не используется текущим `JdbcCatalog`.**
   Namespace создаётся с location, но таблицы без явного `LOCATION` уходят в
   `s3://lakehouse/warehouse/...`. Для переноса таблиц в бакеты тенанта нужен
@@ -757,8 +765,12 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1 .
-docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1
+docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2 .
+docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2
+
+cd ../user-onboarding-manager
+docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.0 .
+docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.0
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
@@ -768,6 +780,67 @@ CronJob и проверяет статус; опциональная очист�
 CORE_NAMESPACE=core TENANT=onboardtest \
   ./deploy/core/scripts/test-tenant-onboarding-manager.sh
 ```
+
+### user-onboarding-manager (GitOps-онбординг пользователей)
+
+Контроллер `core-user-onboarding-manager` (Deployment,
+`templates/user-onboarding-manager.yaml`) наблюдает за CRD
+`platformusers.platform.gitflic.ru` в namespace `<name>-users` и
+идемпотентно создаёт по ресурсу `PlatformUser`:
+
+1. LDAP-пользователя `uid=<uid>,ou=users,<LDAP_ROOT>`;
+2. членства в LDAP-группах `<tenant>-<role>`;
+3. IAM-пользователя SeaweedFS `<uid>` и членства в IAM-группах
+   `<tenant>-<role>`;
+4. один S3 access key;
+5. Secret `platform-user-<uid>` с LDAP- и S3-кредами.
+
+Ресурсы `PlatformUser` лежат в `deploy/users` и синкаются Application
+`<name>-users` (sync-wave 5). Секреты в git не хранятся: `mode: generated`
+генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
+SealedSecret/SOPS.
+
+Включается `common.userOnboardingManager.enabled` (по умолчанию `true`).
+Образ — `images/user-onboarding-manager`, тег —
+`common.userOnboardingManager.image.tag`. Namespace с пользователями —
+`<name>-users`; источник Application задаётся в
+`common.userOnboardingManager.users.{repoURL,path,revision}`.
+
+В multi-core стенде задайте `common.userOnboardingManager.platformCore: <name>`
+и `spec.platformCore: <name>` в каждом `PlatformUser`: контроллер обработает
+только ресурсы своего core.
+
+После обновления на `tenant-onboarding-manager:0.1.2` существующие тенанты
+пересоздадут IAM-группу `<tenant>-admin`: изменился `spec-hash` policy
+(добавлен `tenant-admin.json`), поэтому CronJob не пропустит их как `ready`.
+
+Проверка:
+
+```bash
+kubectl -n <name>-users get platformusers
+kubectl -n <name>-users get platformuser <uid> -o yaml
+kubectl -n <name>-users get secret platform-user-<uid>
+kubectl -n <name> logs deploy/<name>-user-onboarding-manager
+```
+
+Smoke-тест (создаёт `PlatformUser` с uid `onboardtest-*` в уже
+онборднутом тенанте и проверяет Secret):
+
+```bash
+CORE_NAMESPACE=core TENANT=tenant1 UID=onboardtest-user ROLE=member \
+  ./deploy/core/scripts/test-user-onboarding-manager.sh
+```
+
+Ограничения:
+
+- один S3 access key на пользователя; при членстве в нескольких тенантах он
+  даёт объединение прав;
+- `uid` должен быть уникален в пределах платформы и быть DNS-label
+  (`[a-z0-9-]`, максимум 63 символа);
+- Keycloak LDAP-федерация read-only, поэтому смена пароля через Keycloak не
+  работает — пароль меняется ротацией Secret;
+- `deletionPolicy: Disable` снимает доступы, но не удаляет LDAP/IAM-записи;
+  `Delete` удаляет их; бакеты и данные не трогаются.
 
 ### Группы LDAP в токене (`groups`)
 

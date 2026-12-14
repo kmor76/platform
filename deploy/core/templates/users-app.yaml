@@ -1,0 +1,41 @@
+{{- if .Values.common.userOnboardingManager.enabled }}
+{{- $uom := .Values.common.userOnboardingManager -}}
+{{- $users := $uom.users | default dict -}}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ include "core.prefixed" (list . "users") }}
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    # CRD (wave 1) и контроллер (wave 4) должны существовать раньше, чем
+    # появятся PlatformUser.
+    argocd.argoproj.io/sync-wave: "5"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ include "core.name" . }}
+  source:
+    repoURL: {{ $users.repoURL | default "https://gitflic.ru/project/kmor76/platform.git" | quote }}
+    path: {{ $users.path | default "deploy/users" | quote }}
+    targetRevision: {{ $users.revision | default "master" | quote }}
+    kustomize: {}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "core.prefixed" (list . "users") }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+{{- end }}

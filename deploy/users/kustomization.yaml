@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# PlatformUser-манифесты. Добавляйте сюда файлы пользователей:
+#
+#   resources:
+#     - users/ivanov.yaml
+#     - users/petrova.yaml
+#
+# ArgoCD Application <core>-users синкает этот каталог в namespace
+# <core>-users. Контроллер user-onboarding-manager создаёт LDAP-учётку,
+# членства в группах тенантов, S3 IAM-пользователя и Secret с кредами.
+resources:
+  - platform-users-info.yaml

@@ -19,6 +19,10 @@ spec:
     - name: in-cluster
       server: https://kubernetes.default.svc
       namespace: {{ include "core.name" . }}
+    # Namespace с PlatformUser (GitOps-онбординг пользователей).
+    - name: in-cluster
+      server: https://kubernetes.default.svc
+      namespace: {{ include "core.prefixed" (list . "users") }}
 
   # Cluster-scoped ресурсы разрешаем для всех дочерних чартов сразу: чарт
   # keycloakx при serviceAccount.allowReadPods=true создаёт ClusterRole /
@@ -32,6 +36,9 @@ spec:
       kind: ClusterRole
     - group: rbac.authorization.k8s.io
       kind: ClusterRoleBinding
+    # CRD PlatformUser для GitOps-онбординга пользователей.
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
 
   # Дефолтная роль без доступа для всех; доступ управляется ArgoCD CLI/UI.
   roles: []

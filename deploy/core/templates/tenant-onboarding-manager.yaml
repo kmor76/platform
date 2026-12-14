@@ -93,6 +93,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 data:
+  tenant-admin.json: |
+{{ .Files.Get "files/s3-policies/tenant-admin.json" | indent 4 }}
   tenant-member.json: |
 {{ .Files.Get "files/s3-policies/tenant-member.json" | indent 4 }}
   tenant-consumer.json: |

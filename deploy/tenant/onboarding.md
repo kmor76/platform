@@ -15,17 +15,18 @@ JupyterHub, LDAP-группы, S3-бакеты, IAM-группы/policy и Icebe
    namespace по этому лейблу и идемпотентно создаёт:
    - LDAP-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer`;
    - S3-бакеты `<tenant>-private`, `<tenant>-public`;
-   - IAM-группы `<tenant>-member`, `<tenant>-consumer` и managed policy
-     `<tenant>-member`, `<tenant>-consumer` из шаблонов
+   - IAM-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer` и
+     managed policy с теми же именами из шаблонов
      `deploy/core/files/s3-policies/`;
    - Iceberg namespaces `<tenant>-private`, `<tenant>-public` с `location`
      `s3://<tenant>-private` и `s3://<tenant>-public`.
 4. `deploy/tenant` разворачивает в namespace JupyterHub, Spark RBAC и
    (опционально) Ingress.
 
-> **Важно:** менеджер создаёт только группы. Пользователей в LDAP и IAM он не
-> заводит. IAM-группы SeaweedFS — это группы IAM-пользователей, а не LDAP;
-> автоматической связи LDAP → IAM нет. Подробности — в разделе
+> **Важно:** tenant-менеджер создаёт только группы. Пользователей в LDAP и IAM
+> заводит `user-onboarding-manager` из `PlatformUser` в git. IAM-группы
+> SeaweedFS — это группы IAM-пользователей, а не LDAP; связь между ними
+> поддерживает контроллер пользователей. Подробности — в разделе
 > «Пользователи и членство».
 
 ## Требования к имени
@@ -276,6 +277,11 @@ aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket \
   --bucket <tenant>-public
 
 aws --endpoint-url "$S3_ENDPOINT" iam get-group \
+  --group-name <tenant>-admin
+aws --endpoint-url "$S3_ENDPOINT" iam list-attached-group-policies \
+  --group-name <tenant>-admin
+
+aws --endpoint-url "$S3_ENDPOINT" iam get-group \
   --group-name <tenant>-member
 aws --endpoint-url "$S3_ENDPOINT" iam list-attached-group-policies \
   --group-name <tenant>-member
@@ -293,11 +299,11 @@ port-forward.
 Ожидаемо:
 
 - бакеты `<tenant>-private` и `<tenant>-public`;
-- IAM-группы `<tenant>-member` и `<tenant>-consumer`;
-- к группам привязаны policy `<tenant>-member` и `<tenant>-consumer`.
-  SeaweedFS обычно отдаёт ARN вида `arn:aws:iam:::policy/<tenant>-member`
-  (пустой accountId); точный ARN смотрите в выводе
-  `list-attached-group-policies`.
+- IAM-группы `<tenant>-admin`, `<tenant>-member` и `<tenant>-consumer`;
+- к группам привязаны одноимённые policy. SeaweedFS обычно отдаёт ARN вида
+  `arn:aws:iam:::policy/<tenant>-member` (пустой accountId); точный ARN
+  смотрите в выводе `list-attached-group-policies`.
+- `<tenant>-admin` получает тот же S3-доступ, что и member.
 
 ### Iceberg namespaces
 
@@ -317,20 +323,60 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
 Менеджер ходит в metastore напрямую, без APISIX/OPA. Это внутренний
 доверенный контроллер.
 
-## Шаг 7. Пользователи и членство
+## Шаг 7. Пользователи и членство (GitOps)
 
-Менеджер **не создаёт пользователей**. Их заводят отдельно:
+Пользователи заводятся не вручную, а через `PlatformUser` в git. Подробная
+инструкция — [`../users/README.md`](../users/README.md).
 
-1. Создать пользователя в OpenLDAP:
-   `uid=<user>,ou=users,<LDAP_ROOT>`.
-2. Добавить `member: uid=<user>,ou=users,<LDAP_ROOT>` в нужную группу:
-   - `<tenant>-admin` — администратор тенанта;
-   - `<tenant>-member` — разработчик, read/write в private и public;
-   - `<tenant>-consumer` — read-only в public.
-3. Keycloak читает каталог в режиме read-only; изменения видны в токене не
+1. Добавьте файл `deploy/users/users/<uid>.yaml`:
+
+   ```yaml
+   apiVersion: platform.gitflic.ru/v1alpha1
+   kind: PlatformUser
+   metadata:
+     name: ivanov
+   spec:
+     uid: ivanov
+     displayName: Ivan Ivanov
+     email: ivanov@example.com
+     memberships:
+       - tenant: <tenant>
+         role: member          # admin | member | consumer
+     credentials:
+       mode: generated
+   ```
+
+2. Подключите файл в `deploy/users/kustomization.yaml` и откройте PR.
+3. После merge ArgoCD Application `<core>-users` применит ресурс, а
+   `user-onboarding-manager` создаст:
+   - LDAP-пользователя `uid=<uid>,ou=users,<LDAP_ROOT>`;
+   - членство в `<tenant>-<role>`;
+   - IAM-пользователя SeaweedFS и членство в IAM-группе `<tenant>-<role>`;
+   - S3 access key;
+   - Secret `platform-user-<uid>` с LDAP- и S3-кредами.
+4. Keycloak читает каталог в режиме read-only; изменения видны в токене не
    позже TTL кэша (по умолчанию 60 секунд). Перезапуск Keycloak не нужен.
 
-Пример `ldapmodify`:
+Проверка:
+
+```bash
+kubectl -n <core>-users get platformusers
+kubectl -n <core>-users get platformuser ivanov -o yaml
+kubectl -n <core>-users get secret platform-user-ivanov
+```
+
+### S3-доступ
+
+Один S3 access key на пользователя выдаёт контроллер. Если пользователь
+состоит в нескольких тенантах, ключ даёт объединение прав по всем его
+IAM-группам. `<tenant>-admin` теперь тоже имеет S3-доступ (policy
+`tenant-admin.json`, тот же RW, что у member).
+
+### Ручной fallback
+
+Если контроллер недоступен, пользователя можно завести вручную. Помните, что
+при следующем reconcile контроллер приведёт членства к `spec.memberships`
+и может снять лишние группы.
 
 ```bash
 cat <<EOF | kubectl -n core exec -i core-openldap-0 -- \
@@ -342,20 +388,6 @@ add: member
 member: uid=<user>,ou=users,dc=platform,dc=local
 EOF
 ```
-
-### S3-доступ
-
-IAM-группы созданы, но **LDAP-пользователи не становятся их участниками
-автоматически**: в SeaweedFS IAM group — это группа IAM-пользователей.
-Менеджер не создаёт IAM users/access keys. Варианты:
-
-- отдельный процесс создаёт IAM-пользователей и добавляет их в
-  `<tenant>-member` / `<tenant>-consumer`;
-- использовать STS-слой (Keycloak JWT → SeaweedFS STS) — в текущей реализации
-  менеджера его нет.
-
-Пока IAM-пользователи не заведены, policy существуют, но доступа к S3 у
-LDAP-пользователей нет.
 
 ### Iceberg-доступ
 
@@ -436,7 +468,7 @@ OPA в APISIX проверяет JWT Keycloak и группы:
 
 3. Удалить IAM-группы и policy:
    ```bash
-   for group in <tenant>-member <tenant>-consumer; do
+   for group in <tenant>-admin <tenant>-member <tenant>-consumer; do
      POLICY_ARNS=$(aws --endpoint-url "$S3_ENDPOINT" iam \
        list-attached-group-policies --group-name "$group" \
        --query 'AttachedPolicies[].PolicyArn' --output text)

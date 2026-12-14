@@ -14,6 +14,9 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
 6. **tenant-onboarding-manager** — CronJob, который по лейблу namespace
    создаёт LDAP-группы, S3-бакеты, IAM-группы/policy и Iceberg namespaces
    тенанта.
+7. **user-onboarding-manager** — контроллер GitOps-онбординга пользователей:
+   по CRD `PlatformUser` создаёт LDAP-учётку, членства в группах тенантов,
+   S3 IAM-пользователя с access key и Secret с обоими наборами кредов.
 
 ## Онбординг тенантов и RBAC модель
 
@@ -39,6 +42,41 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
 	2. tenant1-public c location в s3 на tenant1-public. OPA обеспечивает сюда полный доступ для членов групп tenant1-admin и tenant1-member и доступ только на чтение для членов группы tenant1-consumer
 
 **Таким образом обеспечивается RBAC модель согласованного доступа для S3 и метастора**
+
+### Онбординг пользователей через GitOps
+
+Пользователь описывается ресурсом `PlatformUser` в `deploy/users/`:
+
+```yaml
+apiVersion: platform.gitflic.ru/v1alpha1
+kind: PlatformUser
+metadata:
+  name: ivanov
+spec:
+  uid: ivanov
+  displayName: Ivan Ivanov
+  email: ivanov@example.com
+  memberships:
+    - tenant: tenant1
+      role: member
+  credentials:
+    mode: generated
+```
+
+ArgoCD Application `<core>-users` синкает `deploy/users` в namespace
+`<core>-users`. Контроллер `user-onboarding-manager`:
+
+1. создаёт `uid=<uid>,ou=users` в OpenLDAP;
+2. добавляет пользователя в `<tenant>-{admin,member,consumer}`;
+3. создаёт IAM-пользователя SeaweedFS и добавляет его в те же IAM-группы;
+4. создаёт один S3 access key;
+5. пишет Secret `platform-user-<uid>` с LDAP- и S3-кредами.
+
+Keycloak подхватывает LDAP-пользователя и группы автоматически (read-only
+федерация, кэш ≤60 секунд). Секреты в git не хранятся: `mode: generated`
+генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
+SealedSecret/SOPS. Подробности — `deploy/users/README.md`,
+`images/user-onboarding-manager/README.md`.
 
 ---
 

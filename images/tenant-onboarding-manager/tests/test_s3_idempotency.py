@@ -64,6 +64,7 @@ def test_ensure_iam_creates_groups_and_policies(mock_boto_client):
     )
     iam.list_policies.return_value = {"Policies": []}
     iam.create_policy.side_effect = [
+        {"Policy": {"Arn": "arn:aws:iam::000000000000:policy/acme-admin"}},
         {"Policy": {"Arn": "arn:aws:iam::000000000000:policy/acme-member"}},
         {"Policy": {"Arn": "arn:aws:iam::000000000000:policy/acme-consumer"}},
     ]
@@ -72,11 +73,16 @@ def test_ensure_iam_creates_groups_and_policies(mock_boto_client):
     client.ensure_iam("acme")
 
     assert iam.create_group.call_args_list == [
+        call(GroupName="acme-admin"),
         call(GroupName="acme-member"),
         call(GroupName="acme-consumer"),
     ]
-    assert iam.create_policy.call_count == 2
+    assert iam.create_policy.call_count == 3
     assert iam.attach_group_policy.call_args_list == [
+        call(
+            GroupName="acme-admin",
+            PolicyArn="arn:aws:iam::000000000000:policy/acme-admin",
+        ),
         call(
             GroupName="acme-member",
             PolicyArn="arn:aws:iam::000000000000:policy/acme-member",
@@ -94,6 +100,10 @@ def test_ensure_iam_updates_changed_policy(mock_boto_client):
     iam.get_group.return_value = {}
     iam.list_policies.return_value = {
         "Policies": [
+            {
+                "PolicyName": "acme-admin",
+                "Arn": "arn:aws:iam::000000000000:policy/acme-admin",
+            },
             {
                 "PolicyName": "acme-member",
                 "Arn": "arn:aws:iam::000000000000:policy/acme-member",
@@ -114,6 +124,7 @@ def test_ensure_iam_updates_changed_policy(mock_boto_client):
     }
     iam.list_attached_group_policies.return_value = {
         "AttachedPolicies": [
+            {"PolicyArn": "arn:aws:iam::000000000000:policy/acme-admin"},
             {"PolicyArn": "arn:aws:iam::000000000000:policy/acme-member"},
             {"PolicyArn": "arn:aws:iam::000000000000:policy/acme-consumer"},
         ]
@@ -121,7 +132,7 @@ def test_ensure_iam_updates_changed_policy(mock_boto_client):
 
     client.ensure_iam("acme")
 
-    assert iam.create_policy_version.call_count == 2
+    assert iam.create_policy_version.call_count == 3
 
 
 @patch("app.s3_client.boto3.client")
@@ -131,6 +142,10 @@ def test_ensure_iam_skips_matching_policy(mock_boto_client):
     iam.get_group.return_value = {}
     iam.list_policies.return_value = {
         "Policies": [
+            {
+                "PolicyName": "acme-admin",
+                "Arn": "arn:aws:iam::000000000000:policy/acme-admin",
+            },
             {
                 "PolicyName": "acme-member",
                 "Arn": "arn:aws:iam::000000000000:policy/acme-member",
@@ -143,6 +158,13 @@ def test_ensure_iam_skips_matching_policy(mock_boto_client):
     }
     iam.get_policy.return_value = {"Policy": {"DefaultVersionId": "v1"}}
     iam.get_policy_version.side_effect = [
+        {
+            "PolicyVersion": {
+                "Document": json.dumps(
+                    renderer.render("tenant-admin.json", "acme")
+                )
+            }
+        },
         {
             "PolicyVersion": {
                 "Document": json.dumps(
@@ -160,6 +182,7 @@ def test_ensure_iam_skips_matching_policy(mock_boto_client):
     ]
     iam.list_attached_group_policies.return_value = {
         "AttachedPolicies": [
+            {"PolicyArn": "arn:aws:iam::000000000000:policy/acme-admin"},
             {"PolicyArn": "arn:aws:iam::000000000000:policy/acme-member"},
             {"PolicyArn": "arn:aws:iam::000000000000:policy/acme-consumer"},
         ]

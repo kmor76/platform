@@ -95,6 +95,9 @@ if command -v aws >/dev/null 2>&1 && [[ -n "${AWS_ACCESS_KEY_ID:-}" && -n "${AWS
     aws --endpoint-url "$S3_ENDPOINT" s3api head-bucket --bucket "${TENANT}-public" >/dev/null
   AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}" \
   AWS_EC2_METADATA_DISABLED=true \
+    aws --endpoint-url "$S3_ENDPOINT" iam get-group --group-name "${TENANT}-admin" >/dev/null
+  AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}" \
+  AWS_EC2_METADATA_DISABLED=true \
     aws --endpoint-url "$S3_ENDPOINT" iam get-group --group-name "${TENANT}-member" >/dev/null
   AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}" \
   AWS_EC2_METADATA_DISABLED=true \
@@ -136,7 +139,7 @@ if [[ "$CLEANUP" == "yes" ]]; then
   if command -v aws >/dev/null 2>&1 && [[ -n "${AWS_ACCESS_KEY_ID:-}" && -n "${AWS_SECRET_ACCESS_KEY:-}" ]]; then
     export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
     export AWS_EC2_METADATA_DISABLED=true
-    for group in "${TENANT}-member" "${TENANT}-consumer"; do
+    for group in "${TENANT}-admin" "${TENANT}-member" "${TENANT}-consumer"; do
       POLICY_ARNS=$(aws --endpoint-url "$S3_ENDPOINT" iam list-attached-group-policies \
         --group-name "$group" --query 'AttachedPolicies[].PolicyArn' --output text 2>/dev/null || true)
       for arn in $POLICY_ARNS; do

@@ -115,6 +115,10 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/files/s3-policies/*.json` | шаблоны IAM policy для tenant-onboarding-manager |
 | `core/scripts/keycloak-ensure-iceberg-client.sh` | создать/обновить клиента `iceberg` в существующем realm |
 | `core/templates/tenant-onboarding-manager.yaml` | CronJob/SA/ClusterRole/Secret/ConfigMap онбординга tenant'ов |
+| `core/templates/platform-user-crd.yaml` | CRD `PlatformUser` для GitOps-онбординга пользователей |
+| `core/templates/user-onboarding-manager.yaml` | Deployment/RBAC/Secret контроллера пользователей |
+| `core/templates/users-app.yaml` | Application `<name>-users` (источник — `deploy/users`) |
+| `users/` | манифесты `PlatformUser`; см. `users/README.md` |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется несколькими чартами — определено один
