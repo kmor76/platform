@@ -101,6 +101,8 @@ JupyterHub означает «без префикса»: ресурсы назы
 
 ## Онбординг в core
 
+Подробная пошаговая процедура — [`onboarding.md`](onboarding.md).
+
 Namespace получает лейбл `tenant.platform/tenant: "true"` — по нему
 `tenant-onboarding-manager` в `core` создаёт LDAP-группы, S3-бакеты,
 IAM-группы/policy и Iceberg namespaces.
