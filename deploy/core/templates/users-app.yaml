@@ -21,7 +21,6 @@ spec:
     repoURL: {{ $users.repoURL | default "https://gitflic.ru/project/kmor76/platform.git" | quote }}
     path: {{ $users.path | default "deploy/users" | quote }}
     targetRevision: {{ $users.revision | default "master" | quote }}
-    kustomize: {}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ include "core.prefixed" (list . "users") }}
