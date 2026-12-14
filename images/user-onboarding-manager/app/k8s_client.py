@@ -74,7 +74,6 @@ class K8sClient:
             PLURAL,
             name,
             {"status": status},
-            _content_type="application/merge-patch+json",
         )
 
     def add_finalizer(self, name: str, finalizer: str) -> None:
@@ -91,7 +90,6 @@ class K8sClient:
             PLURAL,
             name,
             {"metadata": {"finalizers": current + [finalizer]}},
-            _content_type="application/merge-patch+json",
         )
 
     def remove_finalizer(self, name: str, finalizer: str) -> None:
@@ -108,7 +106,6 @@ class K8sClient:
             PLURAL,
             name,
             {"metadata": {"finalizers": [f for f in current if f != finalizer]}},
-            _content_type="application/merge-patch+json",
         )
 
     # --- Secrets ------------------------------------------------------------

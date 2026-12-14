@@ -769,8 +769,8 @@ docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-ma
 docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2
 
 cd ../user-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.0 .
-docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.0
+docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.1 .
+docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.1
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
