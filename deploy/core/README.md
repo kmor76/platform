@@ -43,7 +43,11 @@ Values каждого дочернего чарта лежат в **отдель
   проверяет JWT Keycloak и группы;
 - демо-сервис `<name>-gateway-demo` (Deployment/Service/Ingress, sync-wave 4) —
   raw-манифесты в `templates/demo/gateway-demo.yaml`, закрыт OIDC-gateway
-  (только при включённом gateway).
+  (только при включённом gateway);
+- `tenant-onboarding-manager` (CronJob + ServiceAccount/ClusterRole/
+  ClusterRoleBinding + Secret/ConfigMap, sync-wave 3/4) — raw-манифесты в
+  `templates/tenant-onboarding-manager.yaml`; создаёт ресурсы для namespace
+  с лейблом `tenant.platform/tenant=true`.
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
@@ -665,6 +669,105 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
   только с маскировкой (`decision_logs.mask_decision`) или не включайте вовсе.
 - **Ingress-nginx должен быть установлен заранее** — umbrella-чарт его не
   разворачивает.
+
+### tenant-onboarding-manager
+
+CronJob `core-tenant-onboarding-manager` (raw-манифесты
+`templates/tenant-onboarding-manager.yaml`) находит Kubernetes namespace с
+лейблом `tenant.platform/tenant=true` и идемпотентно создаёт:
+
+1. LDAP-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer` в
+   `ou=groups,<LDAP_ROOT>`;
+2. S3-бакеты `<tenant>-private` и `<tenant>-public`;
+3. IAM-группы `<tenant>-member` и `<tenant>-consumer` + managed policy из
+   шаблонов `files/s3-policies/`, привязанные к одноимённым группам;
+4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
+   `s3://<tenant>-private` и `s3://<tenant>-public`.
+
+LDAP-группы создаются через LDAP API, поэтому пересоздавать PVC OpenLDAP
+(как для `customLdifFiles`) не нужно.
+
+Включается `common.tenantOnboardingManager.enabled` (по умолчанию `true`).
+Расписание — `common.tenantOnboardingManager.schedule` (`*/5 * * * *`).
+Образ — `images/tenant-onboarding-manager`, тег —
+`common.tenantOnboardingManager.image.tag`.
+
+Для multi-core задайте `common.tenantOnboardingManager.additionalLabelSelector:
+"tenant.platform/core=core"` и в tenant-чарте `common.platformCore: core`:
+тогда каждый менеджер обрабатывает только свои namespace'ы.
+
+Статус пишется в аннотации namespace:
+
+```text
+tenant.platform/onboarding-status: ready|failed|in-progress
+tenant.platform/onboarding-message: "<шаг>: <ошибка>"
+tenant.platform/onboarding-ldap|s3|iam|iceberg: ready|failed
+tenant.platform/onboarding-spec-hash: <sha256 шаблонов policy>
+tenant.platform/onboarding-updated-at: <RFC3339>
+```
+
+Проверка:
+
+```bash
+kubectl -n <name> get cronjob <name>-tenant-onboarding-manager
+kubectl -n <name> get jobs
+kubectl -n <name> logs job/<job-name>
+kubectl get ns <tenant> -o yaml | grep tenant.platform/onboarding
+
+# S3/IAM (admin-ключ; внутри кластера или через port-forward)
+aws --endpoint-url http://<name>-seaweedfs-s3.<name>.svc.cluster.local:8333 \
+  s3api head-bucket --bucket <tenant>-private
+aws --endpoint-url http://<name>-seaweedfs-s3.<name>.svc.cluster.local:8333 \
+  iam list-groups
+aws --endpoint-url http://<name>-seaweedfs-s3.<name>.svc.cluster.local:8333 \
+  iam list-attached-group-policies --group-name <tenant>-member
+
+# LDAP
+kubectl -n <name> exec <name>-openldap-0 -- \
+  ldapsearch -x -H ldap://localhost:389 \
+  -D "cn=admin,dc=<domain>,dc=<tld>" -w '<пароль>' \
+  -b "ou=groups,dc=<domain>,dc=<tld>" "(cn=<tenant>-*)"
+```
+
+Ограничения:
+
+- **IAM-группы не связаны с LDAP автоматически.** Менеджер создаёт IAM-группы
+  и policy, но не IAM-пользователей и не access keys. Чтобы policy начали
+  действовать, IAM-пользователи должны быть заведены и добавлены в группы
+  отдельным процессом (или нужен STS-слой). LDAP-группы и IAM-группы — разные
+  сущности.
+- **Bucket policy не создаются.** Policy привязана к IAM-группе, а бакеты
+  перечислены в `Resource`.
+- **У `<tenant>-admin` нет S3-доступа** — только LDAP-группа.
+- **Iceberg `location` пока не используется текущим `JdbcCatalog`.**
+  Namespace создаётся с location, но таблицы без явного `LOCATION` уходят в
+  `s3://lakehouse/warehouse/...`. Для переноса таблиц в бакеты тенанта нужен
+  `TenantJdbcCatalog` или explicit `LOCATION`.
+- **Offboarding не реализован.** Снятие лейбла/удаление namespace не удаляет
+  LDAP-группы, бакеты, IAM-объекты и Iceberg namespace.
+- **SeaweedFS IAM API должен быть writable.** В `values/seaweedfs.yaml`
+  добавлен `-iam.readOnly=false`; без него `CreateGroup`/`CreatePolicy`/
+  `AttachGroupPolicy` возвращают отказ.
+- **Менеджер использует admin-креды LDAP/S3.** Это высокие привилегии;
+  Secret монтируется только в CronJob, pod работает non-root с read-only FS.
+  При появлении NetworkPolicy разрешите egress только к OpenLDAP, SeaweedFS и
+  Iceberg metastore.
+
+Сборка образа:
+
+```bash
+cd images/tenant-onboarding-manager
+docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1 .
+docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1
+```
+
+Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
+CronJob и проверяет статус; опциональная очистка — `CLEANUP=yes`):
+
+```bash
+CORE_NAMESPACE=core TENANT=onboardtest \
+  ./deploy/core/scripts/test-tenant-onboarding-manager.sh
+```
 
 ### Группы LDAP в токене (`groups`)
 

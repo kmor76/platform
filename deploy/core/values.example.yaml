@@ -124,6 +124,36 @@ common:
         clientId: iceberg
         jwksCacheSeconds: 300
 
+  # --- tenant-onboarding-manager --------------------------------------------
+  # CronJob, который по лейблу tenant.platform/tenant=true создаёт LDAP-группы,
+  # S3-бакеты, IAM-группы/policy и Iceberg namespaces.
+  tenantOnboardingManager:
+    enabled: true
+    schedule: "*/5 * * * *"
+    image:
+      repository: registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager
+      tag: "0.1.1"
+      pullPolicy: IfNotPresent
+    labelSelector: "tenant.platform/tenant=true"
+    # Для нескольких core: "tenant.platform/core=core".
+    additionalLabelSelector: ""
+    dryRun: false
+    forceReconcile: false
+    logLevel: INFO
+    httpTimeout: 30
+    ldapTimeout: 10
+    tenantDenylist: ""
+    ldap:
+      serviceName: ""
+      baseDn: ""
+      bindDn: ""
+      groupOu: ""
+    s3:
+      accountId: "000000000000"
+    iceberg:
+      restUri: ""
+    resources: {}
+
 # --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
 icebergMetastore:
   values:

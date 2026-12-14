@@ -99,6 +99,23 @@ JupyterHub означает «без префикса»: ресурсы назы
 `user-scheduler`. Cluster-scoped `user-scheduler` ClusterRole/CRB двух
 экземпляров при этом конфликтовали бы.
 
+## Онбординг в core
+
+Подробная пошаговая процедура — [`onboarding.md`](onboarding.md).
+
+Namespace получает лейбл `tenant.platform/tenant: "true"` — по нему
+`tenant-onboarding-manager` в `core` создаёт LDAP-группы, S3-бакеты,
+IAM-группы/policy и Iceberg namespaces.
+
+Если в кластере несколько экземпляров `core`, задайте
+`common.platformCore: core` (или имя своего экземпляра): namespace получит
+лейбл `tenant.platform/core=<name>`, и менеджер этого core будет обрабатывать
+только свои tenant'ы. Селектор настраивается в `deploy/core/values.yaml` →
+`common.tenantOnboardingManager.additionalLabelSelector`.
+
+Статус онбординга пишется в аннотации namespace
+(`tenant.platform/onboarding-status`, `tenant.platform/onboarding-*`).
+
 ## Spark-on-Kubernetes: RBAC и сеть
 
 Чтобы из ноутбука можно было запускать Spark в режиме `master=k8s://`
