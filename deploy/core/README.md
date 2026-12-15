@@ -702,7 +702,12 @@ CronJob `core-tenant-onboarding-manager` (raw-манифесты
    `s3://<tenant>-private` и `s3://<tenant>-public`.
 
 LDAP-группы создаются через LDAP API, поэтому пересоздавать PVC OpenLDAP
-(как для `customLdifFiles`) не нужно.
+(как для `customLdifFiles`) не нужно. `groupOfNames` не допускает пустую
+группу, поэтому новая группа получает технический
+`member: cn=dummy,<LDAP_ROOT>`; `user-onboarding-manager` убирает заглушку
+при добавлении реального пользователя и возвращает её, когда участников не
+остаётся. Старые заглушки `cn=admin` он заменяет на `cn=dummy` при следующем
+reconcile.
 
 Включается `common.tenantOnboardingManager.enabled` (по умолчанию `true`).
 Расписание — `common.tenantOnboardingManager.schedule` (`*/5 * * * *`).
@@ -776,12 +781,12 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.2 .
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.2
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.3 .
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.3
 
 cd ../user-onboarding-manager
-docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.0 .
-docker push ghcr.io/kmor76/user-onboarding-manager:0.2.0
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.1 .
+docker push ghcr.io/kmor76/user-onboarding-manager:0.2.1
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из

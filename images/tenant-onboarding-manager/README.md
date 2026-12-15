@@ -13,6 +13,10 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 ## Что важно понимать
 
+- **LDAP-группы создаются с технической заглушкой.** `groupOfNames` требует
+  минимум один `member`, поэтому новая группа получает
+  `cn=dummy,<base_dn>`. `user-onboarding-manager` удаляет заглушку, когда в
+  группе появляется реальный пользователь.
 - **IAM-группы не связаны с LDAP автоматически.** SeaweedFS IAM groups — это
   группы IAM-пользователей. Менеджер не создаёт IAM users/access keys.
   Пользователей и их членство создаёт `user-onboarding-manager` (см.
@@ -55,9 +59,9 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.2 .
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.3 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.2
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.3
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

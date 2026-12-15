@@ -21,6 +21,11 @@
   `platform-user-<uid>`: входной Secret не мутируется.
 - **`<tenant>-admin` получил S3-доступ** (тот же policy, что member). Это
   делает `tenant-onboarding-manager`; старые тенанты нужно пере reconcile-ить.
+- **Технические заглушки в LDAP-группах.** Пустая `groupOfNames` невозможна,
+  поэтому у группы без участников остаётся `cn=dummy,<base_dn>`. При
+  добавлении пользователя контроллер удаляет `cn=dummy`, а также старый
+  `cn=admin,<base_dn>` от предыдущих версий; при удалении последнего
+  пользователя заглушка возвращается.
 - **Keycloak ничего не делает.** LDAP-федерация read-only; новые пользователи
   и группы видны в токенах в течение `maxLifespan` (60 секунд).
 - **Offboarding:** `deletionPolicy=Disable` снимает группы, блокирует
@@ -52,9 +57,9 @@
 
 ```bash
 cd images/user-onboarding-manager
-docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.0 .
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.1 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/user-onboarding-manager:0.2.0
+docker push ghcr.io/kmor76/user-onboarding-manager:0.2.1
 ```
 
 Тег указывается в `deploy/core/values.yaml` →
