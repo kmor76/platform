@@ -1,7 +1,7 @@
 # platform-core
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **Apache Iceberg
-REST metastore** (из OCI-чарта GitFlic) вместе с **SeaweedFS**
+REST metastore** (из OCI-чарта GHCR) вместе с **SeaweedFS**
 (S3-совместимый warehouse), **OpenLDAP** (каталог LDAP с веб-панелью
 phpLDAPadmin), **Keycloak** (SSO) с отдельной **PostgreSQL** для него и
 **Apache APISIX** с **OPA**-авторизацией перед метастором: OPA проверяет
@@ -18,7 +18,7 @@ Values каждого дочернего чарта лежат в **отдель
 
 | Приложение | Источник | Версия | Values | Где задан источник |
 |---|---|---|---|---|
-| `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.1` | `values/iceberg-metastore.yaml` | `templates/iceberg-metastore-app.yaml` |
+| `iceberg-metastore` | `oci://ghcr.io/kmor76/charts/iceberg-metastore` (chart `iceberg-metastore`) | `0.1.0` | `values/iceberg-metastore.yaml` | `templates/iceberg-metastore-app.yaml` |
 | `seaweedfs` | `https://seaweedfs.github.io/seaweedfs/helm` (chart `seaweedfs`) | `4.53.0` | `values/seaweedfs.yaml` | `templates/seaweedfs-app.yaml` |
 | `openldap` | `https://jp-gouin.github.io/helm-openldap` (chart `openldap-stack-ha`) | `4.3.3` | `values/openldap.yaml` | `templates/openldap-app.yaml` |
 | `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (chart `postgres`) | `1.6.10` | `values/keycloak-postgresql.yaml` | `templates/keycloak-postgresql-app.yaml` |
@@ -194,14 +194,14 @@ APISIX. Оверлей накладывается поверх отрендер�
 ## Предпосылки
 
 1. **ArgoCD** установлен в кластере.
-2. В ArgoCD зарегистрирован **OCI-репозиторий** GitFlic (type `helm`,
-   OCI `true`) **в виде repository-Secret** — url должен быть буквально равен
-   `repoURL` приложения, включая схему `oci://` и полный путь чарта:
+2. Чарт `iceberg-metastore` тянется из **публичного** OCI-реестра GHCR:
+   креды не нужны, но репозиторий зарегистрирован в ArgoCD как OCI
+   (`enableOCI=true`, без `username`/`password`). `repoURL` приложения
+   указывает на полный путь чарта:
    ```
-   oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+   oci://ghcr.io/kmor76/charts/iceberg-metastore
    ```
-   Точная команда — в `DEPLOYMENT.md`, раздел «Шаг 1.1» (`argocd repo add
-   --enable-oci` не подходит: CLI-URL без схемы не матчится, sync падает с 401).
+   Точная команда — в `DEPLOYMENT.md`, «Шаг 1.1».
 3. В ArgoCD зарегистрированы публичные helm-репозитории:
    `https://seaweedfs.github.io/seaweedfs/helm`,
    `https://jp-gouin.github.io/helm-openldap`,
@@ -209,7 +209,8 @@ APISIX. Оверлей накладывается поверх отрендер�
    `https://groundhog2k.github.io/helm-charts`,
    `https://apache.github.io/apisix-helm-chart`.
 4. В namespace экземпляра (`<name>`) создан Secret `regcred` для pull
-   приватного образа `iceberg-rest`:
+   приватных образов onboarding-контроллеров и `singleuser` из
+   `registry.gitflic.ru` (образ метастора публичный — секрет ему не нужен):
    ```bash
    kubectl create ns <name>
    kubectl -n <name> create secret docker-registry regcred \

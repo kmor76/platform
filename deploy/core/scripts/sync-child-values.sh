@@ -18,8 +18,8 @@
 #   deploy/core/scripts/sync-child-values.sh apisix 3.1.0
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
-# Репозиторий seaweedfs публичный; OCI-чарт iceberg-metastore — приватный,
-# поэтому для него нужен `helm registry login registry.gitflic.ru`.
+# Репозиторий seaweedfs публичный; OCI-чарт iceberg-metastore — тоже публичный
+# (ghcr.io), поэтому `helm registry login` не требуется.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -49,7 +49,7 @@ case "${CHART}" in
     UPSTREAM_REPO="https://seaweedfs.github.io/seaweedfs/helm"
     ;;
   iceberg-metastore)
-    UPSTREAM_REPO="oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore"
+    UPSTREAM_REPO="oci://ghcr.io/kmor76/charts/iceberg-metastore"
     ;;
   openldap)
     UPSTREAM_REPO="https://jp-gouin.github.io/helm-openldap"

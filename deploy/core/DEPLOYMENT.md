@@ -11,10 +11,11 @@
 | `openldap` | `https://jp-gouin.github.io/helm-openldap` (`openldap-stack-ha`) | `4.3.3` |
 | `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (`postgres`) | `1.6.10` |
 | `keycloak` | `https://codecentric.github.io/helm-charts` (`keycloakx`) | `7.4.0` |
-| `iceberg-metastore` | `oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore` | `0.1.1` |
+| `iceberg-metastore` | `oci://ghcr.io/kmor76/charts/iceberg-metastore` | `0.1.0` |
 | `apisix` | `https://apache.github.io/apisix-helm-chart` | `3.1.0` |
 
-Образ `iceberg-rest` и OCI-чарт лежат в **приватном** реестре GitFlic.
+Образ `iceberg-rest` и OCI-чарт лежат в **публичном** реестре GHCR
+(`ghcr.io/kmor76/...`) и доступны анонимно.
 
 Умбрелла-чарт сам создаёт `Namespace` (`core`), `AppProject` (`iceberg`)
 и ArgoCD `Application`, после чего ArgoCD синкает дочерние Helm-чарты:
@@ -39,8 +40,9 @@
 - **ingress-nginx** уже установлен в кластере (APISIX публикуется через него;
   umbrella-чарт контроллер не разворачивает). В этом кластере его Service
   доступен по NodePort `80:30080`.
-- Логин `kmor76` и транспортный токен для реестра GitFlic
-  (нужен и для OCI-чарта, и для pull приватного образа).
+- Логин `kmor76` и транспортный токен для `registry.gitflic.ru` — нужны только
+  для pull образов onboarding-контроллеров и `singleuser` (см. Шаг 2). OCI-чарт
+  и образ метастора лежат в публичном GHCR, креды для них не требуются.
 
 ---
 
@@ -122,53 +124,44 @@ argocd login 89.169.130.142:30090 --username admin --password '<ПАРОЛЬ>' <
 
 ## Шаг 1. Зарегистрировать репозитории в ArgoCD
 
-### 1.1. Приватный OCI-реестр GitFlic
+### 1.1. Публичный OCI-реестр GHCR
 
-Транспортный токен можно взять из docker-логина:
+Чарт `iceberg-metastore` и образ `iceberg-rest` публикуются в GHCR и доступны
+анонимно: `helm registry login` и токен не нужны. Проверить доступность:
 
 ```bash
-TOKEN=$(python3 -c "
-import json,base64
-cfg=json.load(open('$HOME/.docker/config.json'))
-print(base64.b64decode(cfg['auths']['registry.gitflic.ru']['auth']).decode().split(':',1)[1])
-")
+helm show chart oci://ghcr.io/kmor76/charts/iceberg-metastore --version 0.1.0
 ```
 
-**Сначала проверьте, что токен действительно работает с OCI-чартом** (это
-экономит время — если тут 401, ArgoCD точно не сможет):
+`repoURL` приложения (`templates/iceberg-metastore-app.yaml`) указывает на
+полный путь чарта:
 
-```bash
-printf '%s' "$TOKEN" | helm registry login registry.gitflic.ru --username kmor76 --password-stdin
-helm pull oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore --version 0.1.1
+```
+oci://ghcr.io/kmor76/charts/iceberg-metastore
 ```
 
-**Регистрация репозитория — только через repository-Secret** (см. проверено
-ниже). `argocd repo add --enable-oci` НЕ работает: CLI хранит URL без схемы
-`oci://`, и точный матчинг по `repoURL` приложения не срабатывает → ArgoCD ходит
-в реестр анонимно и получает `401 Unauthorized`:
+ArgoCD нужно явно указать, что это OCI-репозиторий (`enableOCI=true`), поэтому
+зарегистрируйте его repository-Secret'ом **без логина и пароля**:
 
 ```bash
-kubectl create secret generic repo-gitflic-oci -n argocd \
+kubectl create secret generic repo-ghcr-oci -n argocd \
   --from-literal=type=helm \
-  --from-literal=name=gitflic-iceberg \
-  --from-literal=url=oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore \
-  --from-literal=enableOCI=true \
-  --from-literal=username=kmor76 \
-  --from-literal=password="$TOKEN"
-kubectl label secret repo-gitflic-oci -n argocd argocd.argoproj.io/secret-type=repository
+  --from-literal=name=ghcr-iceberg \
+  --from-literal=url=oci://ghcr.io/kmor76/charts/iceberg-metastore \
+  --from-literal=enableOCI=true
+kubectl label secret repo-ghcr-oci -n argocd argocd.argoproj.io/secret-type=repository
 ```
 
-Ключевые моменты (проверено на ArgoCD v3.6.1):
+Ключевые моменты (проверено на ArgoCD v3.6.1 с приватным реестром, для GHCR
+применимо то же самое, только без кредов):
 
-- `url` должен быть **буквально равен** `repoURL` приложения — включая схему
-  `oci://` и полный путь чарта (у нас совпадает с `repoURL` в
-  `templates/iceberg-metastore-app.yaml`).
-- Флаг `--enable-oci` автоматически не ставится вручную — в секрете это поле
-  `enableOCI: true`.
-- Артефакт CLI: `argocd repo list` покажет такой репозиторий со статусом
-  `Failed` и сообщением `OCI Helm repository URL should include hostname and
-  port only`. Это **ложная тревога** CLI-валидации: реальная генерация
-  манифестов и sync работают. Проверяйте не `repo list`, а `argocd app sync`.
+- Для OCI `repoURL` приложения должен включать схему `oci://` и полный путь
+  чарта; поле `chart` всё равно обязательно.
+- `url` в Secret должен **буквально совпадать** с `repoURL` приложения —
+  `argocd repo add --enable-oci` может нормализовать URL, после чего точный
+  матчинг не срабатывает.
+- Если используется приватное зеркало GHCR — добавьте в Secret `username` и
+  `password` (PAT с `read:packages`).
 
 ### 1.2. Публичные helm-репозитории
 
@@ -182,11 +175,14 @@ argocd repo add https://apache.github.io/apisix-helm-chart --type helm --name ap
 
 ---
 
-## Шаг 2. Создать Secret `regcred` для pull приватного образа
+## Шаг 2. Создать Secret `regcred` для pull приватных образов
 
-Образ `iceberg-rest` (`registry.gitflic.ru/.../iceberg-rest:1.12.0`) приватный.
-Создайте dockerconfigjson-секрет **в целевом namespace** — он равен
-`common.name` (для одного экземпляра удобно `core`, для второго `core2`):
+Образ метастора (`ghcr.io/kmor76/iceberg-metastore-ci/iceberg-rest:1.12.0`)
+публичный и секрета не требует. Приватными пока остаются образы
+`tenant-onboarding-manager`, `user-onboarding-manager` и `singleuser-pyspark-iceberg`
+в `registry.gitflic.ru`. Создайте для них dockerconfigjson-секрет **в целевом
+namespace** — он равен `common.name` (для одного экземпляра удобно `core`, для
+второго `core2`):
 
 ```bash
 kubectl create ns <name>

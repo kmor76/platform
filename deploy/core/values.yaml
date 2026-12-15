@@ -37,7 +37,7 @@
 # Values самих дочерних чартов вынесены в отдельные файлы и повторяют
 # структуру их default values.yaml:
 #
-#   values/iceberg-metastore.yaml   — values чарта iceberg-metastore 0.1.1;
+#   values/iceberg-metastore.yaml   — values чарта iceberg-metastore 0.1.0 (GHCR);
 #   values/seaweedfs.yaml           — values чарта seaweedfs 4.53.0;
 #   values/openldap.yaml            — values чарта openldap-stack-ha 4.3.3;
 #   values/keycloak-postgresql.yaml — values чарта postgres 1.6.10 (БД Keycloak);
@@ -78,13 +78,15 @@ common:
     # demoHost: core-demo.example.com
     # keycloakHost: core-keycloak.example.com
     # icebergHost: core-iceberg.example.com
-  # Secret dockerconfigjson для pull приватного образа iceberg-rest.
+  # Secret dockerconfigjson для pull приватных образов из registry.gitflic.ru:
+  # tenant-onboarding-manager, user-onboarding-manager, singleuser-pyspark-iceberg
+  # (образы метастора и SeaweedFS публичные — им секрет не нужен).
   # Создайте заранее в namespace:
   #   kubectl -n <name> create secret docker-registry regcred \
   #     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
-  # Используется чартами, которым нужен приватный образ: iceberg
-  # (imagePullSecrets) и seaweedfs (global.imagePullSecrets). Остальные чарты
-  # (openldap, keycloak, keycloak-postgresql) тянут публичные образы.
+  # Используется чартами, которым нужен приватный образ: seaweedfs
+  # (global.imagePullSecrets) и Deployment'ами onboarding-контроллеров.
+  # Остальные чарты (openldap, keycloak, keycloak-postgresql) тянут публичные образы.
   imagePullSecret: regcred
   # StorageClass для всех PVC (пусто -> дефолтная, e.g. local-path).
   # Проставляется во все PVC дочерних чартов.

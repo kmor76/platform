@@ -2,7 +2,7 @@ apiVersion: v2
 name: platform-core
 description: |
   Umbrella chart (app-of-apps) for ArgoCD: deploys the Apache Iceberg REST
-  metastore (GitFlic OCI helm chart), SeaweedFS (S3-compatible object
+  metastore (GHCR OCI helm chart), SeaweedFS (S3-compatible object
   storage), OpenLDAP (LDAP directory), Keycloak (SSO) with its own
   PostgreSQL, and the APISIX gateway with OPA authorization in front of the
   metastore. Each child chart has its own values file under `values/`
@@ -81,7 +81,11 @@ type: application
 # platform.gitflic.ru -> platform.openlh.dev (CRD, RBAC, финализатор, лейблы,
 # контроллер user-onboarding-manager:0.2.0). Старый CRD нужно удалить вручную,
 # см. deploy/users/README.md, «Миграция 0.16.0 → 0.17.0».
-version: 0.17.0
+# 0.18.0 — переезд iceberg-metastore на публичный GHCR:
+# oci://ghcr.io/kmor76/charts/iceberg-metastore:0.1.0 и образ
+# ghcr.io/kmor76/iceberg-metastore-ci/iceberg-rest:1.12.0. Image pull
+# secret для метастора больше не нужен (образ публичный).
+version: 0.18.0
 
 keywords:
   - argocd

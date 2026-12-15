@@ -1,6 +1,6 @@
 # =============================================================================
-# Values для дочернего чарта `iceberg-metastore` (версия 0.1.1 из OCI-реестра
-# GitFlic).
+# Values для дочернего чарта `iceberg-metastore` (версия 0.1.0 из публичного
+# OCI-реестра GHCR: oci://ghcr.io/kmor76/charts/iceberg-metastore).
 #
 # Структура файла 1:1 повторяет default `values.yaml` этого чарта: любой
 # параметр задаётся на своём «родном» пути, список допустимых ключей и их
@@ -21,17 +21,17 @@
 #           password: <пароль>
 # =============================================================================
 
-# -- Образ метастора (собран из исходников, опубликован в реестр GitFlic).
+# -- Образ метастора (собран из исходников, опубликован в GHCR; образ публичный).
 image:
-  repository: registry.gitflic.ru/project/kmor76/iceberg-metastore-ci/iceberg-rest
+  repository: ghcr.io/kmor76/iceberg-metastore-ci/iceberg-rest
   # Тег образа. После пересборки образа (напр. с новым pg-драйвером) обновите тег.
   tag: 1.12.0
   pullPolicy: IfNotPresent
 
-# -- Секрет для pull изображения из приватного реестра (dockerconfigjson).
-#    Имя берётся из общего common.imagePullSecret.
-imagePullSecrets:
-  - name: "{{ .Values.common.imagePullSecret }}"
+# -- Образ публичный (ghcr.io), pull-секрет не нужен. Для приватного зеркала
+#    добавьте элемент списка, например:
+#      - name: "{{ .Values.common.imagePullSecret }}"
+imagePullSecrets: []
 
 # -- Число реплик метастора. Для warehouse на object-storage можно > 1.
 replicaCount: 1

@@ -19,15 +19,15 @@ spec:
   # Разрешающий проект (deploy/core/templates/project.yaml).
   project: {{ include "core.name" . }}
 
-  # Источник: OCI Helm-чарт, опубликованный в реестре GitFlic.
+  # Источник: OCI Helm-чарт из публичного GHCR.
   # Для OCI ArgoCD (v3.x) репозиторий должен указывать на полный путь чарта,
   # а поле chart дублирует имя (требование валидации Application).
   # Источник, версия и releaseName заданы здесь, а не в values.yaml: это
   # параметры развёртывания, а не работа приложения.
   source:
-    repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+    repoURL: oci://ghcr.io/kmor76/charts/iceberg-metastore
     chart: iceberg-metastore
-    targetRevision: 0.1.1
+    targetRevision: 0.1.0
     helm:
       releaseName: {{ include "core.prefixed" (list . "iceberg-metastore") }}
       # Значения: values/iceberg-metastore.yaml (структура чарта) + оверлей

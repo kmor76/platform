@@ -3,9 +3,8 @@
 В этой папке лежат **umbrella-чарты (app-of-apps)** `core/` и `tenant/`, с
 помощью которых ArgoCD разворачивает в Kubernetes:
 
-- **Apache Iceberg REST metastore** — из Helm-чарта, опубликованного в
-  OCI-реестре GitFlic
-  (`oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore`);
+- **Apache Iceberg REST metastore** — из публичного Helm-чарта в OCI-реестре
+  GHCR (`oci://ghcr.io/kmor76/charts/iceberg-metastore`);
 - **SeaweedFS** — S3-совместимый warehouse из публичного Helm-репозитория
   (`https://seaweedfs.github.io/seaweedfs/helm`);
 - **OpenLDAP** — каталог LDAP (`https://jp-gouin.github.io/helm-openldap`);
@@ -47,7 +46,7 @@ Namespace (core) ───── AppProject (core)
 │ source:                 │   │ source:                  │
 │   repoURL: helm-repo    │   │   repoURL: oci://.../iceberg-metastore │
 │   chart: seaweedfs      │   │   chart: iceberg-metastore │
-│   targetRevision: 4.53.0│   │   targetRevision: 0.1.1    │
+│   targetRevision: 4.53.0│   │   targetRevision: 0.1.0    │
 │   helm.values: values/*  │ │   helm.values: values/*    │
 └──────────────────────────┘   └──────────────────────────┘
         │                                │
@@ -194,10 +193,10 @@ spec:
 
 **Важно про OCI (ArgoCD v3.x):** для чартов из OCI-реестра `repoURL` должен
 указывать на **полный путь чарта** (например
-`oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore`),
-а поле `chart` всё равно обязательно. Этот же URL должен быть зарегистрирован
-в ArgoCD как репозиторий (type `helm`, `enableOCI: "true"`, креды при
-приватном реестре).
+`oci://ghcr.io/kmor76/charts/iceberg-metastore`), а поле `chart` всё равно
+обязательно. Публичный GHCR не требует кредов, но репозиторий регистрируется
+как OCI (`enableOCI: "true"`, без `username`/`password`); для приватного
+зеркала добавьте логин/токен.
 
 ### Порядок синка
 
@@ -269,7 +268,7 @@ helm template . -f values.local.yaml | kubectl apply -f -
 
 ```yaml
   source:
-    repoURL: oci://registry.gitflic.ru/helm/project/kmor76/iceberg-metastore-ci/iceberg-metastore
+    repoURL: oci://ghcr.io/kmor76/charts/iceberg-metastore
     chart: iceberg-metastore
     targetRevision: 0.2.0          # <-- новая версия
 ```

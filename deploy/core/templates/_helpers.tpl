@@ -118,7 +118,7 @@ S3-эндпоинт warehouse: common.s3.endpoint (внешний S3) или
 {{- end }}
 
 {{/*
-Общие helm.values для приложения iceberg-metastore (OCI-чарт GitFlic).
+Общие helm.values для приложения iceberg-metastore (OCI-чарт GHCR).
 Источник — values/iceberg-metastore.yaml, оверлей — icebergMetastore.values.
 */}}
 {{- define "argocd.iceberg-metastore.values" -}}
