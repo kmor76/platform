@@ -107,18 +107,17 @@ class S3Client:
 
     # --- IAM groups and policies -------------------------------------------
     def ensure_iam(self, tenant: str) -> None:
-        member_group = f"{tenant}-member"
-        consumer_group = f"{tenant}-consumer"
-        member_policy = self.policy_renderer.render("tenant-member.json", tenant)
-        consumer_policy = self.policy_renderer.render("tenant-consumer.json", tenant)
-
-        self._ensure_group(member_group)
-        member_arn = self._ensure_policy(member_group, member_policy)
-        self._attach_group_policy(member_group, member_arn)
-
-        self._ensure_group(consumer_group)
-        consumer_arn = self._ensure_policy(consumer_group, consumer_policy)
-        self._attach_group_policy(consumer_group, consumer_arn)
+        # admin получает тот же S3-доступ, что и member: read/write в
+        # private и public. LDAP-группа <tenant>-admin создаётся менеджером
+        # тенантов, IAM-группа с тем же именем — здесь.
+        for role in ("admin", "member", "consumer"):
+            group_name = f"{tenant}-{role}"
+            document = self.policy_renderer.render(
+                f"tenant-{role}.json", tenant
+            )
+            self._ensure_group(group_name)
+            arn = self._ensure_policy(group_name, document)
+            self._attach_group_policy(group_name, arn)
 
     def _ensure_group(self, group_name: str) -> None:
         try:

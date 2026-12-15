@@ -6,7 +6,11 @@ import re
 from pathlib import Path
 from string import Template
 
-TEMPLATE_NAMES = ("tenant-member.json", "tenant-consumer.json")
+TEMPLATE_NAMES = (
+    "tenant-admin.json",
+    "tenant-member.json",
+    "tenant-consumer.json",
+)
 _UNRESOLVED = re.compile(r"\$(?:\{)?[A-Za-z_]")
 
 

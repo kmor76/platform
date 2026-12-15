@@ -269,7 +269,7 @@ common:
     schedule: "*/5 * * * *"
     image:
       repository: registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager
-      tag: "0.1.1"
+      tag: "0.1.2"
       pullPolicy: IfNotPresent
     # Селектор namespace'ов тенантов.
     labelSelector: "tenant.platform/tenant=true"
@@ -304,6 +304,53 @@ common:
       # limits:
       #   cpu: 500m
       #   memory: 256Mi
+
+  # --- user-onboarding-manager ----------------------------------------------
+  # Контроллер GitOps-онбординга пользователей. Наблюдает за CRD PlatformUser
+  # в namespace <name>-users и идемпотентно создаёт:
+  #   * пользователя OpenLDAP и членства в <tenant>-{admin,member,consumer};
+  #   * IAM-пользователя SeaweedFS, членства в IAM-группах и access key;
+  #   * Secret platform-user-<uid> с LDAP- и S3-кредами.
+  # Сами PlatformUser лежат в deploy/users и синкаются Application <name>-users.
+  userOnboardingManager:
+    enabled: true
+    image:
+      repository: registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager
+      tag: "0.1.1"
+      pullPolicy: IfNotPresent
+    # В multi-core стенде укажите common.name этого core (например, core или
+    # core2). Тогда контроллер обрабатывает только PlatformUser с
+    # spec.platformCore, равным этому значению. Пусто — single-core режим:
+    # обрабатываются все PlatformUser из своего namespace.
+    platformCore: ""
+    # Префикс имени Secret с кредами пользователя.
+    secretPrefix: "platform-user-"
+    # Период полного resync, секунды (watch таймаут).
+    resyncSeconds: 300
+    # Только логировать действия, не создавать ресурсы.
+    dryRun: false
+    logLevel: INFO
+    # LDAP-параметры. Пустые значения вычисляются из common.openldap.*.
+    ldap:
+      serviceName: ""
+      baseDn: ""
+      bindDn: ""
+      userOu: ""
+      groupOu: ""
+    s3:
+      accountId: "000000000000"
+    # Источник Application <name>-users. По умолчанию — этот же репозиторий.
+    users:
+      repoURL: "https://gitflic.ru/project/kmor76/platform.git"
+      path: "deploy/users"
+      revision: "master"
+    resources: {}
+      # requests:
+      #   cpu: 50m
+      #   memory: 64Mi
+      # limits:
+      #   cpu: 200m
+      #   memory: 128Mi
 
 # -------------------------------------------------------------------------------
 # Оверлеи values дочерних чартов (структура — как у самого чарта).

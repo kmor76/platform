@@ -6,20 +6,23 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 1. LDAP-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer`;
 2. S3-бакеты `<tenant>-private`, `<tenant>-public`;
-3. IAM-группы `<tenant>-member`, `<tenant>-consumer` и managed policy из
-   шаблонов `deploy/core/files/s3-policies/`;
+3. IAM-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer` и
+   managed policy из шаблонов `deploy/core/files/s3-policies/`;
 4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
    на соответствующие S3-бакеты.
 
 ## Что важно понимать
 
 - **IAM-группы не связаны с LDAP автоматически.** SeaweedFS IAM groups — это
-  группы IAM-пользователей. Менеджер не создаёт IAM users/access keys. Чтобы
-  policy начали действовать, IAM-пользователи должны быть заведены и добавлены
-  в группы отдельным процессом (или нужен STS-слой).
+  группы IAM-пользователей. Менеджер не создаёт IAM users/access keys.
+  Пользователей и их членство создаёт `user-onboarding-manager` (см.
+  `images/user-onboarding-manager/`).
 - **Bucket policy не создаются.** Policy привязана к IAM-группе, а бакеты
   перечислены в `Resource`.
-- **У `<tenant>-admin` нет S3-доступа** — только LDAP-группа.
+- **У `<tenant>-admin` теперь есть S3-доступ**: IAM-группа и policy
+  `tenant-admin.json` дают RW в `<tenant>-private`/`<tenant>-public`. Для
+  старых тенантов нужен повторный reconcile (снять аннотации онбординга или
+  включить `forceReconcile`).
 - **Iceberg `location` пока не используется текущим `JdbcCatalog`.** Namespace
   создаётся с location, но таблицы без явного `LOCATION` уходят в
   `s3://lakehouse/warehouse/...`. Для переноса таблиц в бакеты тенанта нужен
@@ -47,8 +50,8 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1 .
-docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.1
+docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2 .
+docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-users-info
+  labels:
+    app.kubernetes.io/part-of: platform-users
+data:
+  README: |
+    Этот ConfigMap существует, чтобы Application <core>-users не был пустым.
+
+    Добавьте PlatformUser в deploy/users/users/<uid>.yaml и подключите файл
+    в deploy/users/kustomization.yaml. Пример — deploy/users/examples/user.yaml.
