@@ -261,7 +261,7 @@ cp deploy/tenant/values.tenant.local.yaml deploy/tenant/values.tenant2.local.yam
 $EDITOR deploy/tenant/values.tenant2.local.yaml   # common.name: tenant2 (+ свои секреты)
 
 argocd app create tenant2-umbrella \
-  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --repo https://github.com/kmor76/platform.git \
   --path deploy/tenant \
   --revision feat/my-branch \
   --project default \
@@ -285,8 +285,8 @@ ArgoCD сам применяет чарт из git и синкает дочер�
 ```bash
 # публичный helm-репозиторий JupyterHub
 argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
-# git-репозиторий, где лежит umbrella (предположим, уже добавлен; иначе — по HTTPS с кредами)
-argocd repo add https://gitflic.ru/project/kmor76/platform.git --name platform
+# git-репозиторий, где лежит umbrella (публичный — креды не нужны)
+argocd repo add https://github.com/kmor76/platform.git --name platform
 ```
 
 **2. Создать root-приложение** (путь `deploy/tenant`, тип helm определяется
@@ -295,7 +295,7 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git --name platform
 
 ```bash
 argocd app create tenant-umbrella \
-  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --repo https://github.com/kmor76/platform.git \
   --path deploy/tenant \
   --project default \
   --dest-server https://kubernetes.default.svc \

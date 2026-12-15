@@ -353,9 +353,10 @@ oauth2-proxy, wave 4 — Ingress демо-сервиса).
 **root-приложение** (bootstrap):
 
 ```bash
-# 1. Зарегистрировать git-репозиторий с umbrella-чартом в ArgoCD
-argocd repo add https://gitflic.ru/project/kmor76/platform.git \
-  --name <repo> --username <логин> --password '<токен или SSH-ключ>'
+# 1. Зарегистрировать git-репозиторий с umbrella-чартом в ArgoCD.
+#    Репозиторий публичный — креды не нужны; для приватного форка
+#    добавьте --username <github-логин> --password '<PAT>'.
+argocd repo add https://github.com/kmor76/platform.git --name platform
 
 # 2. Создать root-приложение (app-of-apps).
 #    values.local.yaml (с секретами) передаётся через
@@ -367,7 +368,7 @@ argocd repo add https://gitflic.ru/project/kmor76/platform.git \
 #    дочерние Application), а те — свои (PVC, Secrets, StatefulSet). Без него
 #    kubectl delete app core-umbrella оставит все приложения в кластере.
 argocd app create core-umbrella \
-  --repo git@gitflic.ru:kmor76/platform.git \
+  --repo git@github.com:kmor76/platform.git \
   --path deploy/core \
   --revision master \
   --project default \
@@ -392,7 +393,7 @@ argocd app create core-umbrella \
 > $EDITOR deploy/core/values.core2.local.yaml   # common.name: core2 (+ свои секреты)
 >
 > argocd app create core2-umbrella \
->   --repo git@gitflic.ru:kmor76/platform.git \
+>   --repo git@github.com:kmor76/platform.git \
 >   --path deploy/core --revision feat/my-branch \
 >   --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
@@ -408,7 +409,7 @@ argocd app create core-umbrella \
 >
 > ```bash
 > argocd app create core-umbrella \
->   --repo git@gitflic.ru:kmor76/platform.git \
+>   --repo git@github.com:kmor76/platform.git \
 >   --path deploy/core --project default \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \

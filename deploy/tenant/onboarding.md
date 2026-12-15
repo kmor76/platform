@@ -130,7 +130,7 @@ kubectl -n <tenant> create secret docker-registry regcred \
 
 ```bash
 argocd app create <tenant>-umbrella \
-  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --repo https://github.com/kmor76/platform.git \
   --path deploy/tenant \
   --revision master \
   --dest-server https://kubernetes.default.svc \

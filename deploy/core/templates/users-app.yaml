@@ -18,7 +18,7 @@ metadata:
 spec:
   project: {{ include "core.name" . }}
   source:
-    repoURL: {{ $users.repoURL | default "https://gitflic.ru/project/kmor76/platform.git" | quote }}
+    repoURL: {{ $users.repoURL | default "https://github.com/kmor76/platform.git" | quote }}
     path: {{ $users.path | default "deploy/users" | quote }}
     targetRevision: {{ $users.revision | default "master" | quote }}
   destination:

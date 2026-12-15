@@ -249,7 +249,7 @@ helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
 ```bash
 # core-umbrella из master -> namespace core   (common.name: core)
 argocd app create core-umbrella \
-  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --repo https://github.com/kmor76/platform.git \
   --path deploy/core --revision master \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
@@ -257,7 +257,7 @@ argocd app create core-umbrella \
 
 # core2-umbrella из ветки feat/... -> namespace core2   (common.name: core2)
 argocd app create core2-umbrella \
-  --repo https://gitflic.ru/project/kmor76/platform.git \
+  --repo https://github.com/kmor76/platform.git \
   --path deploy/core --revision feat/my-branch \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \

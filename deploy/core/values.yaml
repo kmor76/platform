@@ -341,7 +341,7 @@ common:
       accountId: "000000000000"
     # Источник Application <name>-users. По умолчанию — этот же репозиторий.
     users:
-      repoURL: "https://gitflic.ru/project/kmor76/platform.git"
+      repoURL: "https://github.com/kmor76/platform.git"
       path: "deploy/users"
       revision: "master"
     resources: {}
