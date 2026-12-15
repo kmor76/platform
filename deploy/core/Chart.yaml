@@ -89,7 +89,11 @@ type: application
 # все образы платформы публичные, поэтому common.imagePullSecret по умолчанию
 # пуст (нужен только для приватного зеркала), а seaweedfs больше не задаёт
 # global.imagePullSecrets.
-version: 0.19.0
+# 0.20.0 — breaking: из демо-LDIF убраны tenant*/tenant2* пользователи и
+# группы; при деплое создаётся только глобальная учётка platform-admin.
+# Tenant-группы создаёт tenant-onboarding-manager, пользователей —
+# user-onboarding-manager из PlatformUser.
+version: 0.20.0
 
 keywords:
   - argocd

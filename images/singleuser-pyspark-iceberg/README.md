@@ -244,7 +244,7 @@ spark = (
 | `GATEWAY_HTTP_PORT` | `30080` | NodePort ingress-nginx |
 | `ICEBERG_REST_URI` | `<name>-apisix-gateway.<ns>.svc` | адрес каталога (APISIX) |
 | `KEYCLOAK_URL` | `<name>-keycloak.<domain>:<порт>` | issuer/токен (только публичный хост) |
-| `KEYCLOAK_USERNAME` / `KEYCLOAK_PASSWORD` | `tenant-member` | пользователь realm |
+| `KEYCLOAK_USERNAME` / `KEYCLOAK_PASSWORD` | — (обязательно задать) | пользователь realm из `PlatformUser` (встроенных tenant-учёток нет) |
 | `AUTHMGR_WAIT_SECONDS` | `expires_in + 20` | сколько ждать в проверке refresh |
 
 Preflight-ячейка сама печатает `issuer`, claim'ы токена и **режим OPA**: если

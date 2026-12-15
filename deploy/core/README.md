@@ -94,7 +94,7 @@ deploy/core/
 ├── values.<name>.local.yaml       # оверлеи доп. экземпляров (в git)
 ├── files/
 │   ├── openldap/
-│   │   └── directory.ldif         # демо-каталог: 4 группы + 4 пользователя (tpl, шаблон)
+│   │   └── directory.ldif         # каталог: ou=users/ou=groups + platform-admin (tpl, шаблон)
 │   ├── keycloak/
 │   │   └── platform-realm.json    # realm platform + LDAP + клиенты gateway/iceberg (tpl)
 │   └── opa/
@@ -373,7 +373,7 @@ kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
 TOKEN="$(curl -s -X POST \
   http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
+  -d username=platform-admin -d password=platform-admin | jq -r .access_token)"
 curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
@@ -400,10 +400,10 @@ kubectl -n <name> port-forward svc/<name>-keycloak-http 8080:80 &
 curl -s http://localhost:8080/realms/master/.well-known/openid-configuration
 
 # LDAP-федерация: пользователь каталога должен получить токен Keycloak.
-# Демо-учётки из files/openldap/directory.ldif (пароль = логин).
+# Единственная встроенная учётка — platform-admin (пароль = логин).
 curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
   -d client_id=admin-cli -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member | head -c 120
+  -d username=platform-admin -d password=platform-admin | head -c 120
 ```
 
 `<domain>`/`<tld>` — из `common.openldap.domain` (например `platform.local` →
@@ -425,17 +425,18 @@ LDAP-провайдер `openldap`:
 
 Каталог при первом старте создаётся из `files/openldap/directory.ldif`
 (`customLdifFiles` в `values/openldap.yaml`) — дефолтное дерево Bitnami
-(`user01`/`user02`/`readers`) не создаётся. Демо-учётки (пароль = логин):
+(`user01`/`user02`/`readers`) не создаётся. При деплое создаётся только
+глобальная учётка `platform-admin` (пароль = логин, `mail` —
+`platform-admin@<domain>`); она состоит в одноимённой группе.
 
 | Пользователь / группа | email |
 |---|---|
-| `tenant-member` | `tenant-member@<domain>` |
-| `tenant-consumer` | `tenant-consumer@<domain>` |
-| `tenant2-member` | `tenant2-member@<domain>` |
-| `tenant2-consumer` | `tenant2-consumer@<domain>` |
+| `platform-admin` | `platform-admin@<domain>` |
 
-Каждый пользователь состоит ровно в одноимённой группе. Учётные записи
-демонстрационные: пароль совпадает с логином, `mail` — `<uid>@<domain>`.
+Tenant-учётки (`<tenant>-admin`/`-member`/`-consumer`) деплой не создаёт:
+LDAP-группы заводит `tenant-onboarding-manager` по namespace тенанта, а
+пользователей и членства — `user-onboarding-manager` из `PlatformUser`
+(`deploy/users`).
 
 ### OIDC-gateway (oauth2-proxy + ingress-nginx)
 
@@ -489,10 +490,11 @@ curl -si http://<name>-demo.<IP>.nip.io:30080/ | head -5
 curl -sc /tmp/c.jar -s -o /dev/null \
   "http://<name>-demo.<IP>.nip.io:30080/oauth2/start?rd=%2F"
 curl -sb /tmp/c.jar http://<name>-demo.<IP>.nip.io:30080/ | jq '.headers'
-# ожидаемо в headers: X-Auth-Request-Preferred-Username: tenant-member,
-#                      X-Auth-Request-User: f:<provider-id>:tenant-member,
-#                      X-Auth-Request-Email: tenant-member@<domain>,
-#                      X-Auth-Request-Groups: tenant-consumer,tenant-member
+# ожидаемо в headers (вход platform-admin):
+#   X-Auth-Request-Preferred-Username: platform-admin,
+#   X-Auth-Request-User: f:<provider-id>:platform-admin,
+#   X-Auth-Request-Email: platform-admin@<domain>,
+#   X-Auth-Request-Groups: platform-admin
 ```
 
 > Для интерактивной проверки проще открыть
@@ -609,11 +611,11 @@ kubectl -n <name> get ingress <name>-apisix
 # Решения OPA по живому трафику (decision_logs.console=true в templates/opa/opa.yaml)
 kubectl -n <name> logs -f deploy/<name>-opa
 
-# Токен Keycloak (tenant-member)
+# Токен Keycloak (встроенная учётка platform-admin)
 TOKEN="$(curl -s -X POST \
   http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member \
+  -d username=platform-admin -d password=platform-admin \
   | jq -r .access_token)"
 
 # Через ingress-nginx
@@ -623,11 +625,12 @@ curl -s -H "Authorization: Bearer ${TOKEN}" \
 # Без токена — 401
 curl -si http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config | head -5
 
-# tenant-consumer на POST — 403
+# Проверка tenant-роли: нужен пользователь из PlatformUser с группой
+# <tenant>-consumer (логин/пароль — из Secret platform-user-<uid>).
 CONSUMER_TOKEN="$(curl -s -X POST \
   http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
-  -d username=tenant-consumer -d password=tenant-consumer \
+  -d username='<user>' --data-urlencode 'password=<password>' \
   | jq -r .access_token)"
 curl -si -X POST -H "Authorization: Bearer ${CONSUMER_TOKEN}" \
   http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/namespaces | head -5
@@ -641,9 +644,10 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 
 > **Токен и группы.** Клиент `admin-cli` не подходит для проверки групп: у него
 > нет default scopes realm, поэтому в токене нет `groups`. Используйте клиент
-> `iceberg`, созданный скриптом выше. Токен должен содержать нужную группу,
-> например `groups: ["tenant-member"]` (у demo-пользователя `tenant-member`
-> может быть и `tenant-consumer`), и `aud: "iceberg"` (строка или массив).
+> `iceberg`, созданный скриптом выше. Токен должен содержать нужную группу:
+> `groups: ["platform-admin"]` для встроенной учётки или
+> `groups: ["<tenant>-member"]` для пользователя из `PlatformUser`; также
+> `aud: "iceberg"` (строка или массив).
 
 > **TRACE — особый случай.** Nginx (и ingress-nginx, и OpenResty под APISIX)
 > отклоняет метод `TRACE` сам, до Lua-маршрутизации, и возвращает `405`.
@@ -862,23 +866,23 @@ CORE_NAMESPACE=core TENANT=tenant1 UID=onboardtest-user ROLE=member \
 
 | claim | значение |
 |---|---|
-| `groups` | `["tenant-member"]` (имя без слеша, `full.path=false`) |
-| `email` | `tenant-member@<domain>` |
-| `name` | `Tenant Member` |
-| `preferred_username` | `tenant-member` |
-| `given_name` / `family_name` | `Tenant` / `Member` |
-| `sub` | `f:<provider-id>:tenant-member` |
+| `groups` | `["platform-admin"]` (имя без слеша, `full.path=false`) |
+| `email` | `platform-admin@<domain>` |
+| `name` | `Platform Admin` |
+| `preferred_username` | `platform-admin` |
+| `given_name` / `family_name` | `Platform` / `Admin` |
+| `sub` | `f:<provider-id>:platform-admin` |
 
 Проверка (нужен клиент с `direct access grants`):
 
 ```bash
 curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
   -d client_id=<client> -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member \
+  -d username=platform-admin -d password=platform-admin \
   -d scope="openid email profile groups" \
   | jq -r '.access_token' | cut -d. -f2 | tr '_-' '/+' \
   | base64 -d 2>/dev/null | jq '.groups'
-# ["tenant-member"]
+# ["platform-admin"]
 ```
 
 Ограничения:
@@ -888,8 +892,8 @@ curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/to
   `email`, `roles` и остальные автоматически — их нужно описать явно
   (они перечислены в `platform-realm.json`). Без этого из токена пропадут
   `email`, `name`, `preferred_username` и `realm_access`.
-- **Формат групп** задаётся `full.path`: `false` → `tenant-member`,
-  `true` → `/tenant-member`. Сейчас используется `false`.
+- **Формат групп** задаётся `full.path`: `false` → `<tenant>-member`,
+  `true` → `/<tenant>-member`. Сейчас используется `false`.
 
 ### Актуальность данных LDAP
 
@@ -937,9 +941,13 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   один раз при инициализации базы. Чтобы применить правки
   `files/openldap/directory.ldif` (или новый набор учёток), нужно удалить
   PVC `data-openldap-0` / пересоздать приложение.
-- **Демо-пароли**: у всех учёток пароль равен логину. Для чего-то, кроме
-  демонстрации, задайте пароли в LDIF либо замените `userPassword` через
-  phpLDAPadmin.
+- **Старые демо-учётки не удаляются автоматически**: на стендах, развёрнутых
+  до 0.20.0, пользователи и группы `tenant*`/`tenant2*` остаются в каталоге,
+  потому что LDIF повторно не выполняется. Удалите их вручную (phpLDAPadmin
+  или `ldapdelete`) либо пересоздайте PVC `data-openldap-0`.
+- **Демо-пароль**: у встроенной учётки `platform-admin` пароль равен логину.
+  Для чего-то, кроме демонстрации, задайте пароль в LDIF либо замените
+  `userPassword` через phpLDAPadmin.
 - **Мапперы объявлены явно**: при импорте realm Keycloak не создаёт
   дефолтные LDAP-мапперы, без них федерация падает с
   `User returned from LDAP has null username`.
