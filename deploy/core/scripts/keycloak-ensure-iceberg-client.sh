@@ -118,4 +118,4 @@ echo
 echo "Check a token:"
 echo "  curl -s -X POST '${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token' \\"
 echo "    -d client_id=${CLIENT_ID} -d grant_type=password \\"
-echo "    -d username=tenant-member -d password=tenant-member"
+echo "    -d username=platform-admin -d password=platform-admin"

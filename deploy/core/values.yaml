@@ -175,7 +175,7 @@ common:
     # Пускать только перечисленные группы realm (claim groups из LDAP).
     # Пусто — любой аутентифицированный пользователь realm.
     allowedGroups: []
-      # - tenant-member
+      # - <tenant>-member
 
   # Демо-сервис за gateway (mendhak/http-https-echo): отдаёт заголовки запроса,
   # включая X-Auth-Request-User/Email/Groups от oauth2-proxy. Манифесты —

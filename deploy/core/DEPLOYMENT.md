@@ -289,9 +289,10 @@ Ingress без реального хоста бессмысленен. Хост 
 - `deploy/core/files/keycloak/platform-realm.json` — шаблон realm `platform`
   (LDAP-провайдер на OpenLDAP, клиенты `gateway` и `iceberg`; рендерится через
   `tpl`, см. `secrets` в `values/keycloak.yaml`);
-- `deploy/core/files/openldap/directory.ldif` — демо-каталог: корень,
-  `ou=users`, `ou=groups`, 4 пользователя и 4 группы (рендерится через `tpl`
-  для `customLdifFiles`);
+- `deploy/core/files/openldap/directory.ldif` — каталог: корень, `ou=users`,
+  `ou=groups` и глобальная учётка `platform-admin` (рендерится через `tpl`
+  для `customLdifFiles`); tenant-группы и пользователей создают
+  onboarding-контроллеры;
 - `deploy/core/values.yaml` — только общее (`common.*`): namespace,
   storageClass, imagePullSecret, S3-endpoint/бакет/регион, `openldap.serviceName`,
   `keycloak.realm`, `gateway.*`, `demo.*`;
@@ -495,7 +496,7 @@ curl http://localhost:8181/v1/config
 TOKEN="$(curl -s -X POST \
   http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
+  -d username=platform-admin -d password=platform-admin | jq -r .access_token)"
 kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
 curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
@@ -544,15 +545,17 @@ Realm `platform` (`common.keycloak.realm`) создаётся при перво�
 | режим | `editMode: READ_ONLY`, `importEnabled: false` — **без импорта пользователей** |
 
 Каталог создаётся при первом старте из `files/openldap/directory.ldif`
-(`customLdifFiles`): корневой объект, `ou=users`, `ou=groups` и 4 учётки.
-Дефолтное дерево Bitnami (`user01`/`user02`/`readers`) не создаётся.
+(`customLdifFiles`): корневой объект, `ou=users`, `ou=groups` и глобальная
+учётка `platform-admin`. Дефолтное дерево Bitnami
+(`user01`/`user02`/`readers`) не создаётся.
 
 | Пользователь / группа | email | пароль |
 |---|---|---|
-| `tenant-member` | `tenant-member@<domain>` | `tenant-member` |
-| `tenant-consumer` | `tenant-consumer@<domain>` | `tenant-consumer` |
-| `tenant2-member` | `tenant2-member@<domain>` | `tenant2-member` |
-| `tenant2-consumer` | `tenant2-consumer@<domain>` | `tenant2-consumer` |
+| `platform-admin` | `platform-admin@<domain>` | `platform-admin` |
+
+Tenant-учётки (`<tenant>-admin`/`-member`/`-consumer`) деплой не создаёт:
+LDAP-группы заводит `tenant-onboarding-manager` по namespace тенанта, а
+пользователей и членства — `user-onboarding-manager` из `PlatformUser`.
 
 Проверка:
 
@@ -565,16 +568,15 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   http://localhost:8080/admin/realms/platform/users \
   | jq -r '.[] | "\(.username) \(.email) \(.id)"'
 
-# вход пользователем каталога (пароль = логин)
+# вход встроенной учёткой каталога (пароль = логин)
 curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
   -d client_id=admin-cli -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member | head -c 120
+  -d username=platform-admin -d password=platform-admin | head -c 120
 ```
 
-Ожидаемо: 4 пользователя с уникальными email и id `f:...`; вход отдаёт
-`access_token`; неверный пароль — `invalid_grant`; у каждого пользователя
-группа `/tenant-member`, `/tenant-consumer`, `/tenant2-member`,
-`/tenant2-consumer` соответственно.
+Ожидаемо: федеративный пользователь `platform-admin` с id `f:...`; вход отдаёт
+`access_token`; неверный пароль — `invalid_grant`; claim `groups` содержит
+`platform-admin`. Пользователи тенантов появятся после создания `PlatformUser`.
 
 ### Группы LDAP в токене
 
@@ -585,15 +587,15 @@ id token любого клиента realm:
 ```bash
 curl -s -X POST http://localhost:8080/realms/platform/protocol/openid-connect/token \
   -d client_id=<client> -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member \
+  -d username=platform-admin -d password=platform-admin \
   -d scope="openid email profile groups" \
   | jq -r '.access_token' | cut -d. -f2 | tr '_-' '+/' \
   | base64 -d 2>/dev/null | jq '{groups, email, preferred_username}'
-# {"groups":["tenant-member"],"email":"tenant-member@<domain>","preferred_username":"tenant-member"}
+# {"groups":["platform-admin"],"email":"platform-admin@<domain>","preferred_username":"platform-admin"}
 ```
 
-`full.path=false` — имена без ведущего слеша (`tenant-member`, не
-`/tenant-member`).
+`full.path=false` — имена без ведущего слеша (`<tenant>-member`, не
+`/<tenant>-member`).
 
 ### Актуальность данных LDAP
 
@@ -646,8 +648,13 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" \
   один раз при инициализации базы. Правки `files/openldap/directory.ldif`
   (или новый набор учёток) требуют удаления `data-openldap-0` /
   пересоздания приложения.
-- **Демо-пароли.** У всех учёток пароль равен логину — это только для
-  демонстрации. Меняйте через phpLDAPadmin или задайте свои `userPassword`.
+- **Старые демо-учётки не удаляются автоматически.** На стендах, развёрнутых
+  до 0.20.0, пользователи и группы `tenant*`/`tenant2*` остаются в каталоге,
+  потому что LDIF повторно не выполняется. Удалите их вручную (phpLDAPadmin
+  или `ldapdelete`) либо пересоздайте PVC `data-openldap-0`.
+- **Демо-пароль.** У встроенной учётки `platform-admin` пароль равен логину —
+  это только для демонстрации. Меняйте через phpLDAPadmin или задайте свой
+  `userPassword`.
 - **Мапперы объявлены явно.** При импорте realm Keycloak не создаёт
   дефолтные LDAP-мапперы; без них федерация падает с ошибкой
   `User returned from LDAP has null username`.
@@ -752,7 +759,7 @@ authorization code + PKCE или confidential client с client credentials.
 TOKEN=$(curl -s -X POST \
   "$KC_URL/realms/$REALM/protocol/openid-connect/token" \
   -d client_id=iceberg -d grant_type=password \
-  -d username=tenant-member --data-urlencode 'password=tenant-member' \
+  -d username=platform-admin --data-urlencode 'password=platform-admin' \
   | jq -r .access_token)
 
 # payload токена: iss, azp=iceberg, aud содержит iceberg, groups
@@ -772,8 +779,12 @@ PY
 iss = http://<name>-keycloak.<IP>.nip.io:30080/realms/platform
 azp = iceberg
 aud = iceberg
-groups = ['tenant-member']
+groups = ['platform-admin']
 ```
+
+Для пользователя тенанта та же проверка даёт `groups = ['<tenant>-member']`
+(или `-admin`/`-consumer`); такого пользователя создаёт
+`user-onboarding-manager` из `PlatformUser`.
 
 `aud` может быть строкой (один audience) или массивом, если маппер добавляет
 несколько audience.
@@ -796,8 +807,9 @@ kubectl -n <name> logs deploy/<name>-oauth2-proxy --tail=50
 
 Полный сценарий входа (получить `_oauth2_proxy` cookie и увидеть
 `X-Auth-Request-*`) удобнее проходить в браузере: откройте
-`http://<name>-demo.<IP>.nip.io:30080/`, войдите пользователем каталога
-(пароль = логин), после возврата демо-сервис покажет заголовки запроса.
+`http://<name>-demo.<IP>.nip.io:30080/`, войдите учёткой каталога (встроенная
+`platform-admin`, пароль = логин, либо пользователь из `PlatformUser`), после
+возврата демо-сервис покажет заголовки запроса.
 
 ### APISIX gateway + OPA
 
@@ -822,7 +834,7 @@ kubectl -n <name> get ingress <name>-apisix
 TOKEN="$(curl -s -X POST \
   http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
-  -d username=tenant-member -d password=tenant-member | jq -r .access_token)"
+  -d username=platform-admin -d password=platform-admin | jq -r .access_token)"
 
 # APISIX внутри кластера
 kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
@@ -845,10 +857,11 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 |---|---|
 | без `Authorization` | `401` |
 | битый/просроченный токен | `401` |
-| `tenant-member`, `GET /v1/config` | `200` |
-| `tenant-member`, `POST` | `200/201` |
-| `tenant-consumer`, `GET` | `200` |
-| `tenant-consumer`, `POST` | `403` |
+| `platform-admin`, `GET /v1/config` | `200` |
+| `platform-admin`, `POST /v1/namespaces` | `200/201` |
+| `<tenant>-member`, `POST /v1/namespaces/<tenant>-public/tables` | `200/201` |
+| `<tenant>-consumer`, `GET /v1/config` | `200` |
+| `<tenant>-consumer`, `POST /v1/namespaces` | `403` |
 | валидный токен, `PROPFIND` | `403` |
 | `TRACE` | `405` от nginx |
 

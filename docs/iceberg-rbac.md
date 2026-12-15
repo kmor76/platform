@@ -4,6 +4,11 @@
 `tenant` и `tenant2`. Хардкода тенантов в политике нет: тенант выводится из
 суффикса JWT-группы, а namespace — из пути запроса.
 
+`tenant`/`tenant2` здесь — только примеры имён. Деплой `core` создаёт в LDAP
+лишь глобальную `platform-admin`; tenant-группы заводит
+`tenant-onboarding-manager`, пользователей и членства — `user-onboarding-manager`
+из манифестов `PlatformUser`.
+
 ![RBAC-модель Iceberg](iceberg-rbac.png)
 
 Векторная версия: [iceberg-rbac.svg](iceberg-rbac.svg).
