@@ -6,7 +6,14 @@ from typing import Any
 
 from .config import Config
 from .credentials import generate_password
-from .k8s_client import FINALIZER, MANAGED_BY, MANAGED_BY_VALUE, USER_LABEL
+from .k8s_client import (
+    API_VERSION,
+    CREDENTIALS_LABEL,
+    FINALIZER,
+    MANAGED_BY,
+    MANAGED_BY_VALUE,
+    USER_LABEL,
+)
 from .ldap_client import LdapClient
 from .models import PlatformUser, UserValidationError
 from .s3_client import S3Client
@@ -223,10 +230,10 @@ class Reconciler:
                 labels={
                     MANAGED_BY: MANAGED_BY_VALUE,
                     USER_LABEL: user.uid,
-                    "platform.gitflic.ru/credentials": "true",
+                    CREDENTIALS_LABEL: "true",
                 },
                 owner={
-                    "apiVersion": body.get("apiVersion", "platform.gitflic.ru/v1alpha1"),
+                    "apiVersion": body.get("apiVersion", API_VERSION),
                     "kind": body.get("kind", "PlatformUser"),
                     "name": user.name,
                     "uid": user.metadata_uid,

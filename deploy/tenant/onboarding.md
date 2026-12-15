@@ -331,7 +331,7 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
 1. Добавьте файл `deploy/users/users/<uid>.yaml`:
 
    ```yaml
-   apiVersion: platform.gitflic.ru/v1alpha1
+   apiVersion: platform.openlh.dev/v1alpha1
    kind: PlatformUser
    metadata:
      name: ivanov

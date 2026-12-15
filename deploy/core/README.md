@@ -324,6 +324,14 @@ grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
 > (SeaweedFS, Keycloak/PostgreSQL, LDAP, Iceberg PostgreSQL) не переносятся.
 > Для чистого перехода: удалить root-приложение и namespace, затем развернуть
 > заново (см. `DEPLOYMENT.md`, «Переход на 0.13.0»).
+>
+> **Миграция 0.16.0 → 0.17.0 (breaking, API-группа `PlatformUser`).**
+> Группа `platform.gitflic.ru` заменена на `platform.openlh.dev`: CRD
+> `platformusers.platform.openlh.dev`, ClusterRole с новым `apiGroups`,
+> финализатор и лейблы контроллера. Образ `user-onboarding-manager` —
+> `0.2.0`. Старый CRD ArgoCD не удалит (`Prune=false`), его нужно снести
+> вручную после синка — порядок в `deploy/users/README.md`,
+> «Миграция 0.16.0 → 0.17.0».
 
 ArgoCD сам синкает приложения; порядок обеспечивается sync-wave.
 
@@ -769,8 +777,8 @@ docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-ma
 docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2
 
 cd ../user-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.1 .
-docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.1
+docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0 .
+docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
@@ -785,7 +793,7 @@ CORE_NAMESPACE=core TENANT=onboardtest \
 
 Контроллер `core-user-onboarding-manager` (Deployment,
 `templates/user-onboarding-manager.yaml`) наблюдает за CRD
-`platformusers.platform.gitflic.ru` в namespace `<name>-users` и
+`platformusers.platform.openlh.dev` в namespace `<name>-users` и
 идемпотентно создаёт по ресурсу `PlatformUser`:
 
 1. LDAP-пользователя `uid=<uid>,ou=users,<LDAP_ROOT>`;

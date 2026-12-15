@@ -48,7 +48,7 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
 Пользователь описывается ресурсом `PlatformUser` в `deploy/users/`:
 
 ```yaml
-apiVersion: platform.gitflic.ru/v1alpha1
+apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
   name: ivanov

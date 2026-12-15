@@ -77,7 +77,11 @@ type: application
 # <name>-users (deploy/users). Создаёт LDAP-пользователя, IAM-пользователя
 # SeaweedFS с access key и Secret с обоими наборами кредов. Добавлена
 # IAM-группа <tenant>-admin (тот же S3-доступ, что у member).
-version: 0.16.0
+# 0.17.0 — breaking: API-группа PlatformUser переименована
+# platform.gitflic.ru -> platform.openlh.dev (CRD, RBAC, финализатор, лейблы,
+# контроллер user-onboarding-manager:0.2.0). Старый CRD нужно удалить вручную,
+# см. deploy/users/README.md, «Миграция 0.16.0 → 0.17.0».
+version: 0.17.0
 
 keywords:
   - argocd

@@ -16,7 +16,7 @@ metadata:
     app.kubernetes.io/part-of: core-umbrella
     # Не tenant: tenant-onboarding-manager не должен создавать для него
     # LDAP/S3/Iceberg-ресурсы.
-    platform.gitflic.ru/users: "true"
+    platform.openlh.dev/users: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 ---
@@ -45,7 +45,7 @@ metadata:
 rules:
   # Чтение PlatformUser и запись status/finalizers.
   - apiGroups:
-      - platform.gitflic.ru
+      - platform.openlh.dev
     resources:
       - platformusers
     verbs:
@@ -55,7 +55,7 @@ rules:
       - patch
       - update
   - apiGroups:
-      - platform.gitflic.ru
+      - platform.openlh.dev
     resources:
       - platformusers/status
     verbs:

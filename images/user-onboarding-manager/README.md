@@ -47,8 +47,8 @@
 
 ```bash
 cd images/user-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.1 .
-docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.1.1
+docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0 .
+docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

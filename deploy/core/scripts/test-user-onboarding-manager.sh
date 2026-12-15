@@ -50,7 +50,7 @@ kubectl -n "$CORE_NAMESPACE" get deployment "${CORE_NAMESPACE}-user-onboarding-m
 
 echo "== PlatformUser $UID -> $TENANT/$ROLE =="
 kubectl apply -f - <<EOF
-apiVersion: platform.gitflic.ru/v1alpha1
+apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
   name: $UID

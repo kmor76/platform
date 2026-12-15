@@ -974,6 +974,30 @@ namespace не удалён).
 
 ---
 
+## Переход на 0.17.0 (переименование API-группы PlatformUser)
+
+В 0.17.0 группа CRD `PlatformUser` переименована:
+`platform.gitflic.ru` → `platform.openlh.dev`. Это breaking change: старый CRD
+`platformusers.platform.gitflic.ru` не переименовывается и не удаляется
+ArgoCD автоматически (у него `Prune=false,Delete=false`).
+
+1. Собрать и опубликовать образ `user-onboarding-manager:0.2.0`.
+2. Синкнуть root-приложение: появится CRD
+   `platformusers.platform.openlh.dev`, RBAC на новую группу и Deployment на
+   новом образе.
+3. Удалить старый CRD (каскадно удалит старые `PlatformUser`):
+
+   ```bash
+   kubectl get platformusers.platform.gitflic.ru -A -o yaml > platformusers-backup.yaml
+   kubectl delete crd platformusers.platform.gitflic.ru
+   ```
+
+4. Синкнуть Application `<name>-users` — пользователи пересоздадутся в новой
+   группе, контроллер обновит Secret'ы.
+
+Подробный порядок и оговорки — `deploy/users/README.md`, «Миграция
+0.16.0 → 0.17.0».
+
 ## Устранение неполадок
 
 - **Метастор не поднимается (ImagePullBackOff)** — не создан Secret `regcred`

@@ -12,7 +12,7 @@ def _body(**spec_overrides):
     }
     spec.update(spec_overrides)
     return {
-        "apiVersion": "platform.gitflic.ru/v1alpha1",
+        "apiVersion": "platform.openlh.dev/v1alpha1",
         "kind": "PlatformUser",
         "metadata": {"name": "ivanov", "namespace": "core-users", "generation": 3},
         "spec": spec,

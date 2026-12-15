@@ -9,13 +9,15 @@ from kubernetes.client.exceptions import ApiException
 
 log = logging.getLogger(__name__)
 
-GROUP = "platform.gitflic.ru"
+GROUP = "platform.openlh.dev"
 VERSION = "v1alpha1"
 PLURAL = "platformusers"
-FINALIZER = "platform.gitflic.ru/user-onboarding"
+FINALIZER = f"{GROUP}/user-onboarding"
 MANAGED_BY = "app.kubernetes.io/managed-by"
 MANAGED_BY_VALUE = "user-onboarding-manager"
-USER_LABEL = "platform.gitflic.ru/user"
+USER_LABEL = f"{GROUP}/user"
+CREDENTIALS_LABEL = f"{GROUP}/credentials"
+API_VERSION = f"{GROUP}/{VERSION}"
 
 
 class K8sClient:

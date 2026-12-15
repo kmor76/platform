@@ -16,7 +16,7 @@
 2. Укажите `uid`, `displayName`, `email`, тенанты и роли:
 
    ```yaml
-   apiVersion: platform.gitflic.ru/v1alpha1
+   apiVersion: platform.openlh.dev/v1alpha1
    kind: PlatformUser
    metadata:
      name: ivanov
@@ -182,6 +182,41 @@ common:
 Если `platformCore` в values задан, а в `PlatformUser` — нет, контроллер
 пропустит ресурс с предупреждением в логе. В single-core режиме
 `platformCore` можно не задавать.
+
+## Миграция 0.16.0 → 0.17.0 (breaking): API-группа `platform.openlh.dev`
+
+В 0.17.0 группа `PlatformUser` переименована:
+`platform.gitflic.ru` → `platform.openlh.dev`. Kubernetes не умеет
+переименовывать CRD, поэтому в кластере останутся оба CRD, а старые
+`PlatformUser` станут «мёртвыми»: контроллер `0.2.0` смотрит только новую
+группу.
+
+Порядок перехода:
+
+1. Собрать и опубликовать `user-onboarding-manager:0.2.0` (см.
+   [`images/user-onboarding-manager/README.md`](../../images/user-onboarding-manager/README.md));
+   тег уже указан в `deploy/core/values.yaml`.
+2. Синкнуть core-umbrella — создастся CRD
+   `platformusers.platform.openlh.dev`, ClusterRole с `apiGroups:
+   platform.openlh.dev` и Deployment на новом образе.
+3. Сохранить и удалить старый CRD (его объекты удалятся каскадно):
+
+   ```bash
+   kubectl get platformusers.platform.gitflic.ru -A -o yaml > platformusers-backup.yaml
+   kubectl delete crd platformusers.platform.gitflic.ru
+   ```
+
+   > CRD помечен `Prune=false,Delete=false`, поэтому ArgoCD не удалит его сам.
+   > Удаление CRD обходит финализатор контроллера: `deletionPolicy` не
+   > выполняется — LDAP-учётки, IAM-ключи и Secret'ы `platform-user-*`
+   > остаются на месте.
+
+4. Синкнуть Application `<core>-users`: манифесты из `deploy/users/`
+   пересоздадут пользователей в новой группе, контроллер `0.2.0` выполнит
+   reconcile и обновит Secret'ы с лейблами `platform.openlh.dev/*`.
+
+Данные LDAP/S3 при этом не теряются: в git хранятся только декларации
+пользователей.
 
 ## Ограничения
 

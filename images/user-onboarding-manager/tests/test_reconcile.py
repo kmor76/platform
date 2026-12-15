@@ -132,7 +132,7 @@ def _config():
 
 def _body(**overrides):
     body = {
-        "apiVersion": "platform.gitflic.ru/v1alpha1",
+        "apiVersion": "platform.openlh.dev/v1alpha1",
         "kind": "PlatformUser",
         "metadata": {
             "name": "ivanov",

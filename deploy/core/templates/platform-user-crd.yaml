@@ -11,9 +11,9 @@ admin не мог выдать себе роль через свой namespace.
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  name: platformusers.platform.gitflic.ru
+  name: platformusers.platform.openlh.dev
   labels:
-    app.kubernetes.io/name: platformusers.platform.gitflic.ru
+    app.kubernetes.io/name: platformusers.platform.openlh.dev
     app.kubernetes.io/managed-by: {{ .Release.Name }}
     app.kubernetes.io/part-of: core-umbrella
   annotations:
@@ -22,7 +22,7 @@ metadata:
     # одного root-Application.
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  group: platform.gitflic.ru
+  group: platform.openlh.dev
   scope: Namespaced
   names:
     plural: platformusers

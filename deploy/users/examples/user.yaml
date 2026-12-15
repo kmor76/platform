@@ -6,7 +6,7 @@
 #
 # Если пароль должен задавать пользователь, используйте mode: external и
 # SealedSecret/SOPS с Secret, содержащим ключ LDAP_PASSWORD.
-apiVersion: platform.gitflic.ru/v1alpha1
+apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
   name: ivanov
