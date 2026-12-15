@@ -138,21 +138,77 @@ class LdapClient:
             for name, members in by_name.items():
                 if name in GLOBAL_GROUPS or not MANAGED_GROUP_RE.fullmatch(name):
                     continue
-                present = user_dn in members
-                if name in desired and not present:
-                    self._add_member(connection, name, user_dn)
-                    added.add(name)
-                elif name not in desired and present:
-                    # groupOfNames не допускает пустой member. Оставляем
-                    # технического участника, как это делает менеджер тенантов.
-                    if len(members) <= 1:
-                        self._add_member(connection, name, self._placeholder_dn())
-                    self._remove_member(connection, name, user_dn)
-                    removed.add(name)
+                self._sync_group_membership(
+                    connection,
+                    name,
+                    members,
+                    user_dn,
+                    name in desired,
+                    added,
+                    removed,
+                )
 
             return added, removed
         finally:
             connection.unbind()
+
+    def _sync_group_membership(
+        self,
+        connection: Connection,
+        name: str,
+        members: list[str],
+        user_dn: str,
+        wanted: bool,
+        added: set[str],
+        removed: set[str],
+    ) -> None:
+        """Добавляет/убирает пользователя и обслуживает технические заглушки.
+
+        groupOfNames не допускает пустую группу, поэтому у группы без
+        реальных участников остаётся cn=dummy. Старый placeholder cn=admin
+        (до 0.2.1) заменяется на dummy или удаляется.
+        """
+        placeholder = self._placeholder_dn()
+        legacy = self._legacy_placeholder_dn()
+        current = list(members)
+        present = user_dn in current
+        others = [
+            member
+            for member in current
+            if member not in {user_dn, placeholder, legacy}
+        ]
+
+        if wanted:
+            if not present:
+                self._add_member(connection, name, user_dn)
+                current.append(user_dn)
+                added.add(name)
+            # Реальный участник уже есть — заглушки не нужны.
+            for stub in (legacy, placeholder):
+                if stub in current:
+                    self._remove_member(connection, name, stub)
+                    current.remove(stub)
+            return
+
+        if present:
+            if not others and placeholder not in current:
+                self._add_member(connection, name, placeholder)
+                current.append(placeholder)
+            self._remove_member(connection, name, user_dn)
+            current.remove(user_dn)
+            removed.add(name)
+
+        if legacy in current:
+            if not others and placeholder not in current:
+                self._add_member(connection, name, placeholder)
+                current.append(placeholder)
+            self._remove_member(connection, name, legacy)
+            current.remove(legacy)
+
+        # Если в группе остались реальные пользователи, dummy не оставляем.
+        if placeholder in current and others:
+            self._remove_member(connection, name, placeholder)
+            current.remove(placeholder)
 
     def disable_user(self, uid: str) -> None:
         if self.dry_run:
@@ -321,4 +377,8 @@ class LdapClient:
         log.info("LDAP password updated: %s", dn)
 
     def _placeholder_dn(self) -> str:
+        return f"cn=dummy,{self.base_dn}"
+
+    def _legacy_placeholder_dn(self) -> str:
+        # До 0.2.1 tenant-группы создавались с cn=admin в member.
         return f"cn=admin,{self.base_dn}"

@@ -269,7 +269,7 @@ common:
     schedule: "*/5 * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.1.2"
+      tag: "0.1.3"
       pullPolicy: IfNotPresent
     # Селектор namespace'ов тенантов.
     labelSelector: "tenant.platform/tenant=true"
@@ -316,7 +316,7 @@ common:
     enabled: true
     image:
       repository: ghcr.io/kmor76/user-onboarding-manager
-      tag: "0.2.0"
+      tag: "0.2.1"
       pullPolicy: IfNotPresent
     # В multi-core стенде укажите common.name этого core (например, core или
     # core2). Тогда контроллер обрабатывает только PlatformUser с

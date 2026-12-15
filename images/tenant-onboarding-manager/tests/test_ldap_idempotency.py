@@ -34,7 +34,7 @@ def test_ldap_creates_missing_groups(mock_server, mock_connection):
     assert first_call.args[1] == ["groupOfNames"]
     assert first_call.args[2]["cn"] == "acme-admin"
     assert first_call.args[2]["member"] == [
-        "cn=admin,dc=platform,dc=local"
+        "cn=dummy,dc=platform,dc=local"
     ]
 
 

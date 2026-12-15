@@ -126,10 +126,52 @@ def test_memberships_add_remove_and_keep_placeholder():
         "platform-admin" in str(dn) or "platform-admin" in str(changes)
         for dn, changes in connection.modified
     )
-    # В tenant1-member пользователь был единственным: сначала placeholder.
+    # В tenant1-member пользователь был единственным: сначала dummy.
+    assert any(
+        "cn=dummy,dc=platform,dc=local" in str(changes)
+        for _, changes in connection.modified
+    )
+    # Старый placeholder cn=admin из tenant1-admin удалён.
     assert any(
         "cn=admin,dc=platform,dc=local" in str(changes)
         for _, changes in connection.modified
+    )
+
+
+def test_membership_replaces_legacy_admin_in_empty_group():
+    legacy_dn = "cn=admin,dc=platform,dc=local"
+    dummy_dn = "cn=dummy,dc=platform,dc=local"
+    connection = FakeConnection(
+        user_dn="uid=ivanov,ou=users,dc=platform,dc=local",
+        groups={"tenant1-consumer": [legacy_dn]},
+    )
+    client, connect = _client(connection)
+    with patch.object(client, "_connect", side_effect=connect):
+        added, removed = client.ensure_managed_memberships("ivanov", set())
+
+    assert added == set()
+    assert removed == set()
+    assert any(dummy_dn in str(changes) for _, changes in connection.modified)
+    assert any(legacy_dn in str(changes) for _, changes in connection.modified)
+
+
+def test_membership_removes_dummy_when_user_is_present():
+    user_dn = "uid=ivanov,ou=users,dc=platform,dc=local"
+    dummy_dn = "cn=dummy,dc=platform,dc=local"
+    connection = FakeConnection(
+        user_dn=user_dn,
+        groups={"tenant1-member": [user_dn, dummy_dn]},
+    )
+    client, connect = _client(connection)
+    with patch.object(client, "_connect", side_effect=connect):
+        added, removed = client.ensure_managed_memberships(
+            "ivanov", {"tenant1-member"}
+        )
+
+    assert added == set()
+    assert removed == set()
+    assert any(
+        dummy_dn in str(changes) for _, changes in connection.modified
     )
 
 

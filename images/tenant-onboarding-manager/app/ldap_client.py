@@ -105,4 +105,6 @@ class LdapClient:
         log.info("LDAP group created: %s", dn)
 
     def _placeholder_dn(self) -> str:
-        return f"cn=admin,{self.base_dn}"
+        # groupOfNames не допускает группу без member. Используем явную
+        # техническую заглушку, а не привилегированный cn=admin.
+        return f"cn=dummy,{self.base_dn}"
