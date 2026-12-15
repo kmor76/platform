@@ -114,11 +114,6 @@ metadata:
   annotations:
     # Стенд без TLS: не редиректим http -> https.
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
-    # ArgoCD ждёт у Ingress status.loadBalancer, но ingress-nginx здесь NodePort:
-    # внешний балансировщик статус не заполняет, и health навсегда остаётся
-    # Progressing — root-app не переходит к следующим sync-wave. Для Ingress это
-    # не признак проблем: доступность проверяется по Service/Deployment.
-    argocd.argoproj.io/ignore-healthcheck: "true"
     # Forward-auth: сессию проверяет oauth2-proxy (releaseName в
     # templates/oauth2-proxy-app.yaml, здесь — через core.prefixed).
     # auth-url — ВНУТРЕННИЙ subrequest nginx, поэтому он идёт напрямую в Service
