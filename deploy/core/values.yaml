@@ -12,7 +12,7 @@
 #   openldap            — каталог LDAP (openldap-stack-ha);
 #   keycloak-postgresql — PostgreSQL backend для Keycloak (groundhog2k/postgres);
 #   keycloak            — Identity Provider / SSO (keycloakx);
-#   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GitFlic);
+#   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GHCR);
 #   apisix              — gateway перед metastore с OPA-плагином;
 #   opa                 — OPA-сервер (raw-манифесты в templates/opa/);
 #   oauth2-proxy        — OIDC-gateway (forward-auth) для ingress-nginx;
@@ -78,16 +78,14 @@ common:
     # demoHost: core-demo.example.com
     # keycloakHost: core-keycloak.example.com
     # icebergHost: core-iceberg.example.com
-  # Secret dockerconfigjson для pull приватных образов из registry.gitflic.ru:
-  # tenant-onboarding-manager, user-onboarding-manager, singleuser-pyspark-iceberg
-  # (образы метастора и SeaweedFS публичные — им секрет не нужен).
-  # Создайте заранее в namespace:
+  # Dockerconfigjson-секрет для pull приватных образов. Все образы платформы
+  # публичные (GHCR, Docker Hub, quay.io), поэтому по умолчанию секрет не нужен:
+  # оставьте пустым. Задайте имя, если используете приватное зеркало, и создайте
+  # Secret заранее в namespace:
   #   kubectl -n <name> create secret docker-registry regcred \
-  #     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
-  # Используется чартами, которым нужен приватный образ: seaweedfs
-  # (global.imagePullSecrets) и Deployment'ами onboarding-контроллеров.
-  # Остальные чарты (openldap, keycloak, keycloak-postgresql) тянут публичные образы.
-  imagePullSecret: regcred
+  #     --docker-server=ghcr.io --docker-username=<login> --docker-password=<PAT>
+  # Используется Deployment'ами onboarding-контроллеров и JupyterHub.
+  imagePullSecret: ""
   # StorageClass для всех PVC (пусто -> дефолтная, e.g. local-path).
   # Проставляется во все PVC дочерних чартов.
   storageClass: ""
@@ -270,7 +268,7 @@ common:
     # Расписание CronJob. */5 * * * * — раз в 5 минут.
     schedule: "*/5 * * * *"
     image:
-      repository: registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager
+      repository: ghcr.io/kmor76/tenant-onboarding-manager
       tag: "0.1.2"
       pullPolicy: IfNotPresent
     # Селектор namespace'ов тенантов.
@@ -317,7 +315,7 @@ common:
   userOnboardingManager:
     enabled: true
     image:
-      repository: registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager
+      repository: ghcr.io/kmor76/user-onboarding-manager
       tag: "0.2.0"
       pullPolicy: IfNotPresent
     # В multi-core стенде укажите common.name этого core (например, core или

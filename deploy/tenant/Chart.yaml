@@ -37,7 +37,9 @@ type: application
 # 0.6.0 — feature: namespace получает лейбл tenant.platform/tenant=true для
 # tenant-onboarding-manager в core; опциональный common.platformCore добавляет
 # tenant.platform/core=<core-name> (multi-core).
-version: 0.6.0
+# 0.6.1 — singleuser-образ переехал в GHCR (ghcr.io/kmor76/singleuser-pyspark-iceberg);
+# образ публичный, поэтому common.imagePullSecret по умолчанию пуст.
+version: 0.6.1
 
 keywords:
   - argocd

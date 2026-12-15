@@ -38,9 +38,8 @@ global:
   # global.imageRegistry and global.imagePullSecrets are standard Helm conventions
   # shared across subcharts. See https://helm.sh/docs/chart_template_guide/subcharts_and_globals/
   imageRegistry: ""
-  imagePullSecrets:
-    # LOCAL: имя общее с onboarding-контроллерами (common.imagePullSecret).
-    - name: {{ .Values.common.imagePullSecret }}
+  # Образы SeaweedFS публичные — pull-секрет не нужен.
+  imagePullSecrets: []
   # All app-specific global values are namespaced under global.seaweedfs
   # to avoid polluting the shared global namespace when used as a subchart.
   seaweedfs:

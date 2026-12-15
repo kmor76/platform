@@ -208,15 +208,16 @@ APISIX. Оверлей накладывается поверх отрендер�
    `https://codecentric.github.io/helm-charts`,
    `https://groundhog2k.github.io/helm-charts`,
    `https://apache.github.io/apisix-helm-chart`.
-4. В namespace экземпляра (`<name>`) создан Secret `regcred` для pull
-   приватных образов onboarding-контроллеров и `singleuser` из
-   `registry.gitflic.ru` (образ метастора публичный — секрет ему не нужен):
+4. Все образы платформы **публичные** (GHCR, Docker Hub, quay.io), поэтому
+   pull-секрет не обязателен: `common.imagePullSecret` по умолчанию пуст.
+   Для приватного зеркала создайте Secret заранее в namespace `<name>`
+   и укажите его имя:
    ```bash
    kubectl create ns <name>
    kubectl -n <name> create secret docker-registry regcred \
-     --docker-server=registry.gitflic.ru \
-     --docker-username=<логин> \
-     --docker-password=<транспортный токен>
+     --docker-server=ghcr.io \
+     --docker-username=<login> \
+     --docker-password=<PAT>
    ```
    Имя секрета настраивается: `common.imagePullSecret`.
 5. В кластере установлен **ingress-nginx** — APISIX публикуется через него
@@ -770,16 +771,17 @@ kubectl -n <name> exec <name>-openldap-0 -- \
   При появлении NetworkPolicy разрешите egress только к OpenLDAP, SeaweedFS и
   Iceberg metastore.
 
-Сборка образа:
+Сборка образа (в CI это делает workflow `.github/workflows/images.yaml`,
+публикует в GHCR с тегами версии, `sha-<short>` и `latest`):
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2 .
-docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.2 .
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.2
 
 cd ../user-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0 .
-docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.0 .
+docker push ghcr.io/kmor76/user-onboarding-manager:0.2.0
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из

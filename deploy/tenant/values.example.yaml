@@ -29,7 +29,7 @@ common:
     enabled: true
     className: nginx
   storageClass: ""
-  imagePullSecret: regcred     # напр. regcred, если образы приватные
+  imagePullSecret: ""          # пусто: образы публичные (приватное зеркало — имя Secret)
 
   jupyterhub:
     # >32-символьная случайная hex-строка (openssl rand -hex 32).

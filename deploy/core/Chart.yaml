@@ -85,7 +85,11 @@ type: application
 # oci://ghcr.io/kmor76/charts/iceberg-metastore:0.1.0 и образ
 # ghcr.io/kmor76/iceberg-metastore-ci/iceberg-rest:1.12.0. Image pull
 # secret для метастора больше не нужен (образ публичный).
-version: 0.18.0
+# 0.19.0 — образы onboarding-контроллеров и singleuser переехали в GHCR;
+# все образы платформы публичные, поэтому common.imagePullSecret по умолчанию
+# пуст (нужен только для приватного зеркала), а seaweedfs больше не задаёт
+# global.imagePullSecrets.
+version: 0.19.0
 
 keywords:
   - argocd

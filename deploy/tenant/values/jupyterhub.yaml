@@ -506,7 +506,7 @@ singleuser:
     # базе k8s-singleuser-sample:4.3.5 — та же версия jupyterhub, что у hub,
     # плюс PySpark + Iceberg. При апгрейде чарта тег образа тоже нужно
     # пересобрать/поднять (иначе «Redirect loop detected»).
-    name: registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg
+    name: ghcr.io/kmor76/singleuser-pyspark-iceberg
     # 0.3.0 — добавлен Dremio AuthManager (authmgr-oauth2-runtime) для
     # авто-обновления JWT Keycloak: examples/iceberg-rest-jwt-authmgr.ipynb.
     tag: "0.3.0"

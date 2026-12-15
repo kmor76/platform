@@ -72,11 +72,15 @@ images/singleuser-pyspark-iceberg/
 
 ## Сборка и публикация
 
+Образ собирается и публикуется workflow
+[`.github/workflows/images.yaml`](../../.github/workflows/images.yaml)
+(как и остальные образы платформы). Вручную:
+
 ```bash
 cd images/singleuser-pyspark-iceberg
-docker build -t registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.3.0 .
-docker login registry.gitflic.ru            # понадобятся креды (см. ниже)
-docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.3.0
+docker build -t ghcr.io/kmor76/singleuser-pyspark-iceberg:0.3.0 .
+docker login ghcr.io -u <github-логин>       # PAT со scope write:packages
+docker push ghcr.io/kmor76/singleuser-pyspark-iceberg:0.3.0
 ```
 
 > Реестр и имя образа должны совпадать с `singleuser.image.name` в
@@ -86,18 +90,17 @@ docker push registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-icebe
 Проверить образ локально до пуша:
 
 ```bash
-docker run --rm -it registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg:0.3.0 \
+docker run --rm -it ghcr.io/kmor76/singleuser-pyspark-iceberg:0.3.0 \
   python3 -c "import pyspark, pyiceberg; print(pyspark.__version__, pyiceberg.__version__)"
 ```
 
-### Креды реестра
+### Доступ к реестру
 
-Образ публикуется в GitFlic registry
-(`registry.gitflic.ru/project/kmor76/platform/singleuser-pyspark-iceberg`). Креды не лежат в
-репозитории. При первой публикации запросите их у владельца реестра и выполните
-`docker login registry.gitflic.ru` (или настройте `imagePullSecret` в кластере,
-если образ приватный — см. `common.imagePullSecret` в
-`deploy/tenant/values.<name>.local.yaml`).
+Пакет `ghcr.io/kmor76/singleuser-pyspark-iceberg` **публичный**, поэтому кластер
+тянет его без `imagePullSecret`. Для публикации нужен PAT GitHub со scope
+`write:packages` (`docker login ghcr.io -u <логин>`) — либо используйте CI,
+где достаточно `GITHUB_TOKEN`. Если образ зеркалируется в приватный реестр,
+задайте `common.imagePullSecret` (см. `deploy/tenant/values.<name>.local.yaml`).
 
 ## Использование в ноутбуке
 

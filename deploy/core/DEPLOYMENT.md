@@ -40,9 +40,8 @@
 - **ingress-nginx** уже установлен в кластере (APISIX публикуется через него;
   umbrella-чарт контроллер не разворачивает). В этом кластере его Service
   доступен по NodePort `80:30080`.
-- Логин `kmor76` и транспортный токен для `registry.gitflic.ru` — нужны только
-  для pull образов onboarding-контроллеров и `singleuser` (см. Шаг 2). OCI-чарт
-  и образ метастора лежат в публичном GHCR, креды для них не требуются.
+- Все образы платформы публичные (GHCR), поэтому реестровые креды для pull не
+  нужны; `regcred` требуется только для приватного зеркала (см. Шаг 2).
 
 ---
 
@@ -175,21 +174,24 @@ argocd repo add https://apache.github.io/apisix-helm-chart --type helm --name ap
 
 ---
 
-## Шаг 2. Создать Secret `regcred` для pull приватных образов
+## Шаг 2. (Необязательно) Secret для приватного зеркала
 
-Образ метастора (`ghcr.io/kmor76/iceberg-metastore-ci/iceberg-rest:1.12.0`)
-публичный и секрета не требует. Приватными пока остаются образы
-`tenant-onboarding-manager`, `user-onboarding-manager` и `singleuser-pyspark-iceberg`
-в `registry.gitflic.ru`. Создайте для них dockerconfigjson-секрет **в целевом
-namespace** — он равен `common.name` (для одного экземпляра удобно `core`, для
-второго `core2`):
+Все образы платформы — `tenant-onboarding-manager`, `user-onboarding-manager`,
+`singleuser-pyspark-iceberg`, `iceberg-rest`, а также образы SeaweedFS,
+Keycloak, PostgreSQL и APISIX — публичные. Поэтому `regcred` не нужен:
+`common.imagePullSecret` по умолчанию пуст (`""`), и секрет не создаётся.
+
+Если образы тянутся из приватного зеркала (или ghcr.io закрыт сетевой
+политикой), создайте dockerconfigjson-секрет **в целевом namespace** — он равен
+`common.name` (для одного экземпляра удобно `core`, для второго `core2`) — и
+задайте его имя в `common.imagePullSecret`:
 
 ```bash
 kubectl create ns <name>
 kubectl -n <name> create secret docker-registry regcred \
-  --docker-server=registry.gitflic.ru \
+  --docker-server=ghcr.io \
   --docker-username=<логин> \
-  --docker-password=<транспортный токен>
+  --docker-password=<PAT с read:packages>
 ```
 
 Имя секрета настраивается через `common.imagePullSecret` (по умолчанию `regcred`).

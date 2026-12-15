@@ -15,7 +15,7 @@ common:
     enabled: true
     className: nginx
   storageClass: ""
-  imagePullSecret: regcred
+  imagePullSecret: ""
   jupyterhub:
     proxySecretToken: 6177696a5739af550ca3574ede3682e6a60e7e3e20c58fc7e8f4065a8fff36d7
 

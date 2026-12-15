@@ -45,14 +45,21 @@
 
 ## Сборка и публикация
 
+Образ собирается и публикуется workflow
+[`.github/workflows/images.yaml`](../../.github/workflows/images.yaml) при
+изменениях в `images/**` (теги: версия, `sha-<short>`, `latest`).
+Вручную:
+
 ```bash
 cd images/user-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0 .
-docker push registry.gitflic.ru/project/kmor76/platform/user-onboarding-manager:0.2.0
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.0 .
+docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
+docker push ghcr.io/kmor76/user-onboarding-manager:0.2.0
 ```
 
 Тег указывается в `deploy/core/values.yaml` →
-`common.userOnboardingManager.image.tag`.
+`common.userOnboardingManager.image.tag` (при смене версии обновите также
+`version` в матрице workflow).
 
 ## Тесты
 

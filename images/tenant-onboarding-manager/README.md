@@ -48,14 +48,21 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 ## Сборка и публикация
 
+Образ собирается и публикуется workflow
+[`.github/workflows/images.yaml`](../../.github/workflows/images.yaml) при
+изменениях в `images/**` (теги: версия, `sha-<short>`, `latest`).
+Вручную:
+
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2 .
-docker push registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager:0.1.2
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.2 .
+docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.2
 ```
 
 Тег указывается в `deploy/core/values.yaml` →
-`common.tenantOnboardingManager.image.tag`.
+`common.tenantOnboardingManager.image.tag` (при смене версии обновите также
+`version` в матрице workflow).
 
 ## Тесты
 

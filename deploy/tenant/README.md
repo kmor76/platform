@@ -176,19 +176,19 @@ Role/RoleBinding `<name>-spark-driver` в рамках namespace) и включ�
    ```bash
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
    ```
-3. **(Обязательно при приватных образах)** в namespace экземпляра создан
-   imagePullSecret, имя задаётся через `common.imagePullSecret` (в
-   `values.<name>.local.yaml` — `regcred`), например:
+3. **(Только для приватного зеркала)** в namespace экземпляра создан
+   imagePullSecret; имя задаётся через `common.imagePullSecret` (по умолчанию
+   пусто — образы публичные). Пример:
    ```bash
    kubectl -n <name> create secret docker-registry regcred \
-     --docker-server=registry.gitflic.ru --docker-username=<login> --docker-password=<token>
+     --docker-server=ghcr.io --docker-username=<login> --docker-password=<PAT>
    ```
 
-   > Сделайте это **до первого синка**. Шаблон `imagePullSecrets` ссылается на
-   > секрет по имени, но не создаёт его: без `regcred` hook
-   > `hook-image-puller` (sync-wave -5) не может скачать singleuser-образ,
-   > падает в `Init:ImagePullBackOff`, и `Application <name>-jupyterhub`
-   > навсегда остаётся `OutOfSync/Missing` с сообщением
+   > Если секрет нужен, создайте его **до первого синка**: шаблон
+   > `imagePullSecrets` ссылается на секрет по имени, но не создаёт его. Без
+   > него hook `hook-image-puller` (sync-wave -5) не скачает singleuser-образ,
+   > упадёт в `Init:ImagePullBackOff`, и `Application <name>-jupyterhub`
+   > останется `OutOfSync/Missing` с сообщением
    > `waiting for completion of hook apps/DaemonSet/<name>-jupyterhub-hook-image-puller`.
    > Лечение постфактум: создать секрет и удалить поды-puller
    > (`kubectl -n <name> delete pod -l component=image-puller`), ArgoCD сам

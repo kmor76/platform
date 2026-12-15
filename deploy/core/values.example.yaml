@@ -27,7 +27,9 @@ common:
     # keycloakHost: core-keycloak.example.com
     # icebergHost: core-iceberg.example.com
 
-  imagePullSecret: regcred
+  # Образы платформы публичные — pull-секрет не нужен. Задайте имя (например
+  # regcred), только если используете приватное зеркало.
+  imagePullSecret: ""
   storageClass: ""
 
   # --- S3-совместимое хранилище SeaweedFS (читают SeaweedFS и Iceberg) -------
@@ -131,7 +133,7 @@ common:
     enabled: true
     schedule: "*/5 * * * *"
     image:
-      repository: registry.gitflic.ru/project/kmor76/platform/tenant-onboarding-manager
+      repository: ghcr.io/kmor76/tenant-onboarding-manager
       tag: "0.1.2"
       pullPolicy: IfNotPresent
     labelSelector: "tenant.platform/tenant=true"

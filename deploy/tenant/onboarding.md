@@ -106,23 +106,24 @@ helm template <tenant> deploy/tenant \
   -f deploy/tenant/values.<tenant>.local.yaml > /tmp/<tenant>.yaml
 ```
 
-## Шаг 2. Создать namespace и imagePullSecret
+## Шаг 2. Создать namespace (и imagePullSecret при приватном зеркале)
 
-Tenant-чарт создаёт namespace сам, но `regcred` должен существовать **до**
-первого запуска pod'ов JupyterHub. Поэтому namespace и секрет удобнее создать
-заранее:
+Tenant-чарт создаёт namespace сам, но если образы тянутся из приватного
+реестра, `regcred` должен существовать **до** первого запуска pod'ов JupyterHub.
+Поэтому namespace и секрет удобнее создать заранее:
 
 ```bash
 kubectl create namespace <tenant> \
   --dry-run=client -o yaml | kubectl apply -f -
 
+# Только для приватного зеркала (образы платформы публичные в GHCR):
 kubectl -n <tenant> create secret docker-registry regcred \
-  --docker-server=registry.gitflic.ru \
+  --docker-server=ghcr.io \
   --docker-username=<login> \
-  --docker-password=<password>
+  --docker-password=<PAT>
 ```
 
-Если образы публичные, `common.imagePullSecret` можно оставить пустым.
+По умолчанию `common.imagePullSecret` пуст — секрет не нужен.
 
 ## Шаг 3. Развернуть tenant-чарт
 
