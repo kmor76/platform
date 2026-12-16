@@ -1,16 +1,21 @@
 # GitOps-онбординг пользователей
 
-Каталог — источник истины для пользователей платформы. ArgoCD Application
-`<core>-users` синкает его в namespace `<core>-users`; контроллер
-`user-onboarding-manager` превращает `PlatformUser` в LDAP-учётку,
-членства в группах тенантов, S3 IAM-пользователя и Secret с кредами.
+Источник истины для пользователей платформы — оверлей инстанса core:
+`live/<core>/users/`. ArgoCD Application `<core>-users` синкает этот каталог
+в namespace `<core>-users`; контроллер `user-onboarding-manager` превращает
+`PlatformUser` в LDAP-учётку, членства в группах тенантов, S3 IAM-пользователя
+и Secret с кредами.
+
+Этот каталог (`deploy/users/`) не синкается: здесь только инструкция и
+`examples/user.yaml`. Манифесты конкретного core лежат в `live/<core>/users/`
+вместе с его `values.local.yaml`.
 
 ## Как добавить пользователя
 
-1. Скопируйте пример:
+1. Скопируйте пример в папку нужного core:
 
    ```bash
-   cp deploy/users/examples/user.yaml deploy/users/users/ivanov.yaml
+   cp deploy/users/examples/user.yaml live/core/users/ivanov.yaml
    ```
 
 2. Укажите `uid`, `displayName`, `email`, тенанты и роли:
@@ -34,12 +39,12 @@
      deletionPolicy: Disable
    ```
 
-3. Добавьте файл в `deploy/users/kustomization.yaml`:
+3. Добавьте файл в `live/<core>/users/kustomization.yaml`:
 
    ```yaml
    resources:
-     - platform-users-info.yaml
-     - users/ivanov.yaml
+     - kmor.yaml
+     - ivanov.yaml
    ```
 
 4. Откройте PR. После merge ArgoCD применит ресурс, контроллер выполнит
@@ -161,17 +166,15 @@ kubectl -n <core> logs deploy/<core>-user-onboarding-manager
 
 ## Multi-core
 
-В стенде с несколькими `core` (`core`, `core2`, ...) каждый контроллер
-смотрит только свой namespace `<core>-users`, но ArgoCD может применить один
-и тот же `deploy/users` в оба namespace. Чтобы пользователя обработал ровно
-один core, задайте:
+В стенде с несколькими `core` (`core`, `core2`, ...) у каждого своя папка
+пользователей — `live/core/users/`, `live/core2/users/`, ... Application
+`<core>-users` по умолчанию синкает `live/<common.name>/users` в свой
+namespace `<core>-users`. Поэтому пользователь попадает ровно в один core,
+и `spec.platformCore` задавать не нужно.
 
-```yaml
-spec:
-  platformCore: core
-```
-
-и в values соответствующего core:
+Если же несколько core намеренно смотрят в один общий каталог (явный
+`common.userOnboardingManager.users.path`, например `shared/users` с
+kustomization.yaml), верните фильтр: задайте в values соответствующего core
 
 ```yaml
 common:
@@ -179,9 +182,15 @@ common:
     platformCore: core
 ```
 
+и в каждом `PlatformUser`:
+
+```yaml
+spec:
+  platformCore: core
+```
+
 Если `platformCore` в values задан, а в `PlatformUser` — нет, контроллер
-пропустит ресурс с предупреждением в логе. В single-core режиме
-`platformCore` можно не задавать.
+пропустит ресурс с предупреждением в логе.
 
 ## Миграция 0.16.0 → 0.17.0 (breaking): API-группа `platform.openlh.dev`
 
@@ -211,7 +220,7 @@ common:
    > выполняется — LDAP-учётки, IAM-ключи и Secret'ы `platform-user-*`
    > остаются на месте.
 
-4. Синкнуть Application `<core>-users`: манифесты из `deploy/users/`
+4. Синкнуть Application `<core>-users`: манифесты из `live/<core>/users/`
    пересоздадут пользователей в новой группе, контроллер `0.2.0` выполнит
    reconcile и обновит Secret'ы с лейблами `platform.openlh.dev/*`.
 

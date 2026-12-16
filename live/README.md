@@ -7,7 +7,10 @@
 ```
 live/
 ├── core/
-│   └── values.local.yaml      # инстанс core  (namespace/хосты core)
+│   ├── values.local.yaml      # инстанс core  (namespace/хосты core)
+│   └── users/                 # PlatformUser этого core
+│       ├── kustomization.yaml
+│       └── kmor.yaml
 └── tenant/
     └── values.local.yaml      # инстанс tenant (namespace/хост tenant)
 ```
@@ -20,6 +23,11 @@ live/
   однозначно идентифицирует инстанс в кластере.
 - **Один файл на инстанс** — `values.local.yaml`. Остальные файлы
   (`values.yaml`, `values/<chart>.yaml`) — общие для чарта и лежат в `deploy/`.
+- **Пользователи core — в его папке.** `live/<core>/users/` — kustomize-каталог
+  с `PlatformUser`; Application `<core>-users` синкает его в namespace
+  `<core>-users` (см. `deploy/users/README.md`). У tenant такой папки нет:
+  пользователи заводятся в core, а членство в тенантах задаётся в
+  `spec.memberships`.
 - **Секреты — в этих же файлах.** Dev-стенд коммитится в git вместе с
   секретами (S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak, токены). Для
   реального контура так делать нельзя: используйте отдельный приватный
@@ -71,14 +79,23 @@ argocd app create core-umbrella \
 ## Как добавить ещё один инстанс
 
 ```bash
-mkdir live/core2
+mkdir -p live/core2/users
 cp live/core/values.local.yaml live/core2/values.local.yaml
 $EDITOR live/core2/values.local.yaml
 #   common.name: core2
 #   common.domain: <свой домен/IP>.nip.io
 #   секреты: свои (не переиспользуйте пароли и ключи первого инстанса)
 
+# Папка PlatformUser нового core. Пустой kustomization допустим: Application
+# <core2>-users синкается без ресурсов, пока пользователей нет.
+cat > live/core2/users/kustomization.yaml <<'EOF'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: []
+EOF
+
 helm template deploy/core -f live/core2/values.local.yaml > /dev/null
+kubectl kustomize live/core2/users > /dev/null
 
 argocd app create core2-umbrella \
   --repo git@github.com:kmor76/platform.git \
@@ -95,6 +112,10 @@ argocd app create core2-umbrella \
 Второй tenant дополнительно привязывается к core через `common.platformCore`
 (см. `deploy/tenant/values.yaml`).
 
+`common.userOnboardingManager.users.path` оставьте пустым: Application
+`<core2>-users` сам возьмёт `live/core2/users`. Явный путь нужен только если
+несколько core синкают один общий каталог пользователей.
+
 ## Что где менять
 
 | Задача | Файл |
@@ -103,6 +124,7 @@ argocd app create core2-umbrella \
 | Явные хосты (если есть настоящий DNS) | `live/<имя>/values.local.yaml` → `common.hosts.*` |
 | Секреты S3 / PostgreSQL / LDAP / Keycloak | `live/<имя>/values.local.yaml` → `common.*` |
 | Оверлеи дочерних чартов | `live/<имя>/values.local.yaml` → `<app>.values` |
+| Пользователи core (`PlatformUser`) | `live/<имя>/users/<uid>.yaml` + `live/<имя>/users/kustomization.yaml` |
 | Общие для всех инстансов values чарта | `deploy/core/values.yaml`, `deploy/core/values/<chart>.yaml` |
 | Версии чартов, releaseName, syncPolicy | `deploy/core/templates/<chart>-app.yaml` |
 

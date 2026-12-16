@@ -118,8 +118,8 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/templates/tenant-onboarding-manager.yaml` | CronJob/SA/ClusterRole/Secret/ConfigMap онбординга tenant'ов |
 | `core/templates/platform-user-crd.yaml` | CRD `PlatformUser` для GitOps-онбординга пользователей |
 | `core/templates/user-onboarding-manager.yaml` | Deployment/RBAC/Secret контроллера пользователей |
-| `core/templates/users-app.yaml` | Application `<name>-users` (источник — `deploy/users`) |
-| `users/` | манифесты `PlatformUser`; см. `users/README.md` |
+| `core/templates/users-app.yaml` | Application `<name>-users` (источник — `live/<name>/users`) |
+| `users/` | инструкция и пример `PlatformUser`; манифесты инстанса — `live/<name>/users/` (см. `users/README.md`) |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется несколькими чартами — определено один
