@@ -89,9 +89,7 @@ deploy/core/
 │   ├── keycloak.yaml              # values чарта keycloakx
 │   ├── oauth2-proxy.yaml          # values чарта oauth2-proxy (OIDC-gateway)
 │   └── apisix.yaml                # values чарта apisix (gateway + OPA-плагин)
-├── values.example.yaml            # пример оверлея с реальными значениями
-├── values.local.yaml              # оверлей экземпляра core (в git)
-├── values.<name>.local.yaml       # оверлеи доп. экземпляров (в git)
+├── values.example.yaml            # шаблон оверлея инстанса (см. live/)
 ├── files/
 │   ├── openldap/
 │   │   └── directory.ldif         # каталог: ou=users/ou=groups + platform-admin (tpl, шаблон)
@@ -120,6 +118,9 @@ deploy/core/
     └── demo/
         └── gateway-demo.yaml      # демо-сервис за OIDC-gateway (raw-манифесты)
 ```
+
+Оверлеи конкретных инстансов лежат **вне чарта** — `live/<name>/values.local.yaml`
+(папка = `common.name`), см. `live/README.md`.
 
 Служебные скрипты (в `scripts/`): `sync-child-values.sh` сверяет наш values-файл
 с upstream-дефолтами, `gen-cookie-secret.sh` генерирует `cookieSecret` для
@@ -180,8 +181,9 @@ oauth2-proxy в требуемом формате (32 байта base64url),
 
 ### Оверлеи и секреты
 
-Секреты в git не хранятся: в файлах `values/*.yaml` стоят плейсхолдеры
-`CHANGE_ME`, реальные значения задаются в `values.local.yaml` через оверлеи
+В общих файлах чарта (`values.yaml`, `values/*.yaml`) секретов нет: там стоят
+плейсхолдеры `CHANGE_ME`. Реальные значения задаются в
+`live/<name>/values.local.yaml` (dev-стенд коммитится в git) через оверлеи
 `icebergMetastore.values`, `seaweedfs.values`, `openldap.values`,
 `keycloakPostgresql.values` и `keycloak.values` (структура — как у дочернего
 чарта), а также `gateway.values` для oauth2-proxy и `apisix.values` для
@@ -226,17 +228,17 @@ APISIX. Оверлей накладывается поверх отрендер�
 ## Установка
 
 ```bash
-# 1. Оверлей с реальными значениями (НЕ коммитить)
-cp deploy/core/values.example.yaml deploy/core/values.local.yaml
-$EDITOR deploy/core/values.local.yaml   # common.name/domain, s3 ключи, pg-пароль
+# 1. Оверлей инстанса (папка = common.name; dev-стенд коммитится в git)
+cp deploy/core/values.example.yaml live/core/values.local.yaml
+$EDITOR live/core/values.local.yaml   # common.name/domain, s3 ключи, pg-пароль
 
 # 2. Проверка
 helm lint deploy/core
-helm template deploy/core -f deploy/core/values.local.yaml
+helm template deploy/core -f live/core/values.local.yaml
 
 # 3. Применить (создаст Namespace, AppProject, Application'ы, OPA и демо-сервис
 #    при включённых common.apisix.enabled / common.gateway.enabled)
-helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 ```
 
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
@@ -255,7 +257,7 @@ argocd app create core-umbrella \
   --path deploy/core --revision master \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
-  --values-literal-file deploy/core/values.local.yaml
+  --values-literal-file live/core/values.local.yaml
 
 # core2-umbrella из ветки feat/... -> namespace core2   (common.name: core2)
 argocd app create core2-umbrella \
@@ -263,23 +265,24 @@ argocd app create core2-umbrella \
   --path deploy/core --revision feat/my-branch \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
-  --values-literal-file deploy/core/values.core2.local.yaml
+  --values-literal-file live/core2/values.local.yaml
 ```
 
-`common.name` задаётся **в файле** values (`values.core2.local.yaml`), а не
+`common.name` задаётся **в файле** values (`live/core2/values.local.yaml`), а не
 флагом `--helm-set`: root-приложение получает его через `valuesObject`, и
 значения файла и флага не расходятся.
 
-`values.<name>.local.yaml` — тот же формат, что `values.local.yaml`, но с
-другим `common.name`. **Требование:** ветка, указанная в `--revision`, должна
-содержать уже переработанный чарт (`common.name`); иначе она отрендерит
-старые жёсткие имена и столкнётся с первым экземпляром.
+`live/<name>/values.local.yaml` — тот же формат, что
+`live/core/values.local.yaml`, но с другим `common.name`. **Требование:**
+ветка, указанная в `--revision`, должна содержать уже переработанный чарт
+(`common.name`); иначе она отрендерит старые жёсткие имена и столкнётся с
+первым экземпляром.
 
 Проверка изоляции двух экземпляров без кластера:
 
 ```bash
-helm template a deploy/core -f values.local.yaml  > /tmp/a.yaml
-helm template b deploy/core -f values.core2.local.yaml > /tmp/b.yaml
+helm template a deploy/core -f live/core/values.local.yaml  > /tmp/a.yaml
+helm template b deploy/core -f live/core2/values.local.yaml > /tmp/b.yaml
 # имена Application/Namespace/хостов не должны пересекаться
 grep -E '^  (name|namespace): ' /tmp/a.yaml | sort -u
 grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
@@ -287,8 +290,9 @@ grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
 
 > **`valuesObject` root-приложения — снимок.** ArgoCD хранит переданные при
 > создании значения в `spec.source.helm.valuesObject`; правки
-> `values.local.yaml` на диске туда не попадают. После изменения файла (в том
-> числе при включении `common.gateway.enabled`) обновите root-приложение:
+> `live/<name>/values.local.yaml` на диске туда не попадают. После изменения
+> файла (в том числе при включении `common.gateway.enabled`) обновите
+> root-приложение:
 > `argocd app set core-umbrella --values-literal-file ...` — см. `DEPLOYMENT.md`,
 > «Обновить значения root-приложения».
 
@@ -305,14 +309,15 @@ grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
 > `common.seaweedfsStorage.*` и `icebergMetastore.image.*` удалены. Пароль
 > PostgreSQL теперь задаётся как `icebergMetastore.values.catalog.jdbc.password`,
 > размеры PVC SeaweedFS — в `values/seaweedfs.yaml`, образ — в
-> `values/iceberg-metastore.yaml`. Старые ключи в `values.local.yaml`
-> игнорируются, их нужно перенести.
+> `values/iceberg-metastore.yaml`. Старые ключи в
+> `live/<name>/values.local.yaml` игнорируются, их нужно перенести.
 >
 > **Миграция 0.2.0 → 0.3.0.** Ключи `icebergMetastore.{repoURL,chart,
 > targetRevision,releaseName}`, `seaweedfs.{...}` и блок `syncPolicy` удалены
 > из `values.yaml` — они перенесены в `templates/*-app.yaml`. Если вы
-> переопределяли версию чарта или syncPolicy через `values.local.yaml`,
-> правьте теперь манифесты соответствующих `Application`.
+> переопределяли версию чарта или syncPolicy через
+> `live/<name>/values.local.yaml`, правьте теперь манифесты соответствующих
+> `Application`.
 >
 > **Миграция 0.12.0 → 0.13.0 (breaking, multi-instance).**
 > `common.namespace` и `common.project` заменены на `common.name`;
@@ -553,7 +558,7 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
 | `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
 | `common.apisix.opa.image.*` | образ OPA-сервера |
-| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `true`; выключить — `false` в `values.local.yaml`) |
+| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `true`; выключить — `false` в `live/<name>/values.local.yaml`) |
 | `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.domain` и `common.keycloak.realm` |
 | `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний Service `<name>-keycloak-http` |
 | `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |

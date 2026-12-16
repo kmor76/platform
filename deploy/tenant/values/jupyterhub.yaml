@@ -17,7 +17,7 @@
 #
 # Секретов в файле нет: proxy.secretToken берётся из
 # common.jupyterhub.proxySecretToken (значение задаётся оверлеем
-# values.<name>.local.yaml, см. values.example.yaml).
+# live/<name>/values.local.yaml, см. values.example.yaml).
 #
 # Обновление до новой версии чарта:
 #   deploy/tenant/scripts/sync-child-values.sh jupyterhub <version>

@@ -4,7 +4,7 @@
 # Запуск (после рендера Helm, потому что iceberg.rego содержит tpl-выражения):
 #
 #   helm template core-umbrella deploy/core \
-#     -f deploy/core/values.local.yaml --show-only templates/opa/opa.yaml \
+#     -f live/core/values.local.yaml --show-only templates/opa/opa.yaml \
 #     | python3 -c 'import sys,yaml; print(yaml.safe_load(sys.stdin)["data"]["iceberg.rego"])' \
 #     > /tmp/iceberg.rego
 #   opa test /tmp/iceberg.rego deploy/core/files/opa/iceberg_test.rego -v

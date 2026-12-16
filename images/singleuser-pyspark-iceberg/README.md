@@ -100,7 +100,7 @@ docker run --rm -it ghcr.io/kmor76/singleuser-pyspark-iceberg:0.3.0 \
 тянет его без `imagePullSecret`. Для публикации нужен PAT GitHub со scope
 `write:packages` (`docker login ghcr.io -u <логин>`) — либо используйте CI,
 где достаточно `GITHUB_TOKEN`. Если образ зеркалируется в приватный реестр,
-задайте `common.imagePullSecret` (см. `deploy/tenant/values.<name>.local.yaml`).
+задайте `common.imagePullSecret` (см. `live/<name>/values.local.yaml`).
 
 ## Использование в ноутбуке
 

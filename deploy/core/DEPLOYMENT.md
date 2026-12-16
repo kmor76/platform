@@ -79,7 +79,7 @@ alias argocd='docker run --rm -it \
 > - `-v "$PWD:/work"` + `-w /work` — монтирует корень проекта (docker должен
 >   запускаться из корня репозитория) и делает его рабочей директорией. Благодаря
 >   этому можно передавать локальные файлы (`--values-literal-file
->   /work/deploy/core/values.local.yaml`) и использовать относительные пути
+>   /work/live/core/values.local.yaml`) и использовать относительные пути
 >   внутри контейнера.
 
 > Если Docker не может скачать образ (ошибка вроде
@@ -206,8 +206,8 @@ kubectl -n <name> create secret docker-registry regcred \
 Скопируйте пример и заполните реальными значениями:
 
 ```bash
-cp deploy/core/values.example.yaml deploy/core/values.local.yaml
-$EDITOR deploy/core/values.local.yaml
+cp deploy/core/values.example.yaml live/core/values.local.yaml
+$EDITOR live/core/values.local.yaml
 ```
 
 Здесь заполняется секретное: `common.s3.accessKey`, `common.s3.secretKey`
@@ -217,7 +217,7 @@ $EDITOR deploy/core/values.local.yaml
 / `cookieSecret` (см. «OIDC-gateway» ниже).
 
 Gateway по умолчанию выключен (`common.gateway.enabled: false` в файле чарта):
-без реальных хостов и секретов публиковать нечего. В `values.local.yaml`
+без реальных хостов и секретов публиковать нечего. В `live/core/values.local.yaml`
 включите его (`enabled: true`) и заполните:
 
 - `common.name` — имя экземпляра: namespace, имя AppProject и префикс имён
@@ -245,7 +245,7 @@ APISIX перед `iceberg-metastore` включён по умолчанию
 (`common.apisix.enabled: true`), но публикация через ingress-nginx — нет:
 Ingress без реального хоста бессмысленен. Хост вычисляется из `common.domain`
 как `<name>-iceberg.<domain>` (или `common.hosts.icebergHost`). В
-`values.local.yaml` задайте:
+`live/core/values.local.yaml` задайте:
 
 - `common.domain` — домен публичных хостов, например `<IP-ноды>.nip.io`
   (тогда APISIX будет на `<name>-iceberg.<IP-ноды>.nip.io`);
@@ -301,10 +301,11 @@ Ingress без реального хоста бессмысленен. Хост 
 - `deploy/core/templates/demo/gateway-demo.yaml` — демо-сервис за gateway
   (raw Deployment/Service/Ingress).
 
-> **Важно:** `values.local.yaml` содержит секреты dev-стенда и **хранится в
-> git** (как и `values.<name>.local.yaml`): root-приложению он нужен
-> постоянно. Для реального стенда секреты держите вне git (Sealed Secrets,
-> External Secrets, отдельный приватный репозиторий).
+> **Важно:** `live/<name>/values.local.yaml` содержит секреты dev-стенда и
+> **хранится в git**: root-приложению он нужен постоянно. Папка `live/<name>/`
+> — это инстанс (папка = `common.name`), см. `live/README.md`. Для реального
+> стенда секреты держите вне git (Sealed Secrets, External Secrets, отдельный
+> приватный репозиторий).
 >
 > **Миграция 0.1.0 → 0.2.0:** ключи `common.postgres.*`,
 > `common.seaweedfsStorage.*`, `icebergMetastore.image.*` удалены. Пароль
@@ -314,7 +315,7 @@ Ingress без реального хоста бессмысленен. Хост 
 > **Миграция 0.2.0 → 0.3.0:** `icebergMetastore.{repoURL,chart,targetRevision,
 > releaseName}`, `seaweedfs.{...}` и блок `syncPolicy` удалены из
 > `values.yaml` и перенесены в `templates/*-app.yaml`. Переопределения этих
-> ключей в `values.local.yaml` больше не действуют.
+> ключей в `live/<name>/values.local.yaml` больше не действуют.
 
 ---
 
@@ -323,16 +324,16 @@ Ingress без реального хоста бессмысленен. Хост 
 ### Вариант A — применить вручную (helm template + kubectl)
 
 ```bash
-cd deploy/core
+# из корня репозитория
 
 # 1. Локальная проверка (без кластера)
-helm lint .
-helm template . -f values.local.yaml > /tmp/umbrella.yaml
+helm lint deploy/core
+helm template deploy/core -f live/core/values.local.yaml > /tmp/umbrella.yaml
 #   /tmp/umbrella.yaml содержит Namespace, AppProject, Application'ы и
 #   объекты демо-сервиса (при включённом gateway) — просмотрите его
 
 # 2. Применить в кластер
-helm template . -f values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 ```
 
 > При обновлении с версии < 0.13.0 старые Application (`seaweedfs`,
@@ -358,7 +359,7 @@ oauth2-proxy, wave 4 — Ingress демо-сервиса).
 argocd repo add https://github.com/kmor76/platform.git --name platform
 
 # 2. Создать root-приложение (app-of-apps).
-#    values.local.yaml (с секретами) передаётся через
+#    live/<name>/values.local.yaml (с секретами) передаётся через
 #    --values-literal-file: CLI читает файл с машины и кладёт его целиком
 #    в spec.source.helm.valuesObject.
 #    --set-finalizer вешает на Application финализатор
@@ -375,7 +376,7 @@ argocd app create core-umbrella \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file deploy/core/values.local.yaml
+  --values-literal-file live/core/values.local.yaml
 ```
 
 > **Несколько экземпляров.** Root-приложение создаётся на каждый экземпляр;
@@ -386,10 +387,10 @@ argocd app create core-umbrella \
 > отрендерит старые жёсткие имена и столкнётся с первым экземпляром:
 >
 > ```bash
-> # values.core.local.yaml = копия values.local.yaml (тот же экземпляр core,
-> # можно просто использовать values.local.yaml); для второго экземпляра:
-> cp deploy/core/values.local.yaml deploy/core/values.core2.local.yaml
-> $EDITOR deploy/core/values.core2.local.yaml   # common.name: core2 (+ свои секреты)
+> # Второй экземпляр — своя папка в live/ (папка = common.name):
+> mkdir live/core2
+> cp live/core/values.local.yaml live/core2/values.local.yaml
+> $EDITOR live/core2/values.local.yaml   # common.name: core2 (+ свои секреты)
 >
 > argocd app create core2-umbrella \
 >   --repo git@github.com:kmor76/platform.git \
@@ -398,7 +399,7 @@ argocd app create core-umbrella \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
 >   --set-finalizer \
->   --values-literal-file deploy/core/values.core2.local.yaml
+>   --values-literal-file live/core2/values.local.yaml
 > ```
 
 > **CLI в Docker + `--values-literal-file`.** Флаг читает файл из файловой
@@ -413,7 +414,7 @@ argocd app create core-umbrella \
 >   --dest-server https://kubernetes.default.svc --dest-namespace argocd \
 >   --sync-policy automated --auto-prune --self-heal \
 >   --set-finalizer \
->   --values-literal-file /work/deploy/core/values.local.yaml
+>   --values-literal-file /work/live/core/values.local.yaml
 > ```
 >
 > Проверено на ArgoCD v3.6.1: весь файл попадает в
@@ -430,8 +431,8 @@ argocd app create core-umbrella \
    ```
    Точки в пути трактуются как вложенность, поэтому пароль дочернего чарта
    задаётся именно так (это путь внутри `valuesObject` umbrella-чарта).
-2. **Отдельный приватный репозиторий** с `values.local.yaml` + `--values` —
-   файл должен лежать в git-репо, доступном repo-server'у ArgoCD.
+2. **Отдельный приватный репозиторий** с `live/<name>/values.local.yaml` +
+   `--values` — файл должен лежать в git-репо, доступном repo-server'у ArgoCD.
 
 Обратите внимание: **флаг `--type` в CLI v3.x отсутствует и не нужен** — тип
 `helm` определяется автоматически по содержимому пути. После создания:
@@ -449,18 +450,18 @@ Root-приложение применит umbrella, тот создаст `Name
 
 ### Обновить значения root-приложения
 
-`valuesObject` root-приложения — это **снимок** `values.local.yaml` на момент
-`argocd app create`. Правки файла на диске сами в кластер не попадают, и новые
-ключи (например, `common.gateway.*`, появившиеся после создания root-app) в
-`valuesObject` не добавятся. Симптом: в чарте `common.gateway.enabled` = `false`
-по умолчанию, поэтому gateway не разворачивается, хотя в `values.local.yaml` он
-включён.
+`valuesObject` root-приложения — это **снимок** `live/<name>/values.local.yaml`
+на момент `argocd app create`. Правки файла на диске сами в кластер не попадают,
+и новые ключи (например, `common.gateway.*`, появившиеся после создания
+root-app) в `valuesObject` не добавятся. Симптом: в чарте
+`common.gateway.enabled` = `false` по умолчанию, поэтому gateway не
+разворачивается, хотя в `live/core/values.local.yaml` он включён.
 
 Перезаписать `valuesObject` целиком из актуального файла:
 
 ```bash
 argocd app set core-umbrella \
-  --values-literal-file /work/deploy/core/values.local.yaml
+  --values-literal-file /work/live/core/values.local.yaml
 argocd app sync core-umbrella
 ```
 
@@ -670,7 +671,7 @@ OIDC-клиент `gateway` объявлен в `files/keycloak/platform-realm.j
 клиента, иначе создаёт.
 
 ```bash
-# Параметры — из values.local.yaml
+# Параметры — из live/core/values.local.yaml
 KC_URL=http://localhost:8080          # kubectl -n <name> port-forward svc/<name>-keycloak-http 8080:80
 REALM=platform
 ADMIN_USER=admin
@@ -963,11 +964,11 @@ PostgreSQL Iceberg) не переносятся.**
 kubectl -n argocd delete app core-umbrella
 kubectl get ns core            # должен исчезнуть
 
-# 2. Обновить values.local.yaml под новую схему:
+# 2. Обновить live/core/values.local.yaml под новую схему:
 #    common.namespace/common.project -> common.name (+ common.domain);
 #    удалить common.gateway.host/keycloakHost и common.apisix.host;
 #    common.s3.endpoint и common.openldap.serviceName можно оставить "".
-$EDITOR deploy/core/values.local.yaml
+$EDITOR live/core/values.local.yaml
 
 # 3. Пересоздать root-app на новой версии чарта (см. Шаг 4)
 argocd app create core-umbrella ... --revision master
@@ -1060,8 +1061,8 @@ ArgoCD автоматически (у него `Prune=false,Delete=false`).
   `kubectl -n <name> logs statefulset/keycloak`.
 - **OpenLDAP не стартует / пустой каталог** — проверьте, что
   `common.openldap.domain` задан без опечаток (это `LDAP_ROOT`), а пароли в
-  `values.local.yaml` совпадают с теми, которыми вы биндитесь. При смене
-  домена/пароля на уже существующем PVC старые данные сохраняются: либо
+  `live/core/values.local.yaml` совпадают с теми, которыми вы биндитесь.
+  При смене домена/пароля на уже существующем PVC старые данные сохраняются: либо
   подключайтесь старыми кредами, либо пересоздайте PVC.
 - **phpLDAPadmin: «Could not start TLS» / не видит сервер** — подчарт
   подключается к `<release>.<namespace>` (`core-openldap.core`) по StartTLS на

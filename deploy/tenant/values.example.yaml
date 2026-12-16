@@ -1,15 +1,16 @@
 # -----------------------------------------------------------------------------
-# Пример оверлея с реальными значениями. Скопируйте в
-# values.<name>.local.yaml (файл исключён из git) и передайте при
-# рендере/установке umbrella:
+# Шаблон оверлея инстанса. Скопируйте в live/<name>/values.local.yaml (папка =
+# common.name; dev-стенд коммитится в git) и передайте при рендере/установке:
 #
-#   helm template deploy/tenant -f deploy/tenant/values.tenant.local.yaml \
+#   helm template deploy/tenant -f live/tenant/values.local.yaml \
 #     | kubectl apply -f -
 #
-# Второй экземпляр — отдельный файл с другим common.name:
+# Второй экземпляр — своя папка с другим common.name:
 #
-#   deploy/tenant/values.tenant.local.yaml   # common.name: tenant
-#   deploy/tenant/values.tenant2.local.yaml  # common.name: tenant2
+#   live/tenant/values.local.yaml   # common.name: tenant
+#   live/tenant2/values.local.yaml  # common.name: tenant2
+#
+# См. live/README.md.
 #
 # Имя экземпляра (common.name) должно быть уникальным в кластере: это
 # namespace, имя AppProject и префикс ресурсов/хостов.

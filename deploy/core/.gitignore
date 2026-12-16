@@ -1,2 +1,0 @@
-# Локальные оверлеи экземпляров (values.local.yaml, values.<name>.local.yaml)
-# теперь хранятся в git вместе с секретами dev-стенда.

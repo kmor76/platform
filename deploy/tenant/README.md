@@ -38,7 +38,7 @@ default `values.yaml` этого чарта. В общем `values.yaml` ост�
 deploy/tenant/
   values.yaml                 # common.* + оверлеи (jupyterHub.values)
   values/jupyterhub.yaml      # копия default values.yaml чарта jupyterhub 4.3.5
-  values.example.yaml         # шаблон для values.<name>.local.yaml (не коммитится)
+  values.example.yaml         # шаблон оверлея инстанса (см. live/)
   scripts/sync-child-values.sh# сверка values/<chart>.yaml с upstream
   templates/
     _helpers.tpl              # tenant.name/tenant.prefixed/tenant.host + childValues
@@ -64,15 +64,17 @@ deploy/tenant/
 | `common.imagePullSecret` | top-level `imagePullSecrets` (пусто → `[]`) |
 | `common.jupyterhub.proxySecretToken` | `proxy.secretToken` (обязателен) |
 
-Секреты (`proxySecretToken`) в git не хранятся — задаются оверлеем
-`values.<name>.local.yaml` (см. `values.example.yaml`). Токен обязателен: без
+Оверлеи конкретных инстансов лежат вне чарта — `live/<name>/values.local.yaml`
+(папка = `common.name`, см. `live/README.md`); dev-стенд коммитится в git.
+Секреты (`proxySecretToken`) задаются там же. Токен обязателен: без
 него чарт генерирует новый `randAlphaNum 64` при каждом рендере, и ArgoCD
 вечно показывает OutOfSync. У каждого экземпляра должен быть свой токен.
 
 Остальные настройки jupyterhub (образ, `defaultUrl`, `hub.config`,
 `networkPolicy`, ресурсы, ingress…) задаются в `values/jupyterhub.yaml` на
 путях самого чарта. Места, отличающиеся от upstream, помечены комментарием
-`LOCAL:`. Разовые/секретные правки без коммита — оверлей `jupyterHub.values`.
+`LOCAL:`. Разовые/секретные правки — оверлей `jupyterHub.values` в
+`live/<name>/values.local.yaml`.
 
 ## Именование экземпляра
 
@@ -200,17 +202,17 @@ Role/RoleBinding `<name>-spark-driver` в рамках namespace) и включ�
 ## Установка
 
 ```bash
-# 1. Оверлей с реальными значениями (НЕ коммитить)
-cp deploy/tenant/values.example.yaml deploy/tenant/values.tenant.local.yaml
-$EDITOR deploy/tenant/values.tenant.local.yaml  # common.name, common.domain,
-                                               # ingress, proxySecretToken
+# 1. Оверлей инстанса (папка = common.name; dev-стенд коммитится в git)
+cp deploy/tenant/values.example.yaml live/tenant/values.local.yaml
+$EDITOR live/tenant/values.local.yaml  # common.name, common.domain,
+                                      # ingress, proxySecretToken
 
 # 2. Проверка
 helm lint deploy/tenant
-helm template deploy/tenant -f deploy/tenant/values.tenant.local.yaml
+helm template deploy/tenant -f live/tenant/values.local.yaml
 
 # 3. Применить (создаст Namespace, AppProject, Application <name>-jupyterhub)
-helm template deploy/tenant -f deploy/tenant/values.tenant.local.yaml | kubectl apply -f -
+helm template deploy/tenant -f live/tenant/values.local.yaml | kubectl apply -f -
 ```
 
 Публичный URL при включённом ingress:
@@ -242,8 +244,8 @@ curl -I http://<name>-jupyter.<common.domain>:30080/
 
 ## Несколько экземпляров
 
-Каждый экземпляр — отдельный root-Application со своим `common.name` и своим
-файлом `values.<name>.local.yaml`:
+Каждый экземпляр — отдельный root-Application со своим `common.name` и своей
+папкой `live/<name>/values.local.yaml`:
 
 ```
 root app tenant-umbrella  (revision master)   -> common.name=tenant  -> ns tenant
@@ -257,8 +259,9 @@ AppProject и префикс cluster-scoped ресурсов. Root-прилож�
 первым экземпляром.
 
 ```bash
-cp deploy/tenant/values.tenant.local.yaml deploy/tenant/values.tenant2.local.yaml
-$EDITOR deploy/tenant/values.tenant2.local.yaml   # common.name: tenant2 (+ свои секреты)
+mkdir live/tenant2
+cp live/tenant/values.local.yaml live/tenant2/values.local.yaml
+$EDITOR live/tenant2/values.local.yaml   # common.name: tenant2 (+ свои секреты)
 
 argocd app create tenant2-umbrella \
   --repo https://github.com/kmor76/platform.git \
@@ -269,7 +272,7 @@ argocd app create tenant2-umbrella \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file /work/deploy/tenant/values.tenant2.local.yaml
+  --values-literal-file /work/live/tenant2/values.local.yaml
 ```
 
 ## Развёртывание через root-приложение (ArgoCD CLI в Docker)
@@ -290,7 +293,7 @@ argocd repo add https://github.com/kmor76/platform.git --name platform
 ```
 
 **2. Создать root-приложение** (путь `deploy/tenant`, тип helm определяется
-автоматически). Секреты (`values.<name>.local.yaml`) передаём через
+автоматически). Секреты (`live/<name>/values.local.yaml`) передаём через
 `--values-literal-file`:
 
 ```bash
@@ -303,11 +306,11 @@ argocd app create tenant-umbrella \
   --revision master \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file /work/deploy/tenant/values.tenant.local.yaml
+  --values-literal-file /work/live/tenant/values.local.yaml
 ```
 
 > Флаг `--type` в CLI v3.x не нужен — тип helm определяется автоматически.
-> `--values-literal-file` кладёт весь `values.<name>.local.yaml` в
+> `--values-literal-file` кладёт весь `live/<name>/values.local.yaml` в
 > `spec.source.helm.valuesObject` (секреты попадают в приложение). Альтернатива —
 > `--helm-set common.jupyterhub.proxySecretToken=...`, если не хотите передавать
 > весь файл.
@@ -353,11 +356,10 @@ PVC — новые. **Данные (hub sqlite и домашние катало�
 kubectl -n argocd delete app tenant-umbrella
 kubectl get ns tenant          # должен исчезнуть
 
-# 2. Обновить values под новую схему:
+# 2. Обновить оверлей инстанса под новую схему:
 #    common.namespace/common.project -> common.name (+ common.domain,
-#    common.ingress.*); при необходимости переименовать values.local.yaml
-#    в values.<name>.local.yaml.
-$EDITOR deploy/tenant/values.tenant.local.yaml
+#    common.ingress.*). Файл — live/<name>/values.local.yaml.
+$EDITOR live/tenant/values.local.yaml
 
 # 3. Пересоздать root-app на новой версии чарта (см. раздел выше)
 argocd app create tenant-umbrella ... --revision master
