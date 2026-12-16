@@ -1,8 +1,13 @@
 # -----------------------------------------------------------------------------
-# Локальный оверлей экземпляра tenant (dev-стенд, в git не коммитится).
+# Оверлей экземпляра tenant (dev-стенд). Коммитится в git вместе с секретами.
 #
-#   helm template deploy/tenant -f deploy/tenant/values.local.yaml
-#   argocd app create tenant-umbrella ... --values-literal-file deploy/tenant/values.local.yaml
+# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Второй экземпляр — новая папка (например live/tenant2/values.local.yaml)
+# с другим common.name и своими секретами/hosts.
+#
+#   helm template deploy/tenant -f live/tenant/values.local.yaml
+#   argocd app create tenant-umbrella ... --path deploy/tenant \
+#     --values-literal-file live/tenant/values.local.yaml
 #
 # proxySecretToken сгенерирован для этого экземпляра. При пересоздании можно
 # заменить на новую случайную hex-строку (openssl rand -hex 32).

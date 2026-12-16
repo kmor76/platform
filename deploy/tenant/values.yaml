@@ -25,9 +25,10 @@
 # задаются оверлеем `jupyterHub.values` (см. values.example.yaml) и
 # накладываются поверх (mergeOverwrite).
 #
-# Секретные значения (proxy.secretToken) НЕ хранятся в git: здесь плейсхолдер
-# CHANGE_ME_32PLUS_HEX. Реальные значения задавайте оверлеем
-# values.<name>.local.yaml (см. values.example.yaml).
+# Секретные значения (proxy.secretToken) в общих values чарта не хранятся:
+# здесь плейсхолдер CHANGE_ME_32PLUS_HEX. Реальные значения задавайте
+# оверлеем live/<name>/values.local.yaml (dev-стенд коммитится в git;
+# см. values.example.yaml).
 # =============================================================================
 
 common:
@@ -60,7 +61,7 @@ common:
     # jupyterHost: tenant-jupyter.example.com
   # Публикация JupyterHub через ingress-nginx.
   # По умолчанию выключена: без реального домена Ingress бессмысленен.
-  # Включается в values.<name>.local.yaml.
+  # Включается в live/<name>/values.local.yaml.
   ingress:
     enabled: false
     # IngressClass существующего ingress-nginx.
@@ -73,7 +74,8 @@ common:
   # Секрет создаётся в namespace экземпляра (<common.name>) заранее.
   imagePullSecret: ""
 
-  # --- Секреты JupyterHub (переопределяются в values.<name>.local.yaml) ----
+  # --- Секреты JupyterHub (переопределяются в
+  # live/<name>/values.local.yaml) ----
   jupyterhub:
     # proxy.secretToken: случайная hex-строка >= 32 символов (обязательна:
     # без неё чарт генерирует новый токен при каждом рендере -> OutOfSync).

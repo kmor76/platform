@@ -11,8 +11,8 @@
 # templates/_helpers.tpl, поэтому здесь доступен контекст umbrella-чарта
 # (.Values), но НЕ контекст дочернего чарта.
 #
-# Секреты (пароль PostgreSQL) в git не храним: здесь плейсхолдер CHANGE_ME,
-# реальное значение задаётся оверлеем values.local.yaml:
+# Секретов в файле нет: здесь плейсхолдер CHANGE_ME, реальное значение
+# задаётся оверлеем live/<name>/values.local.yaml:
 #
 #   icebergMetastore:
 #     values:
@@ -70,7 +70,7 @@ catalog:
     port: 5432
     database: iceberg
     user: iceberg
-    password: CHANGE_ME  # секрет: задаётся в values.local.yaml
+    password: CHANGE_ME  # секрет: live/<name>/values.local.yaml
   # S3-совместимый warehouse (внешнее объектное хранилище: S3/MinIO/SeaweedFS/...).
   # Обязателен, например: s3://my-bucket/warehouse
   # Бакет общий с SeaweedFS (создаётся его post-install хуком).

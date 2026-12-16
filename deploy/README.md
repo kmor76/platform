@@ -90,11 +90,13 @@ root app core2-umbrella (revision feat/x)   -> common.name=core2 -> ns core2
 `deploy/tenant` устроен так же: `common.name` задаёт namespace, AppProject,
 префикс Application/release/ресурсов (`<name>-jupyterhub`, `<name>-spark`) и
 публичный хост `<name>-jupyter.<common.domain>`. Второй tenant — второй
-root-Application (`tenant2-umbrella`) со своим `values.<name>.local.yaml`
+root-Application (`tenant2-umbrella`) со своим `live/tenant2/values.local.yaml`
 и, при необходимости, `--revision` другой ветки. Имена `common.name` должны
 быть уникальны в кластере.
 
-Локальные секреты — `core/values.<name>.local.yaml` (в git не попадают).
+Значения конкретных инстансов лежат в `live/<name>/values.local.yaml`
+(папка = `common.name`, см. `live/README.md`). Файлы коммитятся в git вместе
+с секретами dev-стенда.
 
 ### Общие переменные и отдельные values дочерних чартов
 
@@ -138,7 +140,7 @@ common:
 
   openldap:
     domain: platform.local  # LDAP_ROOT = dc=...,dc=...
-    adminPassword: ...      # секрет — оверлей values.local.yaml
+    adminPassword: ...      # секрет — оверлей live/<name>/values.local.yaml
     configPassword: ...
     storageSize: 2Gi
   keycloak:
@@ -214,27 +216,27 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 
 | Значение | Где править |
 |---|---|
-| Namespace, storageClass, imagePullSecret | `common.*` в `core/values.yaml` |
-| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`core/values.local.yaml`** |
-| Версии чартов, releaseName, `syncPolicy` | `core/templates/<chart>-app.yaml` |
-| Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `core/values/iceberg-metastore.yaml` |
-| Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `core/values/seaweedfs.yaml` |
-| Параметры openldap-чарта (реплики, persistence, каталог) | `core/values/openldap.yaml` |
-| Параметры PostgreSQL Keycloak | `core/values/keycloak-postgresql.yaml` |
-| Параметры keycloak-чарта (образ, БД, ingress) | `core/values/keycloak.yaml` |
-| Параметры APISIX (standalone-маршрут, OPA-плагин, Ingress) | `core/values/apisix.yaml` |
-| Политика OPA (JWT + группы) | `core/files/opa/iceberg.rego` |
-| Параметры JWT/Keycloak для OPA | `core/values.yaml` → `common.apisix.opa.auth.*` |
-| Публичный хост/включение APISIX Ingress | `common.apisix.*` в `values.local.yaml` |
-| Точечные правки/секреты чарта | оверлеи `<app>.values` в `values.local.yaml` |
+| Namespace, storageClass, imagePullSecret | `common.*` в `deploy/core/values.yaml` |
+| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`live/core/values.local.yaml`** |
+| Версии чартов, releaseName, `syncPolicy` | `deploy/core/templates/<chart>-app.yaml` |
+| Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `deploy/core/values/iceberg-metastore.yaml` |
+| Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `deploy/core/values/seaweedfs.yaml` |
+| Параметры openldap-чарта (реплики, persistence, каталог) | `deploy/core/values/openldap.yaml` |
+| Параметры PostgreSQL Keycloak | `deploy/core/values/keycloak-postgresql.yaml` |
+| Параметры keycloak-чарта (образ, БД, ingress) | `deploy/core/values/keycloak.yaml` |
+| Параметры APISIX (standalone-маршрут, OPA-плагин, Ingress) | `deploy/core/values/apisix.yaml` |
+| Политика OPA (JWT + группы) | `deploy/core/files/opa/iceberg.rego` |
+| Параметры JWT/Keycloak для OPA | `deploy/core/values.yaml` → `common.apisix.opa.auth.*` |
+| Публичный хост/включение APISIX Ingress | `common.apisix.*` в `live/core/values.local.yaml` |
+| Точечные правки/секреты чарта | оверлеи `<app>.values` в `live/core/values.local.yaml` |
 
 ### 2.2. Стандартный цикл изменения
 
 ```bash
-cd deploy/core
+# из корня репозитория
 
 # 1. Правьте нужное место:
-#    deploy/core/values.yaml                     — общее (common.*)
+#    deploy/core/values.yaml                     — общее для всех инстансов
 #    deploy/core/values/iceberg-metastore.yaml   — iceberg-чарт
 #    deploy/core/values/seaweedfs.yaml           — seaweedfs-чарт
 #    deploy/core/values/openldap.yaml            — openldap-чарт
@@ -243,18 +245,18 @@ cd deploy/core
 #    deploy/core/values/apisix.yaml              — APISIX/OPA-плагин
 #    deploy/core/files/opa/iceberg.rego          — политика OPA
 #    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
-#    deploy/core/values.local.yaml               — секреты (в git, dev-стенд)
-$EDITOR values.yaml
-$EDITOR values/iceberg-metastore.yaml
-$EDITOR values/seaweedfs.yaml
-$EDITOR values.local.yaml
+#    live/core/values.local.yaml                 — инстанс: домен, секреты, оверлеи
+$EDITOR deploy/core/values.yaml
+$EDITOR deploy/core/values/iceberg-metastore.yaml
+$EDITOR deploy/core/values/seaweedfs.yaml
+$EDITOR live/core/values.local.yaml
 
 # 2. Локальная проверка (без кластера)
-helm lint .
-helm template . -f values.local.yaml > /tmp/umbrella.yaml
+helm lint deploy/core
+helm template deploy/core -f live/core/values.local.yaml > /tmp/umbrella.yaml
 
 # 3. Применение в кластер
-helm template . -f values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 ```
 
 После `kubectl apply` ArgoCD сам заметит изменение `Application`/`AppProject`
@@ -303,10 +305,10 @@ common:
 ### 2.5. Разворачивание из свежего клона
 
 ```bash
-cp deploy/core/values.example.yaml deploy/core/values.local.yaml
-$EDITOR deploy/core/values.local.yaml   # ключи S3, пароль postgres
+cp deploy/core/values.example.yaml live/core/values.local.yaml
+$EDITOR live/core/values.local.yaml   # common.name/domain, ключи S3, пароль postgres
 
-helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 ```
 
 Предпосылки в кластере (ArgoCD, зарегистрированные репозитории, Secret
@@ -353,7 +355,7 @@ imagePullSecrets:
 специфично для чарта, остаётся на его «родных» путях.
 
 > Секреты в файл не пишите: для них есть оверлей `myService.values` в
-> `values.local.yaml`.
+> `live/<name>/values.local.yaml`.
 
 ### Шаг 3. Добавить хелпер в `_helpers.tpl`
 
@@ -425,7 +427,7 @@ spec:
 
 ```bash
 helm lint deploy/core
-helm template deploy/core -f deploy/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 ```
 
 После этого в ArgoCD появится новое приложение, которое синканет

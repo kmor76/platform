@@ -1,14 +1,16 @@
 # -----------------------------------------------------------------------------
-# Пример оверлея с реальными значениями. Скопируйте в values.local.yaml
-# (файл исключён из git) и передайте при рендере/установке umbrella:
+# Шаблон оверлея инстанса. Скопируйте в live/<name>/values.local.yaml (папка =
+# common.name; dev-стенд коммитится в git) и передайте при рендере/установке:
 #
-#   helm template deploy/core -f values.local.yaml | kubectl apply -f -
+#   helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 #
-# Второй экземпляр (например, из другой ветки) — отдельный файл
-# values.<name>.local.yaml с другим common.name:
+# Второй экземпляр (например, из другой ветки) — своя папка с другим
+# common.name:
 #
-#   deploy/core/values.core.local.yaml      # common.name: core
-#   deploy/core/values.core2.local.yaml     # common.name: core2
+#   live/core/values.local.yaml      # common.name: core
+#   live/core2/values.local.yaml     # common.name: core2
+#
+# См. live/README.md.
 #
 # Здесь задаются только общие значения (common.*) и оверлеи values дочерних
 # чартов. Дефолты самих чартов лежат в values/<chart>.yaml и повторяют

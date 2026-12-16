@@ -596,7 +596,7 @@ apisix:
       # LOCAL: фиксированные значения, чтобы ArgoCD (helm template без доступа
       # к кластеру) не генерировал новый ключ на каждом рендере. Admin API
       # выключен, поэтому ключи не используются; при необходимости переопределите
-      # их оверлеем apisix.values в values.local.yaml.
+      # их оверлеем apisix.values в live/<name>/values.local.yaml.
       admin: "CHANGE_ME_APISIX_ADMIN_KEY"
       # -- Apache APISIX admin API viewer role key. Leave empty to generate one.
       viewer: "CHANGE_ME_APISIX_VIEWER_KEY"

@@ -10,7 +10,7 @@
 # Файл рендерится через `tpl` в контексте umbrella-чарта (см.
 # templates/_helpers.tpl), поэтому ссылки на общее (имя БД, пользователь,
 # пароль, размер PVC) делаются через `common.*`, а секреты задаются оверлеем
-# `keycloakPostgresql.values` в values.local.yaml.
+# `keycloakPostgresql.values` в live/<name>/values.local.yaml.
 #
 # Обновление до новой версии чарта:
 #   deploy/core/scripts/sync-child-values.sh keycloak-postgresql <version>
@@ -200,7 +200,8 @@ settings:
   ## The superuser password
   superuserPassword:
     # LOCAL: тот же пароль, что и у пользовательской БД (см. keycloak ниже);
-    # в git — плейсхолдер, реальное значение — в values.local.yaml.
+    # здесь плейсхолдер, реальное значение — в
+    # live/<name>/values.local.yaml.
     value: "{{ .Values.common.keycloak.dbPassword }}"
 
   ## Postgres database authentication method

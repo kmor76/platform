@@ -1,2 +1,4 @@
-# Секреты / локальные оверлеи раньше игнорировались; теперь values.local.yaml
-# (и values.<name>.local.yaml) хранятся в git — см. deploy/core/.gitignore.
+# Оверлеи инстансов лежат в live/<name>/values.local.yaml и коммитятся в git
+# вместе с секретами dev-стенда (см. live/README.md).
+# Для реального контура секреты держите вне git: Sealed Secrets,
+# External Secrets или отдельный приватный репозиторий.

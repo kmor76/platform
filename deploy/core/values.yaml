@@ -50,9 +50,10 @@
 # задаются оверлеями `<app>.values` (см. values.example.yaml) и накладываются
 # поверх (mergeOverwrite).
 #
-# Секретные значения (s3 ключи, пароли PostgreSQL/OpenLDAP/Keycloak) НЕ
-# хранятся в git: здесь плейсхолдеры CHANGE_ME. Реальные значения задавайте
-# оверлеем values.local.yaml (см. values.example.yaml).
+# Секретные значения (s3 ключи, пароли PostgreSQL/OpenLDAP/Keycloak) в общих
+# values чарта не хранятся: здесь плейсхолдеры CHANGE_ME. Реальные значения
+# задавайте оверлеем live/<name>/values.local.yaml (dev-стенд коммитится в git;
+# см. values.example.yaml).
 # =============================================================================
 
 common:
@@ -115,7 +116,8 @@ common:
     serviceName: ""
     # Пароль администратора каталога (cn=admin,<root>) и пароль config-админа
     # (cn=admin,cn=config). В git — плейсхолдеры, реальные значения — оверлей
-    # values.local.yaml (common.openldap.adminPassword / configPassword).
+    # live/<name>/values.local.yaml
+    # (common.openldap.adminPassword / configPassword).
     # adminPassword также используется как bindCredential LDAP-провайдера
     # Keycloak (realm <common.keycloak.realm>).
     adminPassword: CHANGE_ME
@@ -151,7 +153,8 @@ common:
   gateway:
     # Включить gateway: Application oauth2-proxy + Ingress'ы демо-сервиса и
     # Keycloak. По умолчанию false, потому что без домена (common.domain)
-    # публикация бессмысленна. Включается в values.local.yaml.
+    # публикация бессмысленна. Включается в
+    # live/<name>/values.local.yaml.
     enabled: false
     # Публичные хосты не задаются здесь: они собираются из common.domain как
     #   demo:     <name>-demo.<common.domain>
@@ -163,14 +166,15 @@ common:
     # Попадает в issuer Keycloak, redirect_uri и redirect-url oauth2-proxy.
     httpPort: 30080
     # OIDC-клиент gateway в realm keycloak.realm. Секрет задаётся оверлеем
-    # values.local.yaml (common.gateway.clientSecret), в git — плейсхолдер.
+    # live/<name>/values.local.yaml (common.gateway.clientSecret),
+    # в git — плейсхолдер.
     # Должен совпадать с clients[].secret в files/keycloak/platform-realm.json.
     clientId: gateway
     clientSecret: CHANGE_ME
     # cookie-secret oauth2-proxy: 32 случайных байта в base64url (43 символа).
     # Генерируется deploy/core/scripts/gen-cookie-secret.sh; `openssl rand
     # -base64 32` не подходит (44 символа с '+/=' не декодируются).
-    # Секрет: оверлей values.local.yaml.
+    # Секрет: оверлей live/<name>/values.local.yaml.
     cookieSecret: CHANGE_ME_32BYTES
     # Пускать только перечисленные группы realm (claim groups из LDAP).
     # Пусто — любой аутентифицированный пользователь realm.
@@ -208,7 +212,8 @@ common:
     # API живёт под /v1.
     path: /v1
     # Публикация через существующий ingress-nginx. По умолчанию выключена:
-    # без реального host Ingress бессмысленен. Включается в values.local.yaml.
+    # без реального host Ingress бессмысленен. Включается в
+    # live/<name>/values.local.yaml.
     ingress:
       enabled: false
     # OPA-сервер, который проверяет каждый запрос APISIX (плагин opa).
@@ -243,7 +248,8 @@ common:
         # Включена по умолчанию: REST API каталога за APISIX требует
         # JWT Keycloak. Это осознанное breaking change для клиентов без
         # токена — им нужно получить токен (см. README, раздел JWT).
-        # Выключить можно в values.local.yaml: common.apisix.opa.auth.enabled: false
+        # Выключить можно в live/<name>/values.local.yaml:
+        # common.apisix.opa.auth.enabled: false
         enabled: true
         # Issuer токена. Пусто -> собирается из common.domain,
         # common.gateway.httpPort и common.keycloak.realm.
@@ -403,7 +409,8 @@ keycloakPostgresql:
 
 gateway:
   # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
-  # oauth2-proxy). Сюда — clientSecret и cookieSecret из values.local.yaml
+  # oauth2-proxy). Сюда — clientSecret и cookieSecret из
+  # live/<name>/values.local.yaml
   # (см. values.example.yaml).
   values: {}
 

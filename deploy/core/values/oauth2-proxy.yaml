@@ -21,7 +21,7 @@
 #
 # Общие значения (issuer, хост, clientSecret, cookieSecret) подставляются из
 # common.gateway.* umbrella-чарта, секреты — оверлеем `gateway.values` в
-# values.local.yaml.
+# live/<name>/values.local.yaml.
 #
 # Обновление до новой версии чарта:
 #   deploy/core/scripts/sync-child-values.sh oauth2-proxy <version>
@@ -54,7 +54,7 @@ config:
   clientID: "{{ .Values.common.gateway.clientId }}"
   # OAuth client secret
   # LOCAL: секрет клиента; реальное значение — оверлей gateway.values
-  # (values.local.yaml), в git — плейсхолдер CHANGE_ME.
+  # (live/<name>/values.local.yaml), в git — плейсхолдер CHANGE_ME.
   clientSecret: "{{ .Values.common.gateway.clientSecret }}"
   # List of secret keys to include in the secret and expose as environment variables.
   # By default, all three secrets are required. To exclude certain secrets
@@ -74,7 +74,7 @@ config:
   # (base64url без padding) или строку такой же длины. Генерируется
   # deploy/core/scripts/gen-cookie-secret.sh; `openssl rand -base64 32` даёт
   # 44 символа с '+/=' и не подходит. Реальное значение — оверлей gateway.values
-  # (values.local.yaml), в git — плейсхолдер.
+  # (live/<name>/values.local.yaml), в git — плейсхолдер.
   cookieSecret: "{{ .Values.common.gateway.cookieSecret }}"
   # The name of the cookie that oauth2-proxy will create
   # If left empty, it will default to the release name

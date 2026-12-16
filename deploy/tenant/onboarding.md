@@ -64,9 +64,12 @@ LDAP/S3/Iceberg. Поэтому:
 Скопируйте пример:
 
 ```bash
-cp deploy/tenant/values.example.yaml \
-   deploy/tenant/values.<tenant>.local.yaml
+mkdir -p live/<tenant>
+cp deploy/tenant/values.example.yaml live/<tenant>/values.local.yaml
 ```
+
+Папка `live/<tenant>/` — это инстанс (папка = `common.name`), см.
+`live/README.md`.
 
 Отредактируйте:
 
@@ -101,9 +104,9 @@ common:
 Проверка без кластера:
 
 ```bash
-helm lint deploy/tenant -f deploy/tenant/values.<tenant>.local.yaml
+helm lint deploy/tenant -f live/<tenant>/values.local.yaml
 helm template <tenant> deploy/tenant \
-  -f deploy/tenant/values.<tenant>.local.yaml > /tmp/<tenant>.yaml
+  -f live/<tenant>/values.local.yaml > /tmp/<tenant>.yaml
 ```
 
 ## Шаг 2. Создать namespace (и imagePullSecret при приватном зеркале)
@@ -139,7 +142,7 @@ argocd app create <tenant>-umbrella \
   --project default \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file deploy/tenant/values.<tenant>.local.yaml
+  --values-literal-file live/<tenant>/values.local.yaml
 ```
 
 Если `tenant-onboarding-manager` ещё не влит в `master`, укажите в
@@ -151,14 +154,14 @@ argocd app create <tenant>-umbrella \
 
 ```bash
 argocd app set <tenant>-umbrella \
-  --values-literal-file deploy/tenant/values.<tenant>.local.yaml
+  --values-literal-file live/<tenant>/values.local.yaml
 ```
 
 ### Вариант B. Напрямую Helm'ом
 
 ```bash
 helm template <tenant> deploy/tenant \
-  -f deploy/tenant/values.<tenant>.local.yaml | kubectl apply -f -
+  -f live/<tenant>/values.local.yaml | kubectl apply -f -
 ```
 
 Чарт создаст:
