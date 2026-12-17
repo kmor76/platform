@@ -1,5 +1,5 @@
-# Пример PlatformUser. Скопируйте в deploy/users/users/<uid>.yaml и добавьте
-# путь в deploy/users/kustomization.yaml.
+# Пример PlatformUser. Скопируйте в live/<core>/users/<uid>.yaml и добавьте
+# путь в live/<core>/users/kustomization.yaml.
 #
 # Секреты в git не хранятся: контроллер генерирует LDAP-пароль и S3 access key
 # и складывает их в Secret platform-user-<uid> в namespace <core>-users.

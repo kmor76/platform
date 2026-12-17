@@ -334,7 +334,7 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
 Пользователи заводятся не вручную, а через `PlatformUser` в git. Подробная
 инструкция — [`../users/README.md`](../users/README.md).
 
-1. Добавьте файл `deploy/users/users/<uid>.yaml`:
+1. Добавьте файл `live/<core>/users/<uid>.yaml`:
 
    ```yaml
    apiVersion: platform.openlh.dev/v1alpha1
@@ -352,7 +352,7 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
        mode: generated
    ```
 
-2. Подключите файл в `deploy/users/kustomization.yaml` и откройте PR.
+2. Подключите файл в `live/<core>/users/kustomization.yaml` и откройте PR.
 3. После merge ArgoCD Application `<core>-users` применит ресурс, а
    `user-onboarding-manager` создаст:
    - LDAP-пользователя `uid=<uid>,ou=users,<LDAP_ROOT>`;

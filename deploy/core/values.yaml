@@ -317,7 +317,8 @@ common:
   #   * пользователя OpenLDAP и членства в <tenant>-{admin,member,consumer};
   #   * IAM-пользователя SeaweedFS, членства в IAM-группах и access key;
   #   * Secret platform-user-<uid> с LDAP- и S3-кредами.
-  # Сами PlatformUser лежат в deploy/users и синкаются Application <name>-users.
+  # Сами PlatformUser лежат в оверлее инстанса live/<name>/users и синкаются
+  # Application <name>-users.
   userOnboardingManager:
     enabled: true
     image:
@@ -348,7 +349,9 @@ common:
     # Источник Application <name>-users. По умолчанию — этот же репозиторий.
     users:
       repoURL: "https://github.com/kmor76/platform.git"
-      path: "deploy/users"
+      # Пусто -> live/<common.name>/users (папка пользователей этого инстанса).
+      # Задавайте явно, только если несколько core смотрят в один общий каталог.
+      path: ""
       revision: "master"
     resources: {}
       # requests:

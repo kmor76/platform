@@ -52,7 +52,7 @@ Values каждого дочернего чарта лежат в **отдель
   sync-wave 1/2/4) и Application `<name>-users` (sync-wave 5) — raw-манифесты
   в `templates/platform-user-crd.yaml`, `templates/user-onboarding-manager.yaml`
   и `templates/users-app.yaml`; GitOps-онбординг пользователей из
-  `deploy/users`.
+  `live/<name>/users`.
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
@@ -441,7 +441,7 @@ LDAP-провайдер `openldap`:
 Tenant-учётки (`<tenant>-admin`/`-member`/`-consumer`) деплой не создаёт:
 LDAP-группы заводит `tenant-onboarding-manager` по namespace тенанта, а
 пользователей и членства — `user-onboarding-manager` из `PlatformUser`
-(`deploy/users`).
+(`live/<name>/users`).
 
 ### OIDC-gateway (oauth2-proxy + ingress-nginx)
 
@@ -820,8 +820,9 @@ CORE_NAMESPACE=core TENANT=onboardtest \
 4. один S3 access key;
 5. Secret `platform-user-<uid>` с LDAP- и S3-кредами.
 
-Ресурсы `PlatformUser` лежат в `deploy/users` и синкаются Application
-`<name>-users` (sync-wave 5). Секреты в git не хранятся: `mode: generated`
+Ресурсы `PlatformUser` лежат в оверлее инстанса — `live/<name>/users`
+(kustomization + `<uid>.yaml`) — и синкаются Application `<name>-users`
+(sync-wave 5). Секреты в git не хранятся: `mode: generated`
 генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
 SealedSecret/SOPS.
 
@@ -829,11 +830,14 @@ SealedSecret/SOPS.
 Образ — `images/user-onboarding-manager`, тег —
 `common.userOnboardingManager.image.tag`. Namespace с пользователями —
 `<name>-users`; источник Application задаётся в
-`common.userOnboardingManager.users.{repoURL,path,revision}`.
+`common.userOnboardingManager.users.{repoURL,path,revision}`. Пустой `path`
+означает `live/<common.name>/users`; явный путь нужен только если несколько
+core синкают один общий каталог.
 
-В multi-core стенде задайте `common.userOnboardingManager.platformCore: <name>`
-и `spec.platformCore: <name>` в каждом `PlatformUser`: контроллер обработает
-только ресурсы своего core.
+Если несколько core смотрят в общий каталог, задайте
+`common.userOnboardingManager.platformCore: <name>` и
+`spec.platformCore: <name>` в каждом `PlatformUser`: контроллер обработает
+только ресурсы своего core. При папке на каждый core фильтр не нужен.
 
 После обновления на `tenant-onboarding-manager:0.1.2` существующие тенанты
 пересоздадут IAM-группу `<tenant>-admin`: изменился `spec-hash` policy

@@ -93,7 +93,11 @@ type: application
 # группы; при деплое создаётся только глобальная учётка platform-admin.
 # Tenant-группы создаёт tenant-onboarding-manager, пользователей —
 # user-onboarding-manager из PlatformUser.
-version: 0.20.0
+# 0.21.0 — breaking: PlatformUser переехали из общего deploy/users в оверлей
+# инстанса live/<name>/users. Application <name>-users по умолчанию синкает
+# live/<common.name>/users (common.userOnboardingManager.users.path можно
+# задать явно, например для общего каталога на несколько core).
+version: 0.21.0
 
 keywords:
   - argocd

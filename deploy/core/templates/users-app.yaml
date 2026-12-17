@@ -1,6 +1,11 @@
 {{- if .Values.common.userOnboardingManager.enabled }}
 {{- $uom := .Values.common.userOnboardingManager -}}
 {{- $users := $uom.users | default dict -}}
+{{/*
+Источник пользователей — оверлей этого инстанса. `users.path` в values
+оставлен для случая общего каталога на несколько core; пусто -> live/<name>/users.
+*/}}
+{{- $usersPath := $users.path | default (printf "live/%s/users" (include "core.name" .)) -}}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -19,7 +24,7 @@ spec:
   project: {{ include "core.name" . }}
   source:
     repoURL: {{ $users.repoURL | default "https://github.com/kmor76/platform.git" | quote }}
-    path: {{ $users.path | default "deploy/users" | quote }}
+    path: {{ $usersPath | quote }}
     targetRevision: {{ $users.revision | default "master" | quote }}
   destination:
     server: https://kubernetes.default.svc

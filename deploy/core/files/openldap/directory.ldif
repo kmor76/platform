@@ -7,7 +7,7 @@
     создаёт tenant-onboarding-manager по namespace с лейблом
     tenant.platform/tenant=true;
   - LDAP-пользователей и членства в группах создаёт
-    user-onboarding-manager из манифестов PlatformUser (deploy/users).
+    user-onboarding-manager из манифестов PlatformUser (live/<name>/users).
 platform-admin — единственная глобальная группа (lifecycle namespace).
 
 Файл рендерится через `tpl` в контексте umbrella-чарта и попадает в
