@@ -634,7 +634,12 @@ CronJob `core-tenant-onboarding-manager` (raw-манифесты
    одноимённым группам. `<tenant>-admin` получает тот же RW-доступ, что и
    member;
 4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
-   `s3://<tenant>-private` и `s3://<tenant>-public`.
+   `s3://<tenant>-private` и `s3://<tenant>-public`;
+5. OIDC-клиента тенанта в Keycloak, если tenant-чарт опубликовал
+   `tenant.platform/oidc-enabled: "true"` в аннотациях Namespace. Клиент
+   создаётся из `tenant.platform/oidc-client-id`,
+   `tenant.platform/oidc-redirect-uris` и Secret'а
+   `tenant.platform/oidc-secret-name` (ключ `client-secret`).
 
 LDAP-группы создаются через LDAP API, поэтому пересоздавать PVC OpenLDAP
 (как для `customLdifFiles`) не нужно. `groupOfNames` не допускает пустую
@@ -654,12 +659,20 @@ reconcile.
 "tenant.platform/core=core"` и в tenant-чарте `common.platformCore: core`:
 тогда каждый менеджер обрабатывает только свои namespace'ы.
 
+Keycloak Admin API настраивается `common.tenantOnboardingManager.keycloak.*`:
+по умолчанию используется внутренний Service `<name>-keycloak-http:80` и
+bootstrap-администратор `common.keycloak.adminUser/adminPassword`. Для
+production лучше создать service account с ролью `manage-clients` и задать
+`keycloak.clientId` / `keycloak.clientSecret` (client credentials). OIDC-клиент
+сверяется при каждом запуске, даже если тенант уже `ready`; остальные шаги
+пропускаются по `spec-hash`.
+
 Статус пишется в аннотации namespace:
 
 ```text
 tenant.platform/onboarding-status: ready|failed|in-progress
 tenant.platform/onboarding-message: "<шаг>: <ошибка>"
-tenant.platform/onboarding-ldap|s3|iam|iceberg: ready|failed
+tenant.platform/onboarding-ldap|s3|iam|iceberg|oidc: ready|failed|disabled
 tenant.platform/onboarding-spec-hash: <sha256 шаблонов policy>
 tenant.platform/onboarding-updated-at: <RFC3339>
 ```
@@ -717,8 +730,8 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.3 .
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.3
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.2.0 .
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.2.0
 
 cd ../user-onboarding-manager
 docker build -t ghcr.io/kmor76/user-onboarding-manager:0.3.0 .

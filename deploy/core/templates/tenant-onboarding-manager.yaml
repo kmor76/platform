@@ -5,6 +5,8 @@
 {{- $bindDn := $tom.ldap.bindDn | default (printf "cn=admin,%s" $baseDn) -}}
 {{- $groupOu := $tom.ldap.groupOu | default (printf "ou=groups,%s" $baseDn) -}}
 {{- $icebergUri := $tom.iceberg.restUri | default (printf "http://%s:8181" (include "core.prefixed" (list . "iceberg-metastore"))) -}}
+{{- $keycloakUrl := $tom.keycloak.url | default (printf "http://%s:80" (include "core.prefixed" (list . "keycloak-http"))) -}}
+{{- $keycloakRealm := $tom.keycloak.realm | default .Values.common.keycloak.realm -}}
 {{- $selector := $tom.labelSelector | default "tenant.platform/tenant=true" -}}
 {{- if $tom.additionalLabelSelector -}}
 {{- $selector = printf "%s,%s" $selector $tom.additionalLabelSelector -}}
@@ -44,6 +46,16 @@ rules:
       - watch
       - patch
       - update
+  # OIDC-шаг читает client-secret из Secret в namespace тенанта. RBAC не умеет
+  # ограничивать get по имени динамических объектов, поэтому доступ выдаётся
+  # на чтение Secret'ов во всех namespace'ах; селектор tenant.platform/* сужает
+  # круг обрабатываемых тенантов.
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -80,6 +92,10 @@ stringData:
   LDAP_ADMIN_PASSWORD: {{ .Values.common.openldap.adminPassword | quote }}
   S3_ACCESS_KEY_ID: {{ .Values.common.s3.accessKey | quote }}
   S3_SECRET_ACCESS_KEY: {{ .Values.common.s3.secretKey | quote }}
+  # Fallback-авторизация в Keycloak Admin API bootstrap-администратором.
+  KEYCLOAK_ADMIN_PASSWORD: {{ .Values.common.keycloak.adminPassword | quote }}
+  # Предпочтительный вариант — service account с ролью manage-clients.
+  KEYCLOAK_CLIENT_SECRET: {{ $tom.keycloak.clientSecret | default "" | quote }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -186,6 +202,28 @@ spec:
                   value: {{ $tom.s3.accountId | default "000000000000" | quote }}
                 - name: ICEBERG_REST_URI
                   value: {{ $icebergUri | quote }}
+                # Keycloak Admin API: OIDC-клиенты тенантов. По умолчанию —
+                # внутренний Service этого core, без зависимости от ingress.
+                - name: KEYCLOAK_URL
+                  value: {{ $keycloakUrl | quote }}
+                - name: KEYCLOAK_REALM
+                  value: {{ $keycloakRealm | quote }}
+                - name: KEYCLOAK_ADMIN_USER
+                  value: {{ .Values.common.keycloak.adminUser | quote }}
+                - name: KEYCLOAK_ADMIN_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $name }}
+                      key: KEYCLOAK_ADMIN_PASSWORD
+                {{- with $tom.keycloak.clientId }}
+                - name: KEYCLOAK_CLIENT_ID
+                  value: {{ . | quote }}
+                - name: KEYCLOAK_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $name }}
+                      key: KEYCLOAK_CLIENT_SECRET
+                {{- end }}
                 - name: POLICY_TEMPLATE_DIR
                   value: /etc/tenant-onboarding/policies
                 - name: DRY_RUN

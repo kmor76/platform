@@ -61,7 +61,8 @@ deploy/tenant/
     oauth2-proxy-app.yaml        # Application OIDC-gateway тенанта
     demo/gateway-demo.yaml       # демо-сервис за forward-auth (raw-манифесты)
     project.yaml                 # AppProject
-    namespace.yaml               # Namespace
+    namespace.yaml               # Namespace + аннотации tenant.platform/oidc-*
+    oidc-client-secret.yaml      # Secret OIDC-клиента для onboarding-менеджера
     spark-rbac.yaml              # RBAC для Spark-on-K8s
 ```
 
@@ -142,11 +143,13 @@ JupyterHub означает «без префикса»: ресурсы назы
 
 Namespace получает лейбл `tenant.platform/tenant: "true"` — по нему
 `tenant-onboarding-manager` в `core` создаёт LDAP-группы, S3-бакеты,
-IAM-группы/policy и Iceberg namespaces.
+IAM-группы/policy, Iceberg namespaces и OIDC-клиента тенанта.
 
-Отдельный шаг онбординга — OIDC-клиент тенанта в Keycloak (core). Один клиент
-используется JupyterHub и oauth2-proxy; его создаёт
-`scripts/keycloak-ensure-tenant-client.sh` (см. `onboarding.md`, шаг 3).
+OIDC-клиент (один на JupyterHub и oauth2-proxy) создаётся автоматически:
+tenant-чарт публикует желаемое состояние в аннотациях Namespace
+(`tenant.platform/oidc-*`) и Secret `<name>-oidc-client`, а менеджер
+идемпотентно синхронизирует его с Keycloak. Ручной скрипт
+`scripts/keycloak-ensure-tenant-client.sh` оставлен как fallback.
 
 Если в кластере несколько экземпляров `core`, задайте
 `common.platformCore: core` (или имя своего экземпляра): namespace получит
@@ -336,7 +339,13 @@ http://<name>-demo.<domain>/
   аутентифицированные пользователи realm). Для admin в JupyterHub задайте
   `common.jupyterhub.oauth.adminGroups` (например `<tenant>-admin`).
 
-Создание/обновление клиента (после того как известны domain и порт):
+Создание/обновление клиента выполняется автоматически
+`tenant-onboarding-manager` в core: tenant-чарт публикует в аннотациях
+Namespace `tenant.platform/oidc-*` (enabled/client-id/redirect-uris/secret-name),
+а в namespace создаётся Secret `<name>-oidc-client` с `client-secret`. Менеджер
+сверяет клиента при каждом запуске CronJob, в том числе у уже готового tenant'а.
+
+Ручной скрипт остаётся аварийным fallback'ом:
 
 ```bash
 KEYCLOAK_URL='http://<core>-keycloak.<domain>:30080' \
@@ -520,8 +529,11 @@ OAuth в Keycloak.
 2. В `live/<tenant>/values.local.yaml` добавьте `common.platformCore`,
    `common.ingress.httpPort`, `common.oidc.*`, `common.gateway.*`,
    `common.demo.*` и `common.jupyterhub.oauth.enabled: true`.
-3. Создайте OIDC-клиента тенанта (`scripts/keycloak-ensure-tenant-client.sh`)
-   с redirect URI `/hub/oauth_callback` и `/oauth2/callback`.
+3. OIDC-клиент создаётся автоматически: после синка tenant-чарт публикует
+   аннотации `tenant.platform/oidc-*` и Secret `<name>-oidc-client`, а
+   `tenant-onboarding-manager` в core создаёт/обновляет клиента в Keycloak.
+   Для ручного аварийного создания остаётся
+   `scripts/keycloak-ensure-tenant-client.sh`.
 4. Синкните tenant. ArgoCD создаст `<name>-oauth2-proxy` и демо-сервис;
    JupyterHub переключится на вход через Keycloak.
 5. Обновите снимок root-приложения:
@@ -607,7 +619,9 @@ kubectl -n argocd delete appproject <name>
   и резолвиться из подов и из браузера.
 - **JupyterHub: `Invalid parameter: redirect_uri`** — `redirectUris` клиента
   Keycloak не совпадает с `http://<name>-jupyter.<domain>:<httpPort>/hub/oauth_callback`.
-  Перезапустите `keycloak-ensure-tenant-client.sh` с правильным `REDIRECT_URIS`.
+  Проверьте аннотации Namespace `tenant.platform/oidc-*` и Secret
+  `<name>-oidc-client`; менеджер синхронизирует клиента при следующем запуске
+  (или запустите Job вручную). Аварийный вариант — `keycloak-ensure-tenant-client.sh`.
 - **`oauth2-proxy` в `CrashLoopBackOff`, `unable to discover issuer`** —
   issuer Keycloak недоступен из пода или `httpPort` не совпадает с публичным
   портом ingress. Проверьте:

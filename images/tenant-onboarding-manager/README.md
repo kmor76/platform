@@ -9,7 +9,28 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 3. IAM-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer` и
    managed policy из шаблонов `deploy/core/files/s3-policies/`;
 4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
-   на соответствующие S3-бакеты.
+   на соответствующие S3-бакеты;
+5. OIDC-клиент тенанта в Keycloak (если тенант его запросил).
+
+### OIDC-клиент тенанта
+
+Контракт с tenant-чартом:
+
+- Namespace-аннотации:
+  - `tenant.platform/oidc-enabled` — `"true"`/`"false"`;
+  - `tenant.platform/oidc-client-id` — clientId в Keycloak;
+  - `tenant.platform/oidc-redirect-uris` — redirect URI через запятую/пробел;
+  - `tenant.platform/oidc-secret-name` — имя Secret с `client-secret`;
+  - `tenant.platform/oidc-web-origins` — опционально.
+- Secret в namespace тенанта с ключом `client-secret`.
+
+Менеджер идемпотентно создаёт/обновляет confidential-клиента: standard flow,
+scopes `groups`, redirect URIs, web origins. Статус шага —
+`tenant.platform/onboarding-oidc: ready|failed|disabled`.
+
+OIDC-клиент сверяется даже у уже готового tenant'а (`onboarding-status: ready`),
+чтобы исправлять ручные удаления/изменения в Keycloak. Остальные шаги при этом
+по-прежнему пропускаются по `spec-hash`.
 
 ## Что важно понимать
 
@@ -45,6 +66,10 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 | `LDAP_URI`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_GROUP_OU`, `LDAP_ADMIN_PASSWORD` | OpenLDAP |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ACCOUNT_ID` | SeaweedFS S3/IAM |
 | `ICEBERG_REST_URI` | Iceberg REST metastore (внутренний Service) |
+| `KEYCLOAK_URL` | Keycloak Admin API (внутренний Service; пусто — OIDC-шаг падает только если тенант его запросил) |
+| `KEYCLOAK_REALM` | realm для клиентов тенантов (`platform`) |
+| `KEYCLOAK_ADMIN_USER` / `KEYCLOAK_ADMIN_PASSWORD` | fallback: bootstrap-администратор master |
+| `KEYCLOAK_CLIENT_ID` / `KEYCLOAK_CLIENT_SECRET` | предпочтительно: service account с `manage-clients` (client credentials) |
 | `POLICY_TEMPLATE_DIR` | каталог с шаблонами policy (ConfigMap) |
 | `DRY_RUN` | `true` — только логировать действия |
 | `FORCE_RECONCILE` | `true` — обрабатывать и уже готовые tenant'ы |
@@ -59,9 +84,9 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.3 .
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.2.0 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.3
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.2.0
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

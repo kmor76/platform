@@ -117,7 +117,7 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
 | `tenant/values/jupyterhub.yaml` | values чарта `jupyterhub` (вход через Keycloak) |
 | `tenant/values/oauth2-proxy.yaml` | values чарта `oauth2-proxy` (forward-auth тенанта) |
-| `tenant/scripts/keycloak-ensure-tenant-client.sh` | создать/обновить OIDC-клиента тенанта |
+| `tenant/scripts/keycloak-ensure-tenant-client.sh` | ручной fallback для OIDC-клиента тенанта (обычно его создаёт tenant-onboarding-manager) |
 | `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API (JWT Keycloak + группы) |
 | `core/files/s3-policies/*.json` | шаблоны IAM policy для tenant-onboarding-manager |
 | `core/scripts/keycloak-ensure-iceberg-client.sh` | создать/обновить клиента `iceberg` в существующем realm |

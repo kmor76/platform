@@ -107,7 +107,11 @@ type: application
 # values/oauth2-proxy.yaml. Публичный порт ingress-nginx теперь
 # common.ingress.httpPort; Ingress Keycloak включается
 # common.keycloak.ingress.enabled и больше не зависит от gateway.
-version: 0.23.0
+# 0.24.0 — feature: tenant-onboarding-manager создаёт OIDC-клиентов тенантов
+# по аннотациям Namespace tenant.platform/oidc-* и Secret <tenant>-oidc-client.
+# Добавлены common.tenantOnboardingManager.keycloak.*, шаг onboarding-oidc и
+# RBAC get secrets. Образ tenant-onboarding-manager 0.2.0.
+version: 0.24.0
 
 keywords:
   - argocd

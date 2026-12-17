@@ -13,6 +13,7 @@ STEP_ANNOTATIONS = {
     "s3": "tenant.platform/onboarding-s3",
     "iam": "tenant.platform/onboarding-iam",
     "iceberg": "tenant.platform/onboarding-iceberg",
+    "oidc": "tenant.platform/onboarding-oidc",
 }
 
 

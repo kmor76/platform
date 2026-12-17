@@ -12,11 +12,18 @@ POLICY_DIR = (
 
 
 class FakeK8s:
-    def __init__(self):
+    def __init__(self, secrets=None):
         self.patches = []
+        self.secrets = secrets or {}
 
     def patch_annotations(self, namespace, annotations):
         self.patches.append((namespace, annotations))
+
+    def get_secret(self, namespace, name, key):
+        try:
+            return self.secrets[(namespace, name)][key]
+        except KeyError as exc:
+            raise RuntimeError(f"secret {namespace}/{name} has no key {key}") from exc
 
 
 class FakeLdap:
@@ -48,6 +55,26 @@ class FakeIceberg:
 
     def ensure_tenant_namespaces(self, tenant):
         self.tenants.append(tenant)
+
+
+class FakeKeycloak:
+    def __init__(self, fail=False):
+        self.calls = []
+        self.fail = fail
+
+    def ensure_client(
+        self, client_id, redirect_uris, secret, web_origins=None
+    ):
+        if self.fail:
+            raise RuntimeError("keycloak is down")
+        self.calls.append(
+            {
+                "client_id": client_id,
+                "redirect_uris": list(redirect_uris),
+                "secret": secret,
+                "web_origins": web_origins,
+            }
+        )
 
 
 def _config():
@@ -147,3 +174,116 @@ def test_failure_marks_step_and_overall_status():
     assert failed[status.STATUS] == "failed"
     assert failed[status.STEP_ANNOTATIONS["iam"]] == "failed"
     assert "iam: boom" in failed[status.MESSAGE]
+
+
+def _oidc_annotations(client_id="acme"):
+    return {
+        "tenant.platform/oidc-enabled": "true",
+        "tenant.platform/oidc-client-id": client_id,
+        "tenant.platform/oidc-redirect-uris": (
+            "http://acme-jupyter.example:30080/hub/oauth_callback,"
+            "http://acme-demo.example:30080/oauth2/callback"
+        ),
+        "tenant.platform/oidc-secret-name": f"{client_id}-oidc-client",
+    }
+
+
+def test_oidc_client_is_created_from_namespace_annotations():
+    k8s = FakeK8s(
+        secrets={("acme", "acme-oidc-client"): {"client-secret": "s3cr3t"}}
+    )
+    keycloak = FakeKeycloak()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+        keycloak=keycloak,
+    )
+
+    result = onboarder.process(_namespace(annotations=_oidc_annotations()))
+
+    assert result.outcome == "ready"
+    assert keycloak.calls == [
+        {
+            "client_id": "acme",
+            "redirect_uris": [
+                "http://acme-jupyter.example:30080/hub/oauth_callback",
+                "http://acme-demo.example:30080/oauth2/callback",
+            ],
+            "secret": "s3cr3t",
+            "web_origins": None,
+        }
+    ]
+    assert any(
+        patch.get("tenant.platform/onboarding-oidc") == "ready"
+        for _, patch in k8s.patches
+    )
+
+
+def test_oidc_is_reconciled_even_when_tenant_is_skipped():
+    k8s = FakeK8s(
+        secrets={("acme", "acme-oidc-client"): {"client-secret": "s3cr3t"}}
+    )
+    keycloak = FakeKeycloak()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+        keycloak=keycloak,
+    )
+    annotations = {
+        status.STATUS: "ready",
+        status.SPEC_HASH: PolicyRenderer(str(POLICY_DIR)).spec_hash(),
+        **_oidc_annotations(),
+    }
+
+    result = onboarder.process(_namespace(annotations=annotations))
+
+    assert result.outcome == "skipped"
+    assert len(keycloak.calls) == 1
+    assert k8s.patches == [("acme", {"tenant.platform/onboarding-oidc": "ready"})]
+
+
+def test_oidc_failure_marks_step_and_overall_status():
+    k8s = FakeK8s(secrets={})
+    keycloak = FakeKeycloak()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+        keycloak=keycloak,
+    )
+
+    result = onboarder.process(_namespace(annotations=_oidc_annotations()))
+
+    assert result.outcome == "failed"
+    assert "oidc:" in result.message
+    assert keycloak.calls == []
+    failed = k8s.patches[-1][1]
+    assert failed[status.STATUS] == "failed"
+    assert failed[status.STEP_ANNOTATIONS["oidc"]] == "failed"
+    assert "oidc:" in failed[status.MESSAGE]
+
+
+def test_oidc_disabled_does_not_call_keycloak():
+    keycloak = FakeKeycloak()
+    k8s = FakeK8s()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+        keycloak=keycloak,
+    )
+
+    result = onboarder.process(_namespace())
+
+    assert result.outcome == "ready"
+    assert keycloak.calls == []

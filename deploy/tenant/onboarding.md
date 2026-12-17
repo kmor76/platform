@@ -23,8 +23,9 @@ JupyterHub, LDAP-группы, S3-бакеты, IAM-группы/policy и Icebe
 4. `deploy/tenant` разворачивает в namespace JupyterHub (вход через Keycloak
    напрямую), Spark RBAC, OIDC-gateway (`oauth2-proxy`) и (опционально)
    демо-сервис и Ingress'ы.
-5. В Keycloak создаётся OIDC-клиент тенанта — один на JupyterHub и
-   oauth2-proxy (см. шаг 1.1).
+5. `tenant-onboarding-manager` в Keycloak создаёт/обновляет OIDC-клиент
+   тенанта — один на JupyterHub и oauth2-proxy (по аннотациям Namespace,
+   см. шаг 1.1).
 
 > **Важно:** tenant-менеджер создаёт только группы. Пользователей в LDAP и IAM
 > заводит `user-onboarding-manager` из `PlatformUser` в git. IAM-группы
@@ -148,10 +149,27 @@ helm template <tenant> deploy/tenant \
   -f live/<tenant>/values.local.yaml > /tmp/<tenant>.yaml
 ```
 
-### Шаг 1.1. Создать OIDC-клиента тенанта в Keycloak
+### Шаг 1.1. OIDC-клиент тенанта в Keycloak
 
-Один клиент используется JupyterHub и oauth2-proxy. Realm JSON в core про
-тенантов не знает, поэтому клиента создаёт идемпотентный скрипт:
+Один клиент используется JupyterHub и oauth2-proxy. Создавать его вручную не
+нужно: tenant-чарт публикует желаемое состояние в аннотациях Namespace
+(`tenant.platform/oidc-*`) и Secret `<tenant>-oidc-client`, а
+`tenant-onboarding-manager` в core идемпотентно создаёт/обновляет клиента
+при следующем запуске CronJob (раз в минуту).
+
+Проверить после синка tenant:
+
+```bash
+kubectl get ns <tenant> -o jsonpath='{range .metadata.annotations}{@}{"\n"}{end}' \
+  | grep tenant.platform/oidc
+kubectl -n <tenant> get secret <tenant>-oidc-client
+kubectl get ns <tenant> -o jsonpath='{.metadata.annotations.tenant\.platform/onboarding-oidc}{"\n"}'
+```
+
+Ожидаемо: `tenant.platform/onboarding-oidc: ready`.
+
+Если нужно создать клиента вручную (аварийный вариант, например менеджер
+недоступен), остаётся скрипт:
 
 ```bash
 KEYCLOAK_URL='http://core-keycloak.<domain>:30080' \
@@ -162,11 +180,6 @@ CLIENT_SECRET='<common.oidc.clientSecret>' \
 REDIRECT_URIS='http://<tenant>-jupyter.<domain>:30080/hub/oauth_callback,http://<tenant>-demo.<domain>:30080/oauth2/callback' \
   deploy/tenant/scripts/keycloak-ensure-tenant-client.sh
 ```
-
-`CLIENT_ID` и `CLIENT_SECRET` должны совпадать с `common.oidc.clientId` /
-`common.oidc.clientSecret` в values тенанта. Если demo выключен, второй
-redirect URI можно не указывать. Повторный запуск обновляет существующего
-клиента.
 
 ## Шаг 2. Создать namespace (и imagePullSecret при приватном зеркале)
 
