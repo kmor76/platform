@@ -77,9 +77,10 @@ hub:
       authenticator_class: {{ if .Values.common.jupyterhub.oauth.enabled }}generic-oauth{{ else }}dummy{{ end }}
 {{- if .Values.common.jupyterhub.oauth.enabled }}
       {{- with .Values.common.jupyterhub.oauth.adminGroups }}
-      # Группы realm, получающие admin в JupyterHub (JupyterHub 5.x: load_roles).
+      # Группы realm, получающие admin в JupyterHub (JupyterHub 5.x: load_roles —
+      # список описаний ролей).
       load_roles:
-        admin:
+        - name: admin
           groups: {{ . | toJson }}
       {{- end }}
     # LOCAL: GenericOAuthenticator (oauthenticator) с Keycloak как IdP.
