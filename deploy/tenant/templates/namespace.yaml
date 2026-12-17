@@ -1,8 +1,32 @@
+{{- /*
+Контракт с tenant-onboarding-manager (core): желаемое состояние OIDC-клиента
+тенанта публикуется в аннотациях Namespace, а client-secret — в Secret
+<name>-oidc-client (templates/oidc-client-secret.yaml). Менеджер читает их и
+идемпотентно создаёт/обновляет клиента в Keycloak.
+*/ -}}
+{{- $oidcEnabled := or .Values.common.jupyterhub.oauth.enabled .Values.common.gateway.enabled -}}
+{{- $oidcRedirects := list -}}
+{{- if .Values.common.jupyterhub.oauth.enabled -}}
+{{- $jupyterHost := required "common.domain (or common.hosts.jupyterHost) is required when common.jupyterhub.oauth.enabled=true" (include "tenant.jupyterHost" .) -}}
+{{- $oidcRedirects = append $oidcRedirects (printf "http://%s:%v/hub/oauth_callback" $jupyterHost .Values.common.ingress.httpPort) -}}
+{{- end -}}
+{{- if .Values.common.gateway.enabled -}}
+{{- $demoHost := required "common.domain (or common.hosts.demoHost) is required when common.gateway.enabled=true" (include "tenant.demoHost" .) -}}
+{{- $oidcRedirects = append $oidcRedirects (printf "http://%s:%v/oauth2/callback" $demoHost .Values.common.ingress.httpPort) -}}
+{{- end -}}
 apiVersion: v1
 kind: Namespace
 metadata:
   # Namespace экземпляра: равен common.name.
   name: {{ include "tenant.name" . }}
+  annotations:
+    # Желаемое состояние OIDC-клиента для tenant-onboarding-manager.
+    tenant.platform/oidc-enabled: {{ $oidcEnabled | quote }}
+    {{- if $oidcEnabled }}
+    tenant.platform/oidc-client-id: {{ include "tenant.oidcClientId" . | quote }}
+    tenant.platform/oidc-redirect-uris: {{ join "," $oidcRedirects | quote }}
+    tenant.platform/oidc-secret-name: {{ include "tenant.prefixed" (list . "oidc-client") | quote }}
+    {{- end }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
     app.kubernetes.io/part-of: tenant-umbrella
@@ -10,7 +34,7 @@ metadata:
     #   kubectl get ns -l tenant.platform/instance=tenant2
     tenant.platform/instance: {{ include "tenant.name" . }}
     # Явный признак тенанта: по нему tenant-onboarding-manager в core
-    # находит новые namespace'ы и создаёт LDAP/S3/IAM/Iceberg-ресурсы.
+    # находит новые namespace'ы и создаёт LDAP/S3/IAM/Iceberg/OIDC-ресурсы.
     tenant.platform/tenant: "true"
     {{- with .Values.common.platformCore }}
     # Привязка к конкретному экземпляру core (для multi-core).

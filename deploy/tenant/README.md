@@ -1,23 +1,30 @@
 # argocd-tenant
 
-Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает **JupyterHub**
-(интерактивные ноутбуки) в namespace, имя которого задаётся `common.name`.
+Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает в namespace тенанта
+**JupyterHub** (интерактивные ноутбуки) и **OIDC-gateway** (`oauth2-proxy`)
+для демо-сервиса и будущих tenant-приложений.
+
+JupyterHub ходит в Keycloak (core) **напрямую** через
+`GenericOAuthenticator` — oauth2-proxy его не проксирует. oauth2-proxy
+закрывает forward-auth'ом демо-сервис `<name>-gateway-demo`; тот же механизм
+можно использовать для других Ingress'ов тенанта.
 
 Чарт можно развернуть **несколько раз одновременно** в одном кластере:
 `common.name` — это namespace, имя AppProject, префикс Application/release/
-ресурсов, ClusterIP-DNS и публичного хоста `<name>-jupyter.<domain>`.
-Второй экземпляр — это второй root-Application с другим `common.name`
-(в т.ч. из другой ветки git, см. раздел «Несколько экземпляров»).
+ресурсов, ClusterIP-DNS и публичных хостов `<name>-jupyter.<domain>` /
+`<name>-demo.<domain>`. Второй экземпляр — это второй root-Application с другим
+`common.name` (в т.ч. из другой ветки git, см. раздел «Несколько экземпляров»).
 
-Values чарта jupyterhub лежат в **отдельном файле** и повторяют структуру
-default `values.yaml` этого чарта. В общем `values.yaml` остались только
-значения, влияющие на работу приложения (`common.*`) и оверлеи.
+Values дочерних чартов лежат в **отдельных файлах** и повторяют структуру
+default `values.yaml` этих чартов. В общем `values.yaml` остались только
+значения, влияющие на работу приложений (`common.*`) и оверлеи.
 Всё, что управляет развёртыванием (источник, версия, releaseName,
-`syncPolicy`), задано в манифесте `templates/jupyterhub-app.yaml`.
+`syncPolicy`), задано в манифестах `templates/*-app.yaml`.
 
 | Приложение | Источник | Версия | Values | Где задан источник |
 |---|---|---|---|---|
 | `jupyterhub` | `https://hub.jupyter.org/helm-chart` (chart `jupyterhub`) | `4.3.5` | `values/jupyterhub.yaml` | `templates/jupyterhub-app.yaml` |
+| `oauth2-proxy` | `https://oauth2-proxy.github.io/manifests` (chart `oauth2-proxy`) | `10.7.4` | `values/oauth2-proxy.yaml` | `templates/oauth2-proxy-app.yaml` |
 
 Что рендерит чарт:
 
@@ -25,8 +32,12 @@ default `values.yaml` этого чарта. В общем `values.yaml` ост�
 - `AppProject` `<name>` (разрешённые источники и destination; `sourceRepos: "*"`);
 - `Application <name>-jupyterhub` (sync-wave 1) с автоматическим синком
   (`prune`, `selfHeal`);
+- `Application <name>-oauth2-proxy` (sync-wave 2, при
+  `common.gateway.enabled: true`);
 - `ServiceAccount <name>-spark`, `Role`/`RoleBinding` `<name>-spark-driver` —
   RBAC для Spark-on-K8s (`templates/spark-rbac.yaml`);
+- демо-сервис `<name>-gateway-demo` (Deployment/Service/Ingress, sync-wave 3,
+  при `common.demo.enabled` + `common.gateway.enabled`);
 - опционально `Ingress <name>-jupyterhub` при `common.ingress.enabled: true`.
 
 > StarRocks НЕ входит в этот umbrella. Если понадобится — добавьте его
@@ -36,44 +47,66 @@ default `values.yaml` этого чарта. В общем `values.yaml` ост�
 
 ```
 deploy/tenant/
-  values.yaml                 # common.* + оверлеи (jupyterHub.values)
-  values/jupyterhub.yaml      # копия default values.yaml чарта jupyterhub 4.3.5
-  values.example.yaml         # шаблон оверлея инстанса (см. live/)
-  scripts/sync-child-values.sh# сверка values/<chart>.yaml с upstream
+  values.yaml                    # common.* + оверлеи (jupyterHub.values, gateway.values)
+  values/jupyterhub.yaml         # копия default values.yaml чарта jupyterhub 4.3.5
+  values/oauth2-proxy.yaml       # копия default values.yaml чарта oauth2-proxy 10.7.4
+  values.example.yaml            # шаблон оверлея инстанса (см. live/)
+  scripts/
+    sync-child-values.sh         # сверка values/<chart>.yaml с upstream
+    gen-cookie-secret.sh         # cookie-secret для oauth2-proxy (32 байта base64url)
+    keycloak-ensure-tenant-client.sh  # OIDC-клиент тенанта (JupyterHub + oauth2-proxy)
   templates/
-    _helpers.tpl              # tenant.name/tenant.prefixed/tenant.host + childValues
-    jupyterhub-app.yaml       # Application: источник/версия/releaseName/syncPolicy
-    project.yaml              # AppProject
-    namespace.yaml            # Namespace
-    spark-rbac.yaml           # RBAC для Spark-on-K8s
+    _helpers.tpl                 # tenant.name/tenant.host/oidcIssuer + childValues
+    jupyterhub-app.yaml          # Application: источник/версия/releaseName/syncPolicy
+    oauth2-proxy-app.yaml        # Application OIDC-gateway тенанта
+    demo/gateway-demo.yaml       # демо-сервис за forward-auth (raw-манифесты)
+    project.yaml                 # AppProject
+    namespace.yaml               # Namespace + аннотации tenant.platform/oidc-*
+    oidc-client-secret.yaml      # Secret OIDC-клиента для onboarding-менеджера
+    spark-rbac.yaml              # RBAC для Spark-on-K8s
 ```
 
 ## Общие переменные
 
 Блок `common.*` в `values.yaml` — единый источник. В `values/jupyterhub.yaml`
-он подставляется на «родных» путях чарта (файл рендерится через `tpl`):
+и `values/oauth2-proxy.yaml` он подставляется на «родных» путях чартов (файлы
+рендерятся через `tpl`):
 
 | `common.*` | Куда попадает |
 |---|---|
-| `common.name` | Namespace, AppProject, префикс `Application`/`releaseName`, `fullnameOverride` дочернего чарта, Spark RBAC, публичный хост |
-| `common.domain` | домен публичного хоста `<name>-jupyter.<domain>` |
-| `common.hosts.jupyterHost` | явный override публичного хоста (вместо `<name>-jupyter.<domain>`) |
+| `common.name` | Namespace, AppProject, префикс `Application`/`releaseName`, `fullnameOverride` дочерних чартов, Spark RBAC, публичные хосты |
+| `common.domain` | домены публичных хостов `<name>-jupyter.<domain>` и `<name>-demo.<domain>` |
+| `common.hosts.jupyterHost` / `demoHost` | явные override'ы публичных хостов |
 | `common.ingress.enabled` | включить `Ingress` JupyterHub через ingress-nginx |
 | `common.ingress.className` | `ingressClassName` (по умолчанию `nginx`) |
+| `common.ingress.httpPort` | публичный порт ingress-nginx в redirect/auth-signin URL |
+| `common.platformCore` | лейбл namespace и (по умолчанию) имя core для issuer Keycloak |
+| `common.oidc.clientId` | clientId в Keycloak (пусто → `common.name`), общий для JupyterHub и oauth2-proxy |
+| `common.oidc.clientSecret` | client secret того же клиента |
+| `common.oidc.issuerUrl` | issuer Keycloak; пусто → из `platformCore` + `domain` + `ingress.httpPort` |
+| `common.oidc.realm` | realm Keycloak (по умолчанию `platform`) |
+| `common.oidc.allowedGroups` | `--allowed-group` oauth2-proxy и `allowed_groups` JupyterHub |
+| `common.gateway.enabled` | Application `<name>-oauth2-proxy` и Ingress демо-сервиса |
+| `common.gateway.cookieSecret` | `--cookie-secret` oauth2-proxy |
+| `common.demo.enabled` / `image.*` | демо-сервис `<name>-gateway-demo` |
 | `common.storageClass` | `singleuser.storage.dynamic.storageClass` (пусто → `null`, т.е. дефолтная) |
 | `common.imagePullSecret` | top-level `imagePullSecrets` (пусто → `[]`) |
 | `common.jupyterhub.proxySecretToken` | `proxy.secretToken` (обязателен) |
+| `common.jupyterhub.oauth.enabled` | прямой OAuth JupyterHub в Keycloak (`generic-oauth`) |
+| `common.jupyterhub.oauth.adminGroups` | группы realm с admin в JupyterHub |
 
 Оверлеи конкретных инстансов лежат вне чарта — `live/<name>/values.local.yaml`
 (папка = `common.name`, см. `live/README.md`); dev-стенд коммитится в git.
-Секреты (`proxySecretToken`) задаются там же. Токен обязателен: без
-него чарт генерирует новый `randAlphaNum 64` при каждом рендере, и ArgoCD
-вечно показывает OutOfSync. У каждого экземпляра должен быть свой токен.
+Секреты (`proxySecretToken`, `oidc.clientSecret`, `gateway.cookieSecret`)
+задаются там же. `proxySecretToken` обязателен: без него чарт генерирует новый
+`randAlphaNum 64` при каждом рендере, и ArgoCD вечно показывает OutOfSync.
+У каждого экземпляра должен быть свой токен.
 
 Остальные настройки jupyterhub (образ, `defaultUrl`, `hub.config`,
 `networkPolicy`, ресурсы, ingress…) задаются в `values/jupyterhub.yaml` на
-путях самого чарта. Места, отличающиеся от upstream, помечены комментарием
-`LOCAL:`. Разовые/секретные правки — оверлей `jupyterHub.values` в
+путях самого чарта, oauth2-proxy — в `values/oauth2-proxy.yaml`. Места,
+отличающиеся от upstream, помечены комментарием `LOCAL:`. Разовые/секретные
+правки — оверлеи `jupyterHub.values` / `gateway.values` в
 `live/<name>/values.local.yaml`.
 
 ## Именование экземпляра
@@ -85,14 +118,17 @@ deploy/tenant/
 |---|---|
 | Namespace | `<name>` |
 | AppProject | `<name>` |
-| Application | `<name>-jupyterhub` |
-| Helm release | `<name>-jupyterhub` |
+| Application | `<name>-jupyterhub`, `<name>-oauth2-proxy` |
+| Helm release | `<name>-jupyterhub`, `<name>-oauth2-proxy` |
 | Hub Deployment/Service | `<name>-jupyterhub-hub` |
 | Proxy Service | `<name>-jupyterhub-proxy-public` |
 | user-scheduler ClusterRole/CRB | `<name>-jupyterhub-user-scheduler` |
 | Spark ServiceAccount | `<name>-spark` |
 | Spark Role/RoleBinding | `<name>-spark-driver` |
-| Публичный хост | `<name>-jupyter.<common.domain>` |
+| OIDC-gateway | `<name>-oauth2-proxy` |
+| Демо-сервис | `<name>-gateway-demo` |
+| Публичный хост JupyterHub | `<name>-jupyter.<common.domain>` |
+| Публичный хост demo/gateway | `<name>-demo.<common.domain>` |
 | Внутренний DNS | `<name>-jupyterhub-proxy-public.<name>.svc.cluster.local` |
 
 Важно: в `values/jupyterhub.yaml` `fullnameOverride` теперь равен
@@ -107,7 +143,13 @@ JupyterHub означает «без префикса»: ресурсы назы
 
 Namespace получает лейбл `tenant.platform/tenant: "true"` — по нему
 `tenant-onboarding-manager` в `core` создаёт LDAP-группы, S3-бакеты,
-IAM-группы/policy и Iceberg namespaces.
+IAM-группы/policy, Iceberg namespaces и OIDC-клиента тенанта.
+
+OIDC-клиент (один на JupyterHub и oauth2-proxy) создаётся автоматически:
+tenant-чарт публикует желаемое состояние в аннотациях Namespace
+(`tenant.platform/oidc-*`) и Secret `<name>-oidc-client`, а менеджер
+идемпотентно синхронизирует его с Keycloak. Ручной скрипт
+`scripts/keycloak-ensure-tenant-client.sh` оставлен как fallback.
 
 Если в кластере несколько экземпляров `core`, задайте
 `common.platformCore: core` (или имя своего экземпляра): namespace получит
@@ -173,12 +215,17 @@ Role/RoleBinding `<name>-spark-driver` в рамках namespace) и включ�
 ## Предпосылки
 
 1. **ArgoCD** установлен в кластере.
-2. В ArgoCD зарегистрирован публичный helm-репозиторий JupyterHub
-   (для ArgoCD CLI в Docker — см. `deploy/core/DEPLOYMENT.md`):
+2. В ArgoCD зарегистрированы публичные helm-репозитории JupyterHub и
+   oauth2-proxy (для ArgoCD CLI в Docker — см. `deploy/core/DEPLOYMENT.md`):
    ```bash
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
+   argocd repo add https://oauth2-proxy.github.io/manifests --type helm --name oauth2-proxy
    ```
-3. **(Только для приватного зеркала)** в namespace экземпляра создан
+3. **core развёрнут**: Keycloak доступен как issuer, а в realm `platform`
+   создан OIDC-клиент тенанта (см. `scripts/keycloak-ensure-tenant-client.sh`).
+   Для issuer по умолчанию задайте `common.platformCore: core`; для настоящего
+   DNS/TLS — `common.oidc.issuerUrl`.
+4. **(Только для приватного зеркала)** в namespace экземпляра создан
    imagePullSecret; имя задаётся через `common.imagePullSecret` (по умолчанию
    пусто — образы публичные). Пример:
    ```bash
@@ -196,29 +243,32 @@ Role/RoleBinding `<name>-spark-driver` в рамках namespace) и включ�
    > (`kubectl -n <name> delete pod -l component=image-puller`), ArgoCD сам
    > повторит hook.
 
-4. Для публикации JupyterHub снаружи — установленный `ingress-nginx` и
-   `common.domain` (или `common.hosts.jupyterHost`).
+5. Для публикации JupyterHub/demo снаружи — установленный `ingress-nginx` и
+   `common.domain` (или `common.hosts.jupyterHost` / `demoHost`).
 
 ## Установка
 
 ```bash
 # 1. Оверлей инстанса (папка = common.name; dev-стенд коммитится в git)
 cp deploy/tenant/values.example.yaml live/tenant/values.local.yaml
-$EDITOR live/tenant/values.local.yaml  # common.name, common.domain,
-                                      # ingress, proxySecretToken
+$EDITOR live/tenant/values.local.yaml  # common.name/domain/platformCore,
+                                      # oidc.clientSecret, gateway.cookieSecret,
+                                      # proxySecretToken
 
 # 2. Проверка
 helm lint deploy/tenant
 helm template deploy/tenant -f live/tenant/values.local.yaml
 
-# 3. Применить (создаст Namespace, AppProject, Application <name>-jupyterhub)
+# 3. Применить (создаст Namespace, AppProject, Application'ы jupyterhub и
+#    oauth2-proxy, демо-сервис при включённых common.demo/gateway)
 helm template deploy/tenant -f live/tenant/values.local.yaml | kubectl apply -f -
 ```
 
-Публичный URL при включённом ingress:
+Публичные URL при включённых ingress/gateway:
 
 ```
 http://<name>-jupyter.<common.domain>:30080/
+http://<name>-demo.<common.domain>:30080/      # demo за forward-auth
 ```
 
 Порт `30080` — NodePort 80 существующего ingress-nginx (в других кластерах
@@ -233,14 +283,100 @@ kubectl -n <name> get sa <name>-spark
 kubectl -n <name> get role,rolebinding <name>-spark-driver
 kubectl get clusterrole,clusterrolebinding | grep <name>-jupyterhub-user-scheduler
 kubectl -n <name> get ingress <name>-jupyterhub   # при ingress.enabled
+# при common.gateway.enabled:
+kubectl -n <name> get svc <name>-oauth2-proxy <name>-gateway-demo
+kubectl -n <name> get ingress <name>-oauth2-proxy <name>-gateway-demo
 argocd app list | grep <name>
 ```
 
 Проверка URL:
 
 ```bash
+# JupyterHub: должен увести на страницу логина Keycloak
 curl -I http://<name>-jupyter.<common.domain>:30080/
+
+# demo: без сессии — 302 на Keycloak
+curl -si http://<name>-demo.<common.domain>:30080/ | head -5
 ```
+
+Полный сценарий входа (cookie oauth2-proxy и заголовки `X-Auth-Request-*`)
+удобнее проходить в браузере: откройте demo-URL, войдите пользователем из
+группы тенанта, после возврата сервис покажет заголовки запроса.
+
+## OIDC-gateway и JupyterHub
+
+В тенанте два независимых механизма аутентификации, оба через Keycloak (core):
+
+```
+JupyterHub (GenericOAuthenticator) ──OIDC──► Keycloak (core)
+       ▲
+       │ браузер
+http://<name>-jupyter.<domain>/
+
+demo / будущие tenant-сервисы
+       ▲
+       │ ingress-nginx forward-auth
+       ├─ /oauth2/* ──► <name>-oauth2-proxy ──OIDC──► Keycloak (core)
+       └─ /         ──► <name>-gateway-demo
+http://<name>-demo.<domain>/
+```
+
+- **JupyterHub** ходит в Keycloak напрямую: `hub.config.JupyterHub.authenticator_class:
+  generic-oauth`, redirect URI `<name>-jupyter.<domain>:<httpPort>/hub/oauth_callback`.
+  oauth2-proxy его не проксирует (нет двойного входа).
+- **oauth2-proxy** (`provider=oidc`, upstream `file:///dev/null`) закрывает
+  forward-auth'ом demo-сервис и любые будущие Ingress'ы тенанта. Свой Ingress
+  публикует `/oauth2/*` на `<name>-demo.<domain>`; демо-сервис — на том же
+  хосте.
+- **Один OIDC-клиент на tenant** (`common.oidc.clientId`, по умолчанию
+  `common.name`) с двумя redirect URI. Секрет — общий
+  (`common.oidc.clientSecret`).
+- **Issuer** Keycloak: `common.oidc.issuerUrl` либо (если пусто) вычисляется из
+  `common.platformCore` + `common.domain` + `common.ingress.httpPort` +
+  `common.oidc.realm` (см. `tenant.oidcIssuer`). Он должен совпадать с issuer,
+  который публикует Keycloak, и резолвиться из подов и из браузера.
+- **Группы**: `common.oidc.allowedGroups` ограничивает вход (пусто — все
+  аутентифицированные пользователи realm). Для admin в JupyterHub задайте
+  `common.jupyterhub.oauth.adminGroups` (например `<tenant>-admin`).
+
+Создание/обновление клиента выполняется автоматически
+`tenant-onboarding-manager` в core: tenant-чарт публикует в аннотациях
+Namespace `tenant.platform/oidc-*` (enabled/client-id/redirect-uris/secret-name),
+а в namespace создаётся Secret `<name>-oidc-client` с `client-secret`. Менеджер
+сверяет клиента при каждом запуске CronJob, в том числе у уже готового tenant'а.
+
+Ручной скрипт остаётся аварийным fallback'ом:
+
+```bash
+KEYCLOAK_URL='http://<core>-keycloak.<domain>:30080' \
+REALM=platform \
+ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
+CLIENT_ID='<name>' \
+CLIENT_SECRET='<common.oidc.clientSecret>' \
+REDIRECT_URIS='http://<name>-jupyter.<domain>:30080/hub/oauth_callback,http://<name>-demo.<domain>:30080/oauth2/callback' \
+  deploy/tenant/scripts/keycloak-ensure-tenant-client.sh
+```
+
+Cookie-secret для oauth2-proxy:
+
+```bash
+deploy/tenant/scripts/gen-cookie-secret.sh
+```
+
+Ограничения dev-стенда (как и раньше в core):
+
+- **Нет TLS.** `--cookie-secure=false`, трафик и `clientSecret` идут по HTTP.
+  Для реального использования — TLS на ingress, `cookie-secure=true` и
+  `https`-redirect URI в клиенте.
+- **LDAP-пользователи с `email_verified=false`.** oauth2-proxy запускается с
+  `--insecure-oidc-allow-unverified-email=true` и JupyterHub не проверяет
+  `email_verified`; адрес считается доверенным, потому что приходит из
+  каталога.
+- **auth-url — внутренний Service.** `auth-url` указывает на
+  `<name>-oauth2-proxy.<name>.svc.cluster.local` (порт 80 на IP ноды не
+  слушается), `auth-signin` — публичный адрес с `ingress.httpPort`.
+- **Cookie привязана к хосту demo.** Будущие сервисы на других хостах
+  потребуют общего cookie-domain (или публикации на том же хосте).
 
 ## Несколько экземпляров
 
@@ -338,6 +474,16 @@ argocd app list | grep -E 'tenant|jupyter'
    `values/jupyterhub.yaml` (иначе «Redirect loop detected»).
 4. `helm lint` + `helm template` → коммит → sync.
 
+## Обновление версии oauth2-proxy
+
+1. Поднимите `targetRevision` в `templates/oauth2-proxy-app.yaml`.
+2. Сверьте `values/oauth2-proxy.yaml` с upstream:
+   ```bash
+   deploy/tenant/scripts/sync-child-values.sh oauth2-proxy <version>
+   ```
+   Перенесите значимые изменения, сохранив пометки `LOCAL:`.
+3. `helm lint` + `helm template` → коммит → sync.
+
 ## Переход на 0.5.0 (multi-instance)
 
 В 0.5.0 имена всех ресурсов получили префикс `common.name`, поэтому у
@@ -370,6 +516,31 @@ Application с `--cascade=orphan`, затем пересоздать StatefulSet
 с существующими PVC (имена PVC содержат namespace, но не release, поэтому
 они переживут переименование, пока namespace не удалён).
 
+## Переход на 0.7.0 (OIDC-gateway из core)
+
+В 0.7.0 `oauth2-proxy`, демо-сервис и OIDC-клиент `gateway` перенесены из
+`deploy/core` в tenant. JupyterHub переведён с dummy-аутентификации на прямой
+OAuth в Keycloak.
+
+1. В `live/core/values.local.yaml` удалите `common.gateway.*` и
+   `common.demo.*`, добавьте `common.ingress.httpPort` и
+   `common.keycloak.ingress.enabled: true` (см. `deploy/core/DEPLOYMENT.md`,
+   «Переход на 0.23.0»).
+2. В `live/<tenant>/values.local.yaml` добавьте `common.platformCore`,
+   `common.ingress.httpPort`, `common.oidc.*`, `common.gateway.*`,
+   `common.demo.*` и `common.jupyterhub.oauth.enabled: true`.
+3. OIDC-клиент создаётся автоматически: после синка tenant-чарт публикует
+   аннотации `tenant.platform/oidc-*` и Secret `<name>-oidc-client`, а
+   `tenant-onboarding-manager` в core создаёт/обновляет клиента в Keycloak.
+   Для ручного аварийного создания остаётся
+   `scripts/keycloak-ensure-tenant-client.sh`.
+4. Синкните tenant. ArgoCD создаст `<name>-oauth2-proxy` и демо-сервис;
+   JupyterHub переключится на вход через Keycloak.
+5. Обновите снимок root-приложения:
+   ```bash
+   argocd app set tenant-umbrella --values-literal-file /work/live/<tenant>/values.local.yaml
+   ```
+
 ## Удаление экземпляра
 
 Если root-приложение создано с `--set-finalizer` (см. выше), достаточно
@@ -394,7 +565,7 @@ kubectl get pv            # PV экземпляра должны исчезну�
 финализатор уже стоит в шаблоне:
 
 ```bash
-kubectl -n argocd delete app <name>-jupyterhub
+kubectl -n argocd delete app <name>-jupyterhub <name>-oauth2-proxy
 kubectl delete ns <name>
 kubectl -n argocd delete appproject <name>
 ```
@@ -442,6 +613,33 @@ kubectl -n argocd delete appproject <name>
   `<name>-jupyter.<domain>` резолвится, ingress-nginx слушает нужный NodePort
   (в этом кластере `30080`) и `kubectl -n <name> get ingress <name>-jupyterhub`
   имеет адрес/бэкенд `<name>-jupyterhub-proxy-public`.
+- **`common.oidc.issuerUrl ... required` / пустой issuer** — задайте
+  `common.platformCore` и `common.domain` (issuer вычисляется автоматически)
+  либо `common.oidc.issuerUrl` явно. Адрес должен совпадать с issuer Keycloak
+  и резолвиться из подов и из браузера.
+- **JupyterHub: `Invalid parameter: redirect_uri`** — `redirectUris` клиента
+  Keycloak не совпадает с `http://<name>-jupyter.<domain>:<httpPort>/hub/oauth_callback`.
+  Проверьте аннотации Namespace `tenant.platform/oidc-*` и Secret
+  `<name>-oidc-client`; менеджер синхронизирует клиента при следующем запуске
+  (или запустите Job вручную). Аварийный вариант — `keycloak-ensure-tenant-client.sh`.
+- **`oauth2-proxy` в `CrashLoopBackOff`, `unable to discover issuer`** —
+  issuer Keycloak недоступен из пода или `httpPort` не совпадает с публичным
+  портом ingress. Проверьте:
+  `kubectl -n <name> logs deploy/<name>-oauth2-proxy --tail=50` и
+  `kubectl -n <name> run -it --rm t --image=curlimages/curl -- curl -sI http://<core>-keycloak.<domain>:<httpPort>/realms/platform/.well-known/openid-configuration`.
+- **demo отдаёт 500/502** — проверьте аннотацию `auth-url`: она должна
+  указывать на `<name>-oauth2-proxy.<name>.svc.cluster.local/oauth2/auth`, а не
+  на публичный хост. Также проверьте, что Ingress'ы и Service
+  `<name>-oauth2-proxy` существуют.
+- **`502 Bad Gateway` на `/oauth2/callback`, `upstream sent too big header`** —
+  в `values/oauth2-proxy.yaml` уже заданы `proxy-buffer-size: 16k` и
+  `proxy-buffers-number: 4`; проверьте их на живом Ingress.
+- **demo показывает страницу входа по кругу** — cookie не сохраняется:
+  `--cookie-secure=false` (HTTP-стенд) и браузер не блокирует cookie для
+  `*.nip.io`. В логах oauth2-proxy видны `/oauth2/auth` без сессии.
+- **`common.gateway.cookieSecret` невалиден** — oauth2-proxy принимает только
+  16/24/32 байта (base64url без padding). Используйте
+  `deploy/tenant/scripts/gen-cookie-secret.sh`, а не `openssl rand -base64 32`.
 
 ## Как добавить ещё один Helm-чарт в umbrella
 

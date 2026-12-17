@@ -403,12 +403,14 @@ httpRoute:
 
 ingress:
   # LOCAL: публикуем Keycloak через ingress-nginx на <name>-keycloak.<domain>
-  # (core.keycloakHost). Обязательно для OIDC: oauth2-proxy ходит в discovery по
-  # публичному issuer (http://<keycloakHost>:<httpPort>/realms/<realm>), а
-  # браузер — на страницу логина и обратно на callback gateway. Путь — корень:
-  # Keycloak живёт от /, без префикса /auth (http.relativePath: "/").
-  # Требует common.domain (или common.hosts.keycloakHost) — см. core.host.
-  enabled: {{ if and .Values.common.gateway.enabled (include "core.keycloakHost" .) }}true{{ else }}false{{ end }}
+  # (core.keycloakHost). Обязательно для OIDC-клиентов тенантов: oauth2-proxy и
+  # JupyterHub ходят в discovery по публичному issuer
+  # (http://<keycloakHost>:<httpPort>/realms/<realm>), а браузер — на страницу
+  # логина и обратно на callback. Путь — корень: Keycloak живёт от /, без
+  # префикса /auth (http.relativePath: "/").
+  # Включается common.keycloak.ingress.enabled; требует common.domain (или
+  # common.hosts.keycloakHost) — см. core.host.
+  enabled: {{ if and .Values.common.keycloak.ingress.enabled (include "core.keycloakHost" .) }}true{{ else }}false{{ end }}
   # The name of the Ingress Class associated with this ingress
   ingressClassName: nginx
   # The Service port targeted by the Ingress

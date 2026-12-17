@@ -18,24 +18,64 @@
 common:
   # Namespace + AppProject + префикс Application/release/ресурсов + хост.
   name: tenant
+  # Привязка к core: лейбл tenant.platform/core и вычисление issuer Keycloak
+  # (если ниже не задан common.oidc.issuerUrl).
+  platformCore: core
   # Домен публичного Ingress-хоста: <name>-jupyter.<domain>.
   # Для доступа по IP без DNS удобно nip.io.
   domain: 89.169.130.142.nip.io
   # Явные override'ы хостов (необязательно; по умолчанию собираются из domain).
   hosts: {}
     # jupyterHost: tenant-jupyter.example.com
+    # demoHost: tenant-demo.example.com
   # Публикация JupyterHub через ingress-nginx. Требует common.domain
   # (или common.hosts.jupyterHost).
   ingress:
     enabled: true
     className: nginx
+    # Публичный порт ingress-nginx (NodePort 80:30080).
+    httpPort: 30080
   storageClass: ""
   imagePullSecret: ""          # пусто: образы публичные (приватное зеркало — имя Secret)
+
+  # Один OIDC-клиент тенанта в Keycloak (core): JupyterHub + oauth2-proxy.
+  # Создаётся скриптом deploy/tenant/scripts/keycloak-ensure-tenant-client.sh.
+  oidc:
+    clientId: tenant            # пусто -> common.name
+    clientSecret: strong-tenant-client-secret
+    # Пусто -> http://<platformCore>-keycloak.<domain>:<ingress.httpPort>/realms/<realm>
+    issuerUrl: ""
+    realm: platform
+    # Пусто — пускаем всех аутентифицированных пользователей realm.
+    allowedGroups:
+      - tenant-member
+      - tenant-admin
+
+  # OIDC-gateway тенанта: forward-auth для demo и будущих tenant-сервисов.
+  gateway:
+    enabled: true
+    # deploy/tenant/scripts/gen-cookie-secret.sh (32 байта base64url).
+    cookieSecret: REPLACE_WITH_gen-cookie-secret.sh
+
+  # Демо-сервис за gateway (echo заголовков X-Auth-Request-*).
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
 
   jupyterhub:
     # >32-символьная случайная hex-строка (openssl rand -hex 32).
     # У каждого экземпляра должен быть свой токен.
     proxySecretToken: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    # Прямой OAuth JupyterHub в Keycloak. Использует common.oidc.*.
+    oauth:
+      enabled: true
+      scopes: ["openid", "profile", "email", "groups"]
+      usernameClaim: preferred_username
+      loginService: Keycloak
+      adminGroups:
+        - tenant-admin
 
 # Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
 # Здесь обычно только секреты и разовые переопределения — постоянные
@@ -46,3 +86,9 @@ jupyterHub:
     #   config:
     #     JupyterHub:
     #       admin_access: true
+
+# Доп. значения чарта oauth2-proxy (накладываются поверх
+# values/oauth2-proxy.yaml). Обычно ничего не нужно: clientSecret/cookieSecret
+# берутся из common.oidc.* / common.gateway.*.
+gateway:
+  values: {}

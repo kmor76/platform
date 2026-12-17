@@ -14,15 +14,38 @@
 # -----------------------------------------------------------------------------
 common:
   name: tenant
+  platformCore: core
   domain: 89.169.137.103.nip.io
   hosts: {}
   ingress:
     enabled: true
     className: nginx
+    httpPort: 30080
   storageClass: ""
   imagePullSecret: ""
+  oidc:
+    clientId: tenant
+    clientSecret: 0d054945ca3ccecea24fe79452645d1cb313550dd0b1c1c2ef3f7c166c11484a
+    issuerUrl: ""
+    realm: platform
+    allowedGroups: []
+  gateway:
+    enabled: true
+    cookieSecret: Q-pJo080BothL2AYZ737X-ajs0GkpQBXdNsWTtZwCJ0
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
   jupyterhub:
     proxySecretToken: 6177696a5739af550ca3574ede3682e6a60e7e3e20c58fc7e8f4065a8fff36d7
+    oauth:
+      enabled: true
+      scopes: ["openid", "profile", "email", "groups"]
+      usernameClaim: preferred_username
+      loginService: Keycloak
+      adminGroups:
+        - tenant-admin
 
 # Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
 jupyterHub:

@@ -10,12 +10,13 @@
 # Использование:
 #   deploy/tenant/scripts/sync-child-values.sh <chart> <version>
 #   deploy/tenant/scripts/sync-child-values.sh jupyterhub 4.4.0
+#   deploy/tenant/scripts/sync-child-values.sh oauth2-proxy 10.7.4
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <jupyterhub> <version>" >&2
+  echo "usage: $0 <jupyterhub|oauth2-proxy> <version>" >&2
   exit 2
 fi
 
@@ -37,6 +38,9 @@ trap 'rm -rf "${WORKDIR}"' EXIT
 case "${CHART}" in
   jupyterhub)
     UPSTREAM_REPO="https://hub.jupyter.org/helm-chart"
+    ;;
+  oauth2-proxy)
+    UPSTREAM_REPO="https://oauth2-proxy.github.io/manifests"
     ;;
   *)
     echo "error: unknown chart '${CHART}'" >&2

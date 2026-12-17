@@ -50,7 +50,6 @@ common.name=core2 не пересекается с первым ни имена�
 {{- end }}
 
 {{/* Публичные хосты конкретных сервисов. */}}
-{{- define "core.demoHost" -}}{{ include "core.host" (list . "demo") }}{{- end }}
 {{- define "core.keycloakHost" -}}{{ include "core.host" (list . "keycloak") }}{{- end }}
 {{- define "core.icebergHost" -}}{{ include "core.host" (list . "iceberg") }}{{- end }}
 
@@ -155,15 +154,6 @@ S3-эндпоинт warehouse: common.s3.endpoint (внешний S3) или
 */}}
 {{- define "argocd.keycloak.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/keycloak.yaml" "app" "keycloak" "ctx" .) -}}
-{{- end }}
-
-{{/*
-Общие helm.values для приложения oauth2-proxy (OIDC-gateway, forward-auth
-для ingress-nginx).
-Источник — values/oauth2-proxy.yaml, оверлей — gateway.values.
-*/}}
-{{- define "argocd.oauth2-proxy.values" -}}
-{{- include "argocd.childValues" (dict "file" "values/oauth2-proxy.yaml" "app" "gateway" "ctx" .) -}}
 {{- end }}
 
 {{/*

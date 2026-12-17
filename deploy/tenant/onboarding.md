@@ -20,8 +20,12 @@ JupyterHub, LDAP-группы, S3-бакеты, IAM-группы/policy и Icebe
      `deploy/core/files/s3-policies/`;
    - Iceberg namespaces `<tenant>-private`, `<tenant>-public` с `location`
      `s3://<tenant>-private` и `s3://<tenant>-public`.
-4. `deploy/tenant` разворачивает в namespace JupyterHub, Spark RBAC и
-   (опционально) Ingress.
+4. `deploy/tenant` разворачивает в namespace JupyterHub (вход через Keycloak
+   напрямую), Spark RBAC, OIDC-gateway (`oauth2-proxy`) и (опционально)
+   демо-сервис и Ingress'ы.
+5. `tenant-onboarding-manager` в Keycloak создаёт/обновляет OIDC-клиент
+   тенанта — один на JupyterHub и oauth2-proxy (по аннотациям Namespace,
+   см. шаг 1.1).
 
 > **Важно:** tenant-менеджер создаёт только группы. Пользователей в LDAP и IAM
 > заводит `user-onboarding-manager` из `PlatformUser` в git. IAM-группы
@@ -52,12 +56,14 @@ LDAP/S3/Iceberg. Поэтому:
    kubectl -n core get cronjob core-tenant-onboarding-manager
    kubectl -n core get pods
    ```
-2. В ArgoCD зарегистрирован репозиторий платформы и публичный Helm-репозиторий
-   JupyterHub.
+2. В ArgoCD зарегистрированы репозиторий платформы и публичные Helm-репозитории
+   JupyterHub и oauth2-proxy.
 3. В namespace тенанта есть `imagePullSecret`, если образы приватные. Имя
    задаётся в `common.imagePullSecret` (обычно `regcred`).
-4. Для публикации JupyterHub снаружи установлен `ingress-nginx` и задан
-   `common.domain` (или `common.hosts.jupyterHost`).
+4. Для публикации JupyterHub/demo снаружи установлен `ingress-nginx` и задан
+   `common.domain` (или `common.hosts.jupyterHost` / `demoHost`).
+5. Keycloak в core опубликован (`common.keycloak.ingress.enabled: true`) и
+   доступен администратор realm для создания OIDC-клиента.
 
 ## Шаг 1. Подготовить values тенанта
 
@@ -75,31 +81,65 @@ cp deploy/tenant/values.example.yaml live/<tenant>/values.local.yaml
 
 ```yaml
 common:
-  # Имя тенанта: namespace + префикс Application/release/ресурсов + хост.
+  # Имя тенанта: namespace + префикс Application/release/ресурсов + хосты.
   name: tenant3
 
-  # Домен публичного хоста <name>-jupyter.<domain>.
+  # Привязка к core: лейбл namespace и issuer Keycloak по умолчанию.
+  platformCore: core
+
+  # Домен публичных хостов <name>-jupyter.<domain> и <name>-demo.<domain>.
   domain: 89.169.130.142.nip.io
 
-  # Публикация JupyterHub через ingress-nginx.
+  # Публикация через ingress-nginx.
   ingress:
     enabled: true
     className: nginx
+    httpPort: 30080
 
   # Secret для pull приватных образов. Создаётся заранее (шаг 2).
   imagePullSecret: regcred
 
-  # Опционально: привязка к конкретному core в multi-core стенде.
-  # platformCore: core
+  # Один OIDC-клиент тенанта в Keycloak (core): JupyterHub + oauth2-proxy.
+  # Секрет сгенерируйте: openssl rand -hex 32.
+  oidc:
+    clientId: tenant3
+    clientSecret: <случайный_hex>
+    issuerUrl: ""              # пусто -> http://core-keycloak.<domain>:<httpPort>/realms/platform
+    realm: platform
+    allowedGroups:             # пусто — все пользователи realm
+      - tenant3-member
+      - tenant3-admin
+
+  # OIDC-gateway тенанта (demo и будущие сервисы).
+  gateway:
+    enabled: true
+    # deploy/tenant/scripts/gen-cookie-secret.sh
+    cookieSecret: <32_байта_base64url>
+
+  # Демо-сервис за forward-auth (можно выключить).
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
 
   jupyterhub:
     # Обязателен: иначе чарт генерирует новый токен при каждом рендере.
     # Сгенерируйте: openssl rand -hex 32
     proxySecretToken: <случайная_hex-строка>
+    # Прямой OAuth JupyterHub в Keycloak.
+    oauth:
+      enabled: true
+      scopes: ["openid", "profile", "email", "groups"]
+      usernameClaim: preferred_username
+      loginService: Keycloak
+      adminGroups:
+        - tenant3-admin
 ```
 
-Остальные параметры JupyterHub — в `values/jupyterhub.yaml`; разовые
-переопределения — в `jupyterHub.values` файла тенанта.
+Остальные параметры JupyterHub — в `values/jupyterhub.yaml`; oauth2-proxy —
+в `values/oauth2-proxy.yaml`. Разовые переопределения — в `jupyterHub.values` /
+`gateway.values` файла тенанта.
 
 Проверка без кластера:
 
@@ -107,6 +147,38 @@ common:
 helm lint deploy/tenant -f live/<tenant>/values.local.yaml
 helm template <tenant> deploy/tenant \
   -f live/<tenant>/values.local.yaml > /tmp/<tenant>.yaml
+```
+
+### Шаг 1.1. OIDC-клиент тенанта в Keycloak
+
+Один клиент используется JupyterHub и oauth2-proxy. Создавать его вручную не
+нужно: tenant-чарт публикует желаемое состояние в аннотациях Namespace
+(`tenant.platform/oidc-*`) и Secret `<tenant>-oidc-client`, а
+`tenant-onboarding-manager` в core идемпотентно создаёт/обновляет клиента
+при следующем запуске CronJob (раз в минуту).
+
+Проверить после синка tenant:
+
+```bash
+kubectl get ns <tenant> -o jsonpath='{range .metadata.annotations}{@}{"\n"}{end}' \
+  | grep tenant.platform/oidc
+kubectl -n <tenant> get secret <tenant>-oidc-client
+kubectl get ns <tenant> -o jsonpath='{.metadata.annotations.tenant\.platform/onboarding-oidc}{"\n"}'
+```
+
+Ожидаемо: `tenant.platform/onboarding-oidc: ready`.
+
+Если нужно создать клиента вручную (аварийный вариант, например менеджер
+недоступен), остаётся скрипт:
+
+```bash
+KEYCLOAK_URL='http://core-keycloak.<domain>:30080' \
+REALM=platform \
+ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
+CLIENT_ID='<tenant>' \
+CLIENT_SECRET='<common.oidc.clientSecret>' \
+REDIRECT_URIS='http://<tenant>-jupyter.<domain>:30080/hub/oauth_callback,http://<tenant>-demo.<domain>:30080/oauth2/callback' \
+  deploy/tenant/scripts/keycloak-ensure-tenant-client.sh
 ```
 
 ## Шаг 2. Создать namespace (и imagePullSecret при приватном зеркале)
@@ -168,7 +240,10 @@ helm template <tenant> deploy/tenant \
 
 - `Namespace <tenant>` с лейблом `tenant.platform/tenant=true`;
 - `AppProject <tenant>`;
-- `Application <tenant>-jupyterhub`;
+- `Application <tenant>-jupyterhub` (вход через Keycloak);
+- `Application <tenant>-oauth2-proxy` при `common.gateway.enabled: true`;
+- демо-сервис `<tenant>-gateway-demo` и его Ingress при
+  `common.demo.enabled` + `common.gateway.enabled`;
 - `ServiceAccount <tenant>-spark`, `Role`/`RoleBinding`
   `<tenant>-spark-driver`;
 - `Ingress <tenant>-jupyterhub` при `common.ingress.enabled: true`.
@@ -413,23 +488,31 @@ OPA в APISIX проверяет JWT Keycloak и группы:
 
 ## Шаг 8. Проверить tenant
 
-1. JupyterHub:
+1. JupyterHub и gateway:
    ```bash
    kubectl -n <tenant> get pods
    kubectl -n <tenant> get ingress
+   kubectl -n <tenant> get svc <tenant>-oauth2-proxy <tenant>-gateway-demo
    ```
    URL при включённом ingress:
    `http://<tenant>-jupyter.<common.domain>:30080/`.
+   Demo за forward-auth: `http://<tenant>-demo.<common.domain>:30080/`.
 
 2. ArgoCD:
    ```bash
    kubectl -n argocd get applications | grep <tenant>
    argocd app get <tenant>-jupyterhub
+   argocd app get <tenant>-oauth2-proxy
    ```
 
-3. Вход в JupyterHub через Keycloak пользователем из LDAP-группы тенанта.
+3. Вход в JupyterHub через Keycloak пользователем из LDAP-группы тенанта
+   (`<tenant>-member`/`<tenant>-admin`). Проверьте, что Keycloak-клиент
+   содержит оба redirect URI (шаг 1.1).
 
-4. Проверка Iceberg/S3 из ноутбука — см. примеры в
+4. Demo: без сессии редиректит на Keycloak, после входа показывает заголовки
+   `X-Auth-Request-*` (`User`, `Preferred-Username`, `Email`, `Groups`).
+
+5. Проверка Iceberg/S3 из ноутбука — см. примеры в
    `images/singleuser-pyspark-iceberg/examples/`.
 
 ## Multi-core
@@ -461,11 +544,28 @@ OPA в APISIX проверяет JWT Keycloak и группы:
 не удаляет LDAP-группы, S3-бакеты, IAM-объекты и Iceberg namespaces. Удаление
 ресурсов — ручная процедура, только после архивации данных:
 
-1. Удалить JupyterHub/tenant root-приложение:
+1. Удалить tenant root-приложение:
    ```bash
    kubectl -n argocd delete app <tenant>-umbrella
    ```
-   (если root-приложение создавалось с `--set-finalizer`).
+   (если root-приложение создавалось с `--set-finalizer`). Это удалит и
+   `Application <tenant>-jupyterhub`, и `<tenant>-oauth2-proxy` с их ресурсами.
+
+   OIDC-клиент тенанта в Keycloak удаляется отдельно (он вне git):
+   ```bash
+   KC_URL='http://core-keycloak.<domain>:30080'
+   ADMIN_PASSWORD='<common.keycloak.adminPassword>'
+   CLIENT_ID='<tenant>'
+
+   TOKEN=$(curl -s -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+     -d client_id=admin-cli -d grant_type=password -d username=admin \
+     --data-urlencode "password=$ADMIN_PASSWORD" | jq -r .access_token)
+   ID=$(curl -s -H "Authorization: Bearer $TOKEN" \
+     "$KC_URL/admin/realms/platform/clients?clientId=$CLIENT_ID" \
+     | jq -r '.[0].id // empty')
+   [ -n "$ID" ] && curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" \
+     "$KC_URL/admin/realms/platform/clients/$ID"
+   ```
 
 2. Удалить Iceberg namespaces (только пустые). Нужен активный port-forward
    из шага 6 (или запустите его снова):

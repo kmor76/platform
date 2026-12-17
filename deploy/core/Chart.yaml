@@ -101,7 +101,17 @@ type: application
 # LDAP-пароль прямо в CR (только для тестовых сценариев, plaintext в git).
 # Если поле не задано, пароль по-прежнему берётся из external Secret или
 # генерируется. Образ user-onboarding-manager:0.3.0.
-version: 0.22.0
+# 0.23.0 — breaking: OIDC-gateway (oauth2-proxy), демо-сервис и OIDC-клиент
+# gateway перенесены в deploy/tenant. Из core удалены common.gateway.*,
+# common.demo.*, templates/oauth2-proxy-app.yaml, templates/demo/ и
+# values/oauth2-proxy.yaml. Публичный порт ingress-nginx теперь
+# common.ingress.httpPort; Ingress Keycloak включается
+# common.keycloak.ingress.enabled и больше не зависит от gateway.
+# 0.24.0 — feature: tenant-onboarding-manager создаёт OIDC-клиентов тенантов
+# по аннотациям Namespace tenant.platform/oidc-* и Secret <tenant>-oidc-client.
+# Добавлены common.tenantOnboardingManager.keycloak.*, шаг onboarding-oidc и
+# RBAC get secrets. Образ tenant-onboarding-manager 0.2.0.
+version: 0.24.0
 
 keywords:
   - argocd
@@ -119,9 +129,6 @@ keywords:
   - keycloak
   - sso
   - oidc
-  - oauth2-proxy
-  - gateway
-  - forward-auth
   - apisix
   - opa
   - policy

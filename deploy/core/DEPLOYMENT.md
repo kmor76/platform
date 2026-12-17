@@ -212,34 +212,24 @@ $EDITOR live/core/values.local.yaml
 
 Здесь заполняется секретное: `common.s3.accessKey`, `common.s3.secretKey`
 (≥ 8 символов), `icebergMetastore.values.catalog.jdbc.password,`
-`common.openldap.adminPassword` / `configPassword`,
-`common.keycloak.adminPassword` / `dbPassword` и `common.gateway.clientSecret`
-/ `cookieSecret` (см. «OIDC-gateway» ниже).
+`common.openldap.adminPassword` / `configPassword` и
+`common.keycloak.adminPassword` / `dbPassword`.
 
-Gateway по умолчанию выключен (`common.gateway.enabled: false` в файле чарта):
-без реальных хостов и секретов публиковать нечего. В `live/core/values.local.yaml`
-включите его (`enabled: true`) и заполните:
+Публикация Keycloak (нужна как issuer для OIDC-клиентов тенантов):
 
 - `common.name` — имя экземпляра: namespace, имя AppProject и префикс имён
   Application/release'ов (для одного экземпляра удобно `core`);
 - `common.domain` — домен публичных хостов, например `<IP-ноды>.nip.io`. Из
-  него вычисляются хосты демо-сервиса `<name>-demo.<domain>` и Keycloak
-  `<name>-keycloak.<domain>` (override — `common.hosts.demoHost` /
-  `common.hosts.keycloakHost`);
-- `common.gateway.httpPort` — публичный порт ingress-nginx (в этом кластере
+  него вычисляется хост Keycloak `<name>-keycloak.<domain>`
+  (override — `common.hosts.keycloakHost`);
+- `common.ingress.httpPort` — публичный порт ingress-nginx (в этом кластере
   `30080`, NodePort сервиса ingress-nginx на порт 80);
-- `common.gateway.clientSecret` — секрет OIDC-клиента `gateway`; сгенерируйте
-  и сохраните, он же нужен клиенту в Keycloak (см. «Клиент Keycloak для
-  gateway»);
-- `common.gateway.cookieSecret` — сгенерируйте командой
-  `deploy/core/scripts/gen-cookie-secret.sh` (32 случайных байта в base64url).
-  **Не** используйте `openssl rand -base64 32` напрямую: он даёт 44 символа с
-  `+`, `/` и `=`, которые oauth2-proxy не декодирует, и под падает с
-  `cookie_secret must be 16, 24, or 32 bytes`.
+- `common.keycloak.ingress.enabled` — создать Ingress Keycloak
+  (по умолчанию `true`; без `common.domain` Ingress не рендерится).
 
-`common.demo.enabled` (по умолчанию `true`) выключает демо-сервис, если он
-не нужен, а `common.gateway.enabled` — весь gateway (Application oauth2-proxy и
-Ingress'ы).
+OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не входят: они
+перенесены в `deploy/tenant` вместе с OIDC-клиентом тенанта. Настройка —
+`deploy/tenant/README.md` и `deploy/tenant/onboarding.md`.
 
 APISIX перед `iceberg-metastore` включён по умолчанию
 (`common.apisix.enabled: true`), но публикация через ingress-nginx — нет:
@@ -277,9 +267,6 @@ Ingress без реального хоста бессмысленен. Хост 
   пользовательская БД;
 - `deploy/core/values/keycloak.yaml` — образ, БД, bootstrap-администратор,
   HTTP/ingress, импорт realm с LDAP-федерацией;
-- `deploy/core/values/oauth2-proxy.yaml` — values чарта `oauth2-proxy`
-  (OIDC-gateway, forward-auth для ingress-nginx): provider/issuer, cookie,
-  Ingress `/oauth2`, ресурсы;
 - `deploy/core/values/apisix.yaml` — values чарта `apisix` (standalone-маршрут
   `/v1/*` на iceberg-metastore, плагин `opa`, Ingress через ingress-nginx);
 - `deploy/core/files/opa/iceberg.rego` — политика OPA: JWT Keycloak + группы;
@@ -287,19 +274,18 @@ Ingress без реального хоста бессмысленен. Хост 
 - `deploy/core/scripts/keycloak-ensure-iceberg-client.sh` — создание клиента
   `iceberg` в существующем realm;
 - `deploy/core/files/keycloak/platform-realm.json` — шаблон realm `platform`
-  (LDAP-провайдер на OpenLDAP, клиенты `gateway` и `iceberg`; рендерится через
-  `tpl`, см. `secrets` в `values/keycloak.yaml`);
+  (LDAP-провайдер на OpenLDAP, клиент `iceberg`; рендерится через `tpl`, см.
+  `secrets` в `values/keycloak.yaml`); клиентов тенантов создаёт
+  `deploy/tenant/scripts/keycloak-ensure-tenant-client.sh`;
 - `deploy/core/files/openldap/directory.ldif` — каталог: корень, `ou=users`,
   `ou=groups` и глобальная учётка `platform-admin` (рендерится через `tpl`
   для `customLdifFiles`); tenant-группы и пользователей создают
   onboarding-контроллеры;
 - `deploy/core/values.yaml` — только общее (`common.*`): namespace,
   storageClass, imagePullSecret, S3-endpoint/бакет/регион, `openldap.serviceName`,
-  `keycloak.realm`, `gateway.*`, `demo.*`;
+  `keycloak.realm`, `keycloak.ingress.enabled`, `ingress.httpPort`;
 - `deploy/core/templates/<chart>-app.yaml` — источник, версия,
-  releaseName и `syncPolicy`;
-- `deploy/core/templates/demo/gateway-demo.yaml` — демо-сервис за gateway
-  (raw Deployment/Service/Ingress).
+  releaseName и `syncPolicy`.
 
 > **Важно:** `live/<name>/values.local.yaml` содержит секреты dev-стенда и
 > **хранится в git**: root-приложению он нужен постоянно. Папка `live/<name>/`
@@ -329,8 +315,8 @@ Ingress без реального хоста бессмысленен. Хост 
 # 1. Локальная проверка (без кластера)
 helm lint deploy/core
 helm template deploy/core -f live/core/values.local.yaml > /tmp/umbrella.yaml
-#   /tmp/umbrella.yaml содержит Namespace, AppProject, Application'ы и
-#   объекты демо-сервиса (при включённом gateway) — просмотрите его
+#   /tmp/umbrella.yaml содержит Namespace, AppProject, Application'ы,
+#   OPA и Ingress Keycloak (при заданном common.domain) — просмотрите его
 
 # 2. Применить в кластер
 helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
@@ -343,8 +329,7 @@ helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
 
 ArgoCD заметит новые `Application` и синканет их автоматически
 (порядок — через sync-wave: сначала wave 1 — SeaweedFS, OpenLDAP и PostgreSQL
-Keycloak, затем wave 2 — Keycloak, metastore и OPA, wave 3 — APISIX и
-oauth2-proxy, wave 4 — Ingress демо-сервиса).
+Keycloak, затем wave 2 — Keycloak, metastore и OPA, wave 3 — APISIX).
 
 ### Вариант B — подключить как root-приложение ArgoCD (рекомендуется)
 
@@ -444,18 +429,16 @@ argocd app sync core-umbrella
 Root-приложение применит umbrella, тот создаст `Namespace`, `AppProject`
 и дочерние `Application` (`<name>-seaweedfs`, `<name>-openldap`,
 `<name>-keycloak-postgresql`, `<name>-keycloak`, `<name>-iceberg-metastore` и
-`<name>-apisix`; при `common.gateway.enabled: true` ещё и
-`<name>-oauth2-proxy`), а также raw-манифесты OPA. ArgoCD синканет их
+`<name>-apisix`), а также raw-манифесты OPA. ArgoCD синканет их
 автоматически.
 
 ### Обновить значения root-приложения
 
 `valuesObject` root-приложения — это **снимок** `live/<name>/values.local.yaml`
 на момент `argocd app create`. Правки файла на диске сами в кластер не попадают,
-и новые ключи (например, `common.gateway.*`, появившиеся после создания
-root-app) в `valuesObject` не добавятся. Симптом: в чарте
-`common.gateway.enabled` = `false` по умолчанию, поэтому gateway не
-разворачивается, хотя в `live/core/values.local.yaml` он включён.
+и новые ключи (например, `common.ingress.httpPort` или
+`common.keycloak.ingress.enabled`, появившиеся после создания root-app) в
+`valuesObject` не добавятся.
 
 Перезаписать `valuesObject` целиком из актуального файла:
 
@@ -469,7 +452,7 @@ argocd app sync core-umbrella
 
 ```bash
 kubectl -n argocd get app core-umbrella \
-  -o jsonpath='{.spec.source.helm.valuesObject.common.gateway}' | jq .
+  -o jsonpath='{.spec.source.helm.valuesObject.common.ingress}' | jq .
 ```
 
 ---
@@ -485,17 +468,13 @@ kubectl -n <name> get svc <name>-iceberg-metastore <name>-seaweedfs-s3 \
 kubectl -n <name> get ingress
 argocd app list | grep -E 'seaweedfs|openldap|keycloak|iceberg|apisix'
 
-# При common.gateway.enabled: true дополнительно
-kubectl -n <name> get svc <name>-oauth2-proxy <name>-gateway-demo
-argocd app list | grep oauth2-proxy
-
 # REST API метастора (должен ответить конфигом)
 kubectl -n <name> port-forward svc/<name>-iceberg-metastore 8181:8181 &
 curl http://localhost:8181/v1/config
 
 # Iceberg REST API через APISIX (нужен bearer-токен Keycloak)
 TOKEN="$(curl -s -X POST \
-  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.ingress.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=platform-admin -d password=platform-admin | jq -r .access_token)"
 kubectl -n <name> port-forward svc/<name>-apisix-gateway 9080:80 &
@@ -503,7 +482,7 @@ curl -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Iceberg REST API через ingress-nginx (при common.apisix.ingress.enabled=true)
 curl -s -H "Authorization: Bearer ${TOKEN}" \
-  http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config
+  http://<name>-iceberg.<domain>:<common.ingress.httpPort>/v1/config
 
 # OPA-политика: разрешающий запрос (headers должны быть в input)
 kubectl -n <name> port-forward svc/<name>-opa 8181:8181 &
@@ -662,78 +641,26 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" \
 - **`givenName`/`sn`/`mail` → `firstName`/`lastName`/`email`.** Если в
   каталоге нет `mail`, email в Keycloak будет пустым.
 
-### Клиент Keycloak для gateway
+### OIDC-клиенты тенантов
 
-OIDC-клиент `gateway` объявлен в `files/keycloak/platform-realm.json` и создаётся
-при **первом** импорте realm. Если realm `platform` уже существует (типичный
-случай для работающего стенда), `--import-realm` его не тронет — клиента нужно
-создать/обновить вручную. Команда ниже идемпотентна: обновляет существующего
-клиента, иначе создаёт.
-
-```bash
-# Параметры — из live/core/values.local.yaml
-KC_URL=http://localhost:8080          # kubectl -n <name> port-forward svc/<name>-keycloak-http 8080:80
-REALM=platform
-ADMIN_USER=admin
-ADMIN_PASSWORD='<common.keycloak.adminPassword>'
-CLIENT_ID=gateway
-CLIENT_SECRET='<common.gateway.clientSecret>'
-HOST='demo.<IP-ноды>.nip.io'
-HTTP_PORT=30080
-
-TOKEN=$(curl -s -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
-  -d client_id=admin-cli -d grant_type=password \
-  -d "username=$ADMIN_USER" --data-urlencode "password=$ADMIN_PASSWORD" \
-  | jq -r .access_token)
-
-BODY=$(jq -n --arg id "$CLIENT_ID" --arg s "$CLIENT_SECRET" \
-  --arg r "http://$HOST:$HTTP_PORT/oauth2/callback" \
-  --arg o "http://$HOST:$HTTP_PORT" \
-  '{clientId:$id, name:"Platform Gateway", enabled:true,
-    protocol:"openid-connect", publicClient:false,
-    clientAuthenticatorType:"client-secret", secret:$s,
-    standardFlowEnabled:true, implicitFlowEnabled:false,
-    directAccessGrantsEnabled:false, serviceAccountsEnabled:false,
-    redirectUris:[$r], webOrigins:[$o],
-    attributes:{"post.logout.redirect.uris":($o + "/*")}}')
-
-ID=$(curl -s -H "Authorization: Bearer $TOKEN" \
-  "$KC_URL/admin/realms/$REALM/clients?clientId=$CLIENT_ID" | jq -r '.[0].id // empty')
-
-if [ -n "$ID" ]; then
-  echo "update client $CLIENT_ID ($ID)"
-  jq --arg id "$ID" '. + {id:$id}' <<<"$BODY" | curl -fsS -X PUT \
-    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-    --data-binary @- "$KC_URL/admin/realms/$REALM/clients/$ID"
-else
-  echo "create client $CLIENT_ID"
-  curl -fsS -X POST -H "Authorization: Bearer $TOKEN" \
-    -H "Content-Type: application/json" --data-binary "$BODY" \
-    "$KC_URL/admin/realms/$REALM/clients"
-fi
-```
-
-`sslRequired` в realm задан как `none` (в JSON новых установок). На практике за
-ingress-nginx это не обязательно: проверка sslRequired смотрит адрес
-непосредственного клиента (пода ingress, приватный), а не `X-Forwarded-For`.
-Явный `none` просто фиксирует поведение dev-стенда без TLS. Для существующего
-realm при желании:
+OIDC-gateway (oauth2-proxy) и JupyterHub теперь живут в `deploy/tenant`, и
+каждый тенант получает собственный клиент в realm `platform`. В realm JSON
+клиенты тенантов не объявляются (тенантов может быть много, импорт realm
+одноразовый); их идемпотентно создаёт скрипт:
 
 ```bash
-curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "$(curl -s -H "Authorization: Bearer $TOKEN" \
-        "$KC_URL/admin/realms/$REALM" | jq '.sslRequired="none"')" \
-  "$KC_URL/admin/realms/$REALM"
+KEYCLOAK_URL='http://<name>-keycloak.<domain>:<httpPort>' \
+REALM=platform \
+ADMIN_PASSWORD='<common.keycloak.adminPassword>' \
+CLIENT_ID='<tenant>' \
+CLIENT_SECRET='<common.oidc.clientSecret>' \
+REDIRECT_URIS='http://<tenant>-jupyter.<domain>:<httpPort>/hub/oauth_callback,http://<tenant>-demo.<domain>:<httpPort>/oauth2/callback' \
+  deploy/tenant/scripts/keycloak-ensure-tenant-client.sh
 ```
 
-Проверка клиента:
-
-```bash
-curl -s -H "Authorization: Bearer $TOKEN" \
-  "$KC_URL/admin/realms/$REALM/clients?clientId=gateway" \
-  | jq '.[0] | {clientId, publicClient, redirectUris, webOrigins}'
-```
+Порядок онбординга — `deploy/tenant/onboarding.md`. `sslRequired` в realm
+задан как `none` (в JSON новых установок); за ingress-nginx это не обязательно,
+но фиксирует поведение dev-стенда без TLS.
 
 ### Клиент Keycloak для Iceberg (`iceberg`)
 
@@ -793,24 +720,15 @@ groups = ['platform-admin']
 > **`admin-cli` не подходит для проверки групп.** У него нет default scopes
 > realm, поэтому в токене нет `groups`; используйте клиент `iceberg`.
 
-### OIDC-gateway: проверка
+### issuer Keycloak: проверка
 
 ```bash
-# issuer через ingress — должен совпасть с --oidc-issuer-url
+# Должен совпасть с common.oidc.issuerUrl (или вычисленным issuer) тенанта
 curl -s "http://<name>-keycloak.<IP>.nip.io:30080/realms/platform/.well-known/openid-configuration" | jq .issuer
-
-# без сессии демо отдаёт 302 на Keycloak
-curl -si "http://<name>-demo.<IP>.nip.io:30080/" | head -5
-
-# логи oauth2-proxy (ошибки discovery / client_secret)
-kubectl -n <name> logs deploy/<name>-oauth2-proxy --tail=50
 ```
 
-Полный сценарий входа (получить `_oauth2_proxy` cookie и увидеть
-`X-Auth-Request-*`) удобнее проходить в браузере: откройте
-`http://<name>-demo.<IP>.nip.io:30080/`, войдите учёткой каталога (встроенная
-`platform-admin`, пароль = логин, либо пользователь из `PlatformUser`), после
-возврата демо-сервис покажет заголовки запроса.
+Проверка входа в JupyterHub и demo-сервис тенанта — `deploy/tenant/README.md`
+и `deploy/tenant/onboarding.md`.
 
 ### APISIX gateway + OPA
 
@@ -833,7 +751,7 @@ kubectl -n <name> get ingress <name>-apisix
 
 # Токен Keycloak
 TOKEN="$(curl -s -X POST \
-  http://<name>-keycloak.<domain>:<common.gateway.httpPort>/realms/<realm>/protocol/openid-connect/token \
+  http://<name>-keycloak.<domain>:<common.ingress.httpPort>/realms/<realm>/protocol/openid-connect/token \
   -d client_id=iceberg -d grant_type=password \
   -d username=platform-admin -d password=platform-admin | jq -r .access_token)"
 
@@ -843,7 +761,7 @@ curl -s -H "Authorization: Bearer ${TOKEN}" http://localhost:9080/v1/config
 
 # Через ingress-nginx (common.apisix.ingress.enabled=true)
 curl -s -H "Authorization: Bearer ${TOKEN}" \
-  "http://<name>-iceberg.<domain>:<common.gateway.httpPort>/v1/config"
+  "http://<name>-iceberg.<domain>:<common.ingress.httpPort>/v1/config"
 
 # OPA: политика iceberg.rego
 kubectl -n <name> port-forward svc/<name>-opa 8181:8181 &
@@ -935,7 +853,7 @@ Application финализатор уже стоит в шаблонах:
 ```bash
 kubectl -n argocd delete app <name>-openldap <name>-keycloak \
   <name>-keycloak-postgresql <name>-seaweedfs <name>-iceberg-metastore \
-  <name>-apisix <name>-oauth2-proxy
+  <name>-apisix
 kubectl delete ns <name>
 kubectl -n argocd delete appproject <name>
 ```
@@ -980,9 +898,9 @@ Application с `--cascade=orphan`, затем пересоздать StatefulSet
 namespace, но не release, поэтому они переживут переименование, пока
 namespace не удалён).
 
-> **Realm пересоздаётся из JSON** с новыми хостами (`<name>-demo.<domain>`),
-> поэтому клиенты `gateway` и `iceberg` появятся автоматически. На уже
-> существующем realm правьте их вручную (команды выше).
+> **Realm пересоздаётся из JSON**, поэтому клиент `iceberg` появится
+> автоматически. Клиентов тенантов (JupyterHub + oauth2-proxy) в JSON нет —
+> их создаёт `deploy/tenant/scripts/keycloak-ensure-tenant-client.sh`.
 
 ---
 
@@ -1009,6 +927,35 @@ ArgoCD автоматически (у него `Prune=false,Delete=false`).
 
 Подробный порядок и оговорки — `deploy/users/README.md`, «Миграция
 0.16.0 → 0.17.0».
+
+---
+
+## Переход на 0.23.0 (OIDC-gateway в tenant)
+
+`oauth2-proxy`, демо-сервис и OIDC-клиент `gateway` перенесены из core в
+`deploy/tenant`. В core остаётся Keycloak как общий IdP.
+
+1. В `live/core/values.local.yaml` удалите `common.gateway.*` и
+   `common.demo.*`, добавьте:
+   ```yaml
+   common:
+     ingress:
+       httpPort: 30080
+     keycloak:
+       ingress:
+         enabled: true
+   ```
+2. Синкните core. ArgoCD с `prune` удалит `<name>-oauth2-proxy` и
+   `<name>-gateway-demo`; Ingress Keycloak останется (теперь управляется
+   `common.keycloak.ingress.enabled`).
+3. Создайте OIDC-клиента тенанта и настройте `live/<tenant>/values.local.yaml`
+   (`common.oidc.*`, `common.gateway.*`, `common.demo.*`,
+   `common.jupyterhub.oauth.enabled: true`) — см. `deploy/tenant/onboarding.md`.
+4. Обновите снимок root-приложения:
+   ```bash
+   argocd app set core-umbrella --values-literal-file /work/live/core/values.local.yaml
+   argocd app set tenant-umbrella --values-literal-file /work/live/tenant/values.local.yaml
+   ```
 
 ## Устранение неполадок
 
@@ -1089,44 +1036,12 @@ ArgoCD автоматически (у него `Prune=false,Delete=false`).
   `--user $(id -u):$(id -g)` контейнер берёт `HOME` хоста (`/home/<пользователь>`)
   из passwd. Добавьте `-e HOME=/home/argocd` (см. alias выше) и выполните
   `argocd login` заново.
-- **`oauth2-proxy` в `CrashLoopBackOff`, в логах про `oidc-issuer-url` /
-  `unable to discover issuer`** — `<name>-keycloak.<domain>` не резолвится
-  изнутри кластера или `httpPort` не совпадает с публичным портом ingress.
-  Проверьте из пода:
-  `kubectl -n <name> run -it --rm t --image=curlimages/curl -- curl -sI http://<name>-keycloak.<domain>:<httpPort>/realms/platform/.well-known/openid-configuration`.
-  Важно: issuer у Keycloak формируется из `Host` запроса, поэтому адрес в
-  `--oidc-issuer-url` должен быть ровно тем, по которому ходит браузер.
-- **Демо отдаёт 500/502 при заходе** — проверьте аннотацию `auth-url`: она
-  должна указывать на Service по кластерному DNS
-  (`http://<name>-oauth2-proxy.<name>.svc.cluster.local/oauth2/auth`), а не на
-  `http://$host/...` — порт 80 на IP ноды не слушается (открыт только NodePort
-  30080). Также убедитесь, что Ingress'ы `oauth2-proxy` и `gateway-demo`
-  существуют (`kubectl -n <name> get ingress`), а сервис `<name>-oauth2-proxy` есть
-  (`kubectl -n <name> get svc <name>-oauth2-proxy`).
-- **После логина `502 Bad Gateway` на `/oauth2/callback`, в логах ingress-nginx
-  `upstream sent too big header while reading response header`** — oauth2-proxy
-  отдаёт `Set-Cookie` с id_token и refresh_token, он не влезает в дефолтный
-  4k-буфер ingress-nginx. В `values/oauth2-proxy.yaml` для Ingress уже заданы
-  `proxy-buffer-size: 16k` и `proxy-buffers-number: 4`; если правили аннотации
-  сами — проверьте их на живом Ingress
-  (`kubectl -n <name> get ingress <name>-oauth2-proxy -o yaml`).
-- **Редирект после логина ведёт на `localhost`/неверный хост** — не совпали
-  `--redirect-url` (собирается из `common.gateway.*`) и `redirectUris` клиента
-  `gateway`. Обновите клиента командой из «Клиент Keycloak для gateway».
 - **Keycloak: `HTTPS required` / 400 при логине через HTTP** — у realm
   `sslRequired=all` (или запрос пришёл не через ingress, а напрямую на под с
-  внешнего адреса). Переведите в `none` (команда в «Клиент Keycloak для
-  gateway»).
-- **`Invalid parameter: redirect_uri`** — `redirectUris` клиента не совпадает
-  с `--redirect-url` (включая порт `30080` и схему `http`).
-- **Демо показывает страницу входа по кругу** — cookie не сохраняется:
-  проверьте, что `--cookie-secure=false` (стенд на HTTP) и что браузер не
-  блокирует cookie для `*.nip.io`. В логах oauth2-proxy при этом видны
-  запросы `/oauth2/auth` без сессии.
-- **`500` от ingress-nginx с `auth-signin` в логах** — аннотация
-  `auth-signin` должна быть валидным URL с допустимыми nginx-переменными
-  (`$escaped_request_uri` поддерживается ingress-nginx ≥ 1.10). Проверьте
-  версию контроллера.
+  внешнего адреса). Переведите в `none` (см. `files/keycloak/platform-realm.json`
+  для новых установок).
+- Проблемы `oauth2-proxy`, demo-сервиса и JupyterHub тенанта —
+  `deploy/tenant/README.md`, раздел «Устранение неполадок».
 - **APISIX отдаёт 503/502 на `/v1/config`** — проверьте, что
   `iceberg-metastore` готов и его Service существует:
   `kubectl -n <name> get svc <name>-iceberg-metastore endpoints <name>-iceberg-metastore`.

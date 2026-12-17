@@ -1,12 +1,12 @@
+{{- if and .Values.common.demo.enabled .Values.common.gateway.enabled }}
 # =============================================================================
-# Демо-сервис за OIDC-gateway (app-of-apps).
+# Демо-сервис тенанта за OIDC-gateway (app-of-apps).
 #
 # Готового Helm-чарта для http-https-echo нет, поэтому объекты описываются
-# raw-манифестами (как spark-rbac.yaml в deploy/tenant) и попадают в тот же
-# Application, что и весь umbrella. Ingress защищён стандартным для
-# ingress-nginx forward-auth:
+# raw-манифестами (как spark-rbac.yaml) и попадают в тот же Application, что и
+# весь umbrella. Ingress защищён стандартным для ingress-nginx forward-auth:
 #
-#   auth-url    — subrequest к oauth2-proxy; 401/302 означает «нет сессии»;
+#   auth-url    — subrequest к oauth2-proxy тенанта; 401/302 означает «нет сессии»;
 #   auth-signin — куда отправить браузер (oauth2-proxy начинает OIDC-flow);
 #   auth-response-headers — какие заголовки отдать демо-сервису после
 #                          успешной проверки (X-Auth-Request-*).
@@ -17,25 +17,25 @@
 # Файлы рендерятся как обычные шаблоны umbrella-чарта, поэтому здесь доступны
 # .Values.common.*. Условия:
 #   common.domain — должен быть задан (иначе рендер упадёт);
-#   common.demo.enabled — выключить демо-сервис.
+#   common.demo.enabled — выключить демо-сервис;
+#   common.gateway.enabled — без oauth2-proxy демо-сервис не публикуется.
 # Имена объектов префиксуются common.name, как и у остальных компонентов.
 # =============================================================================
-{{- if and .Values.common.demo.enabled .Values.common.gateway.enabled }}
-{{- $gw := .Values.common.gateway }}
-{{- $host := required "common.domain (or common.hosts.demoHost) is required when common.gateway.enabled=true" (include "core.demoHost" .) }}
-{{- $demoName := include "core.prefixed" (list . "gateway-demo") }}
+{{- $host := required "common.domain (or common.hosts.demoHost) is required when common.demo.enabled=true" (include "tenant.demoHost" .) }}
+{{- $demoName := include "tenant.prefixed" (list . "gateway-demo") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $demoName }}
-  namespace: {{ include "core.name" . }}
+  namespace: {{ include "tenant.name" . }}
   labels:
     app.kubernetes.io/name: {{ $demoName }}
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: core-umbrella
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
-    # После oauth2-proxy (wave 3): Ingress ссылается на его auth-url.
-    argocd.argoproj.io/sync-wave: "4"
+    # После oauth2-proxy (wave 2): Ingress ссылается на его auth-url.
+    argocd.argoproj.io/sync-wave: "3"
 spec:
   replicas: 1
   selector:
@@ -45,7 +45,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: {{ $demoName }}
-        app.kubernetes.io/part-of: core-umbrella
+        app.kubernetes.io/part-of: tenant-umbrella
     spec:
       # Образ http-https-echo уже работает non-root; UID не фиксируем, чтобы не
       # конфликтовать с пользователем внутри образа.
@@ -88,11 +88,12 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ $demoName }}
-  namespace: {{ include "core.name" . }}
+  namespace: {{ include "tenant.name" . }}
   labels:
     app.kubernetes.io/name: {{ $demoName }}
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: core-umbrella
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
 spec:
   type: ClusterIP
   selector:
@@ -106,24 +107,25 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ $demoName }}
-  namespace: {{ include "core.name" . }}
+  namespace: {{ include "tenant.name" . }}
   labels:
     app.kubernetes.io/name: {{ $demoName }}
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: core-umbrella
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
     # Стенд без TLS: не редиректим http -> https.
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
-    # Forward-auth: сессию проверяет oauth2-proxy (releaseName в
-    # templates/oauth2-proxy-app.yaml, здесь — через core.prefixed).
+    # Forward-auth: сессию проверяет oauth2-proxy тенанта (releaseName в
+    # templates/oauth2-proxy-app.yaml, здесь — через tenant.prefixed).
     # auth-url — ВНУТРЕННИЙ subrequest nginx, поэтому он идёт напрямую в Service
     # по кластерному DNS, а не через публичный хост: порт 80 на IP ноды не
-    # слушается (наружу открыт только NodePort 30080), и `http://$host/...`
+    # слушается (наружу открыт только NodePort), и `http://$host/...`
     # дал бы 500 на auth subrequest. oauth2-proxy читает cookie по имени, ему
     # не важен Host этого запроса.
-    # auth-signin — адрес для браузера, поэтому с публичным портом NodePort.
-    nginx.ingress.kubernetes.io/auth-url: "http://{{ include "core.svc" (list . "oauth2-proxy") }}/oauth2/auth"
-    nginx.ingress.kubernetes.io/auth-signin: "http://{{ $host }}:{{ $gw.httpPort }}/oauth2/start?rd=$escaped_request_uri"
+    # auth-signin — адрес для браузера, поэтому с публичным портом ingress-nginx.
+    nginx.ingress.kubernetes.io/auth-url: "http://{{ include "tenant.svc" (list . "oauth2-proxy") }}/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "http://{{ $host }}:{{ .Values.common.ingress.httpPort }}/oauth2/start?rd=$escaped_request_uri"
     # X-Auth-Request-User — это session.User = claim sub: у LDAP-федерации
     # Keycloak отдаёт f:<provider-id>:<uid>, поэтому логин удобнее брать из
     # X-Auth-Request-Preferred-Username.

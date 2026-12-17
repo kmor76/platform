@@ -25,9 +25,13 @@ common:
   domain: 89.169.130.142.nip.io
   # Явные override'ы хостов (необязательно; по умолчанию собираются из domain).
   hosts: {}
-    # demoHost: core-demo.example.com
     # keycloakHost: core-keycloak.example.com
     # icebergHost: core-iceberg.example.com
+  # Публикация сервисов core через ingress-nginx.
+  ingress:
+    # Публичный порт ingress-nginx (NodePort 80:30080). Попадает в issuer
+    # Keycloak и в issuer, который проверяет OPA.
+    httpPort: 30080
 
   # Образы платформы публичные — pull-секрет не нужен. Задайте имя (например
   # regcred), только если используете приватное зеркало.
@@ -67,32 +71,15 @@ common:
     dbUser: keycloak
     dbPassword: strong-keycloak-db-password
     storageSize: 5Gi
+    # Публикация Keycloak через ingress-nginx: нужна как issuer для
+    # OIDC-клиентов тенантов. Хост — <name>-keycloak.<domain>
+    # (override common.hosts.keycloakHost).
+    ingress:
+      enabled: true
 
-  # --- OIDC-gateway (oauth2-proxy + ingress-nginx) ---------------------------
-  gateway:
-    enabled: true
-    # Публичные хосты НЕ задаются: они собираются из common.domain как
-    # <name>-demo.<domain> и <name>-keycloak.<domain>
-    # (или берутся из common.hosts.*).
-    # Публичный порт ingress-nginx (NodePort 80:30080).
-    httpPort: 30080
-    clientId: gateway
-    # Секрет OIDC-клиента gateway. Должен совпадать со secret клиента в
-    # Keycloak (realm JSON при fresh install либо команда из DEPLOYMENT.md).
-    clientSecret: strong-gateway-client-secret
-    # cookie-secret oauth2-proxy: 32 случайных байта в base64url без padding
-    # (43 символа). Сгенерируйте: deploy/core/scripts/gen-cookie-secret.sh
-    # Не `openssl rand -base64 32`: 44 символа с '+/=' не декодируются, и под
-    # падает с "cookie_secret must be 16, 24, or 32 bytes".
-    cookieSecret: REPLACE_WITH_gen-cookie-secret.sh
-    # Пускать только эти группы realm (claim groups). Пусто — все.
-    allowedGroups: []
-
-  demo:
-    enabled: true
-    image:
-      repository: mendhak/http-https-echo
-      tag: "43"
+  # OIDC-gateway (oauth2-proxy) и демо-сервис перенесены в deploy/tenant.
+  # В core остаётся общий Keycloak как IdP; клиентов тенантов создаёт
+  # deploy/tenant/scripts/keycloak-ensure-tenant-client.sh.
 
   # --- APISIX gateway перед iceberg-metastore --------------------------------
   # APISIX проксирует Iceberg REST API на <name>-iceberg-metastore:8181 и
@@ -120,7 +107,7 @@ common:
       auth:
         enabled: true
         # Пусто -> issuer собирается из <name>-keycloak.<domain>,
-        # common.gateway.httpPort и common.keycloak.realm.
+        # common.ingress.httpPort и common.keycloak.realm.
         issuer: ""
         # Пусто -> внутренний Service <name>-keycloak-http в namespace экземпляра.
         jwksUrl: ""
@@ -130,14 +117,14 @@ common:
 
   # --- tenant-onboarding-manager --------------------------------------------
   # CronJob, который по лейблу tenant.platform/tenant=true создаёт LDAP-группы,
-  # S3-бакеты, IAM-группы/policy и Iceberg namespaces.
+  # S3-бакеты, IAM-группы/policy, Iceberg namespaces и OIDC-клиента в Keycloak.
   tenantOnboardingManager:
     enabled: true
     # Минимальная гранулярность cron — 1 минута.
     schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.1.3"
+      tag: "0.2.0"
       pullPolicy: IfNotPresent
     labelSelector: "tenant.platform/tenant=true"
     # Для нескольких core: "tenant.platform/core=core".
@@ -157,6 +144,14 @@ common:
       accountId: "000000000000"
     iceberg:
       restUri: ""
+    keycloak:
+      # Пусто -> внутренний Service <name>-keycloak-http:80.
+      url: ""
+      # Пусто -> common.keycloak.realm.
+      realm: ""
+      # Service account с manage-clients. Пусто -> bootstrap admin.
+      clientId: ""
+      clientSecret: ""
     resources: {}
 
 # --- Оверлеи values дочерних чартов (структура = values.yaml чарта) ---------
@@ -201,12 +196,7 @@ keycloakPostgresql:
     #     cpu: 100m
     #     memory: 256Mi
 
-gateway:
-  # Оверлей поверх values/oauth2-proxy.yaml. Структура — как у чарта
-  # (можно переопределить любой параметр, например replicaCount или
-  # extraArgs). Обычно здесь ничего не нужно: секреты берутся из
-  # common.gateway.*.
-  values: {}
+# gateway (oauth2-proxy) перенесён в deploy/tenant: в этом файле оверлея нет.
 
 apisix:
   # Оверлей поверх values/apisix.yaml. Структура — как у чарта apisix.

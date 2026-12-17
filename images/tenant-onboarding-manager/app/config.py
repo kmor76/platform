@@ -77,6 +77,14 @@ class Config:
     http_timeout: float
     log_level: str
     manager_namespace: str
+    # Keycloak Admin API для OIDC-клиентов тенантов. Пусто -> шаг OIDC
+    # считается не настроенным и падает только если тенант его запросил.
+    keycloak_url: str = ""
+    keycloak_realm: str = "platform"
+    keycloak_admin_user: str = "admin"
+    keycloak_admin_password: str = ""
+    keycloak_client_id: str = ""
+    keycloak_client_secret: str = ""
     tenant_denylist: frozenset[str] = field(default_factory=_denylist)
 
     @classmethod
@@ -105,6 +113,12 @@ class Config:
             http_timeout=_as_float("HTTP_TIMEOUT", 30.0),
             log_level=_optional("LOG_LEVEL", "INFO").upper(),
             manager_namespace=_optional("MANAGER_NAMESPACE"),
+            keycloak_url=_optional("KEYCLOAK_URL"),
+            keycloak_realm=_optional("KEYCLOAK_REALM", "platform"),
+            keycloak_admin_user=_optional("KEYCLOAK_ADMIN_USER", "admin"),
+            keycloak_admin_password=_optional("KEYCLOAK_ADMIN_PASSWORD"),
+            keycloak_client_id=_optional("KEYCLOAK_CLIENT_ID"),
+            keycloak_client_secret=_optional("KEYCLOAK_CLIENT_SECRET"),
         )
 
     @property

@@ -9,6 +9,7 @@ from . import status
 from .config import Config
 from .iceberg_client import IcebergClient
 from .k8s import K8sClient
+from .keycloak_client import KeycloakClient
 from .ldap_client import LdapClient
 from .policy import PolicyRenderer
 from .s3_client import S3Client
@@ -18,6 +19,22 @@ log = logging.getLogger(__name__)
 TENANT_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 # <tenant>-private — это S3 bucket, максимум 63 символа.
 MAX_TENANT_LENGTH = 55
+
+# Контракт между tenant-чартом и онбордингом:
+#   Namespace annotations:
+#     tenant.platform/oidc-enabled       — "true"/"false";
+#     tenant.platform/oidc-client-id     — clientId в Keycloak;
+#     tenant.platform/oidc-redirect-uris — redirect URI через запятую/пробел;
+#     tenant.platform/oidc-secret-name   — Secret с client-secret;
+#     tenant.platform/oidc-web-origins   — опционально.
+OIDC_ENABLED = "tenant.platform/oidc-enabled"
+OIDC_CLIENT_ID = "tenant.platform/oidc-client-id"
+OIDC_REDIRECT_URIS = "tenant.platform/oidc-redirect-uris"
+OIDC_SECRET_NAME = "tenant.platform/oidc-secret-name"
+OIDC_WEB_ORIGINS = "tenant.platform/oidc-web-origins"
+DEFAULT_OIDC_SECRET_SUFFIX = "oidc-client"
+
+TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 def validate_tenant(name: str, denylist: frozenset[str]) -> None:
@@ -51,6 +68,7 @@ class Onboarder:
         ldap: LdapClient | None = None,
         s3: S3Client | None = None,
         iceberg: IcebergClient | None = None,
+        keycloak: KeycloakClient | None = None,
     ) -> None:
         self._config = config
         self._k8s = k8s or K8sClient()
@@ -79,6 +97,21 @@ class Onboarder:
             timeout=config.http_timeout,
             dry_run=config.dry_run,
         )
+        if keycloak is not None:
+            self._keycloak = keycloak
+        elif config.keycloak_url:
+            self._keycloak = KeycloakClient(
+                url=config.keycloak_url,
+                realm=config.keycloak_realm,
+                admin_user=config.keycloak_admin_user,
+                admin_password=config.keycloak_admin_password,
+                client_id=config.keycloak_client_id,
+                client_secret=config.keycloak_client_secret,
+                timeout=config.http_timeout,
+                dry_run=config.dry_run,
+            )
+        else:
+            self._keycloak = None
 
     def process(self, namespace: Any) -> OnboardingResult:
         name = namespace.metadata.name
@@ -93,6 +126,26 @@ class Onboarder:
             and annotations.get(status.STATUS) == "ready"
             and annotations.get(status.SPEC_HASH) == self._spec_hash
         ):
+            # OIDC-клиент сверяем даже для готового tenant'а: он мог быть
+            # удалён/изменён в Keycloak вручную. Остальные шаги дорогие и
+            # остаются под skip-логикой.
+            try:
+                oidc_status = self._ensure_oidc(name, annotations)
+            except Exception as exc:  # noqa: BLE001 - per-tenant isolation
+                log.exception("tenant=%s step=oidc failed", name)
+                self._patch(
+                    name,
+                    {
+                        status.STEP_ANNOTATIONS["oidc"]: "failed",
+                        **status.failed_annotations("oidc", str(exc)),
+                    },
+                )
+                return OnboardingResult(name, "failed", f"oidc: {exc}")
+            current = annotations.get(status.STEP_ANNOTATIONS["oidc"])
+            if current != oidc_status and (
+                current is not None or oidc_status != "disabled"
+            ):
+                self._patch(name, {status.STEP_ANNOTATIONS["oidc"]: oidc_status})
             log.info("tenant=%s skipped: already ready", name)
             return OnboardingResult(name, "skipped")
 
@@ -110,7 +163,9 @@ class Onboarder:
             return OnboardingResult(name, "failed", f"validate: {exc}")
 
         if self._config.dry_run:
-            log.info("tenant=%s dry-run: would ensure LDAP/S3/IAM/Iceberg", name)
+            log.info(
+                "tenant=%s dry-run: would ensure LDAP/S3/IAM/Iceberg/OIDC", name
+            )
             return OnboardingResult(name, "dry-run")
 
         self._patch(
@@ -121,16 +176,17 @@ class Onboarder:
             },
         )
 
-        steps: list[tuple[str, Callable[[], None]]] = [
+        steps: list[tuple[str, Callable[[], str | None]]] = [
             ("ldap", lambda: self._ldap.ensure_groups(name)),
             ("s3", lambda: self._s3.ensure_buckets(name)),
             ("iam", lambda: self._s3.ensure_iam(name)),
             ("iceberg", lambda: self._iceberg.ensure_tenant_namespaces(name)),
+            ("oidc", lambda: self._ensure_oidc(name, annotations)),
         ]
 
         for step, action in steps:
             try:
-                action()
+                step_status = action() or "ready"
             except Exception as exc:  # noqa: BLE001 - per-tenant isolation
                 log.exception("tenant=%s step=%s failed", name, step)
                 self._patch(
@@ -141,12 +197,53 @@ class Onboarder:
                     },
                 )
                 return OnboardingResult(name, "failed", f"{step}: {exc}")
-            self._patch(name, {status.STEP_ANNOTATIONS[step]: "ready"})
-            log.info("tenant=%s step=%s ready", name, step)
+            self._patch(name, {status.STEP_ANNOTATIONS[step]: step_status})
+            log.info("tenant=%s step=%s %s", name, step, step_status)
 
         self._patch(name, status.ready_annotations(self._spec_hash))
         log.info("tenant=%s onboarding ready", name)
         return OnboardingResult(name, "ready")
+
+    def _ensure_oidc(self, name: str, annotations: dict[str, str]) -> str:
+        enabled = (
+            str(annotations.get(OIDC_ENABLED, "")).strip().lower() in TRUE_VALUES
+        )
+        if not enabled:
+            log.info("tenant=%s step=oidc disabled", name)
+            return "disabled"
+
+        if self._keycloak is None:
+            raise RuntimeError("KEYCLOAK_URL is not configured")
+
+        client_id = (annotations.get(OIDC_CLIENT_ID) or name).strip()
+        raw_redirects = annotations.get(OIDC_REDIRECT_URIS) or ""
+        redirect_uris = [
+            item for item in re.split(r"[\s,]+", raw_redirects.strip()) if item
+        ]
+        if not redirect_uris:
+            raise RuntimeError(f"{OIDC_REDIRECT_URIS} is empty")
+
+        secret_name = (
+            annotations.get(OIDC_SECRET_NAME)
+            or f"{name}-{DEFAULT_OIDC_SECRET_SUFFIX}"
+        ).strip()
+        secret = self._k8s.get_secret(name, secret_name, "client-secret").strip()
+        if not secret:
+            raise RuntimeError(f"secret {name}/{secret_name} has empty client-secret")
+
+        raw_origins = annotations.get(OIDC_WEB_ORIGINS) or ""
+        web_origins = [
+            item for item in re.split(r"[\s,]+", raw_origins.strip()) if item
+        ] or None
+
+        self._keycloak.ensure_client(
+            client_id=client_id,
+            redirect_uris=redirect_uris,
+            secret=secret,
+            web_origins=web_origins,
+        )
+        log.info("tenant=%s step=oidc ready (client=%s)", name, client_id)
+        return "ready"
 
     def _patch(self, name: str, annotations: dict[str, str | None]) -> None:
         if self._config.dry_run:
