@@ -41,6 +41,11 @@ common:
   # tenant.platform/core=core1 (tenant1, tenant2).
   tenantOnboardingManager:
     additionalLabelSelector: "tenant.platform/core=core1"
+  # Стенд разворачивается с ветки, а не из master: Application core1-users
+  # должен брать live/core1/users именно из неё.
+  userOnboardingManager:
+    users:
+      revision: feat/test-stand-core1-core2
 icebergMetastore:
   values:
     catalog:
