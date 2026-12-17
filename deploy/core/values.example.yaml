@@ -133,7 +133,8 @@ common:
   # S3-бакеты, IAM-группы/policy и Iceberg namespaces.
   tenantOnboardingManager:
     enabled: true
-    schedule: "*/5 * * * *"
+    # Минимальная гранулярность cron — 1 минута.
+    schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
       tag: "0.1.3"

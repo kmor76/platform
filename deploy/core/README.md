@@ -719,7 +719,8 @@ LDAP-группы создаются через LDAP API, поэтому пер�
 reconcile.
 
 Включается `common.tenantOnboardingManager.enabled` (по умолчанию `true`).
-Расписание — `common.tenantOnboardingManager.schedule` (`*/5 * * * *`).
+Расписание — `common.tenantOnboardingManager.schedule` (`* * * * *`, раз в
+минуту — минимальная гранулярность cron).
 Образ — `images/tenant-onboarding-manager`, тег —
 `common.tenantOnboardingManager.image.tag`.
 

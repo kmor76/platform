@@ -112,7 +112,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 spec:
-  schedule: {{ $tom.schedule | default "*/5 * * * *" | quote }}
+  schedule: {{ $tom.schedule | default "* * * * *" | quote }}
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 60
   successfulJobsHistoryLimit: 3

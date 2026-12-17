@@ -271,8 +271,9 @@ common:
   # namespaces. Подробности — README, раздел «tenant-onboarding-manager».
   tenantOnboardingManager:
     enabled: true
-    # Расписание CronJob. */5 * * * * — раз в 5 минут.
-    schedule: "*/5 * * * *"
+    # Расписание CronJob. * * * * * — раз в минуту (минимальная гранулярность
+    # cron; 30 секунд задать нельзя).
+    schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
       tag: "0.1.3"
@@ -333,7 +334,7 @@ common:
     # Префикс имени Secret с кредами пользователя.
     secretPrefix: "platform-user-"
     # Период полного resync, секунды (watch таймаут).
-    resyncSeconds: 300
+    resyncSeconds: 30
     # Только логировать действия, не создавать ресурсы.
     dryRun: false
     logLevel: INFO

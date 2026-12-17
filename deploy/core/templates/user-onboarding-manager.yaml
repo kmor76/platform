@@ -239,7 +239,7 @@ spec:
             - name: SECRET_PREFIX
               value: {{ $uom.secretPrefix | default "platform-user-" | quote }}
             - name: RESYNC_SECONDS
-              value: {{ $uom.resyncSeconds | default 300 | quote }}
+              value: {{ $uom.resyncSeconds | default 30 | quote }}
             - name: DRY_RUN
               value: {{ $uom.dryRun | default false | quote }}
             - name: LOG_LEVEL
