@@ -75,8 +75,8 @@ ArgoCD Application `<core>-users` синкает `live/<core>/users` в namespac
 Keycloak подхватывает LDAP-пользователя и группы автоматически (read-only
 федерация, кэш ≤60 секунд). По умолчанию секреты в git не хранятся:
 `mode: generated` генерирует их контроллер, `mode: external` читает
-`LDAP_PASSWORD` из SealedSecret/SOPS. Для демо/теста можно задать
-`credentials.password` прямо в CR (plaintext в git). Подробности —
+`LDAP_PASSWORD` из SealedSecret/SOPS. `credentials.password` — только для
+тестовых сценариев: это plaintext в git. Подробности —
 `deploy/users/README.md`, `images/user-onboarding-manager/README.md`.
 
 ---

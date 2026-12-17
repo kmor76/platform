@@ -106,12 +106,13 @@ spec:
                       minLength: 1
                       maxLength: 256
                       description: |
-                        Фиксированный LDAP-пароль. Если задан, используется
-                        вместо сгенерированного; изменение поля обновляет
-                        пароль в LDAP. Значение хранится в git в открытом
-                        виде и видно всем, у кого есть доступ к PlatformUser,
-                        поэтому для production предпочтителен mode: external
-                        с SealedSecret/SOPS. Несовместим с mode: external.
+                        Фиксированный LDAP-пароль. Только для тестовых
+                        сценариев: значение хранится в git в открытом виде и
+                        видно всем, у кого есть доступ к PlatformUser. Если
+                        задан, используется вместо сгенерированного;
+                        изменение поля обновляет пароль в LDAP. Для production
+                        используйте mode: external с SealedSecret/SOPS.
+                        Несовместим с mode: external.
                     mode:
                       type: string
                       enum:

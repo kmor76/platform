@@ -824,8 +824,8 @@ CORE_NAMESPACE=core TENANT=onboardtest \
 (kustomization + `<uid>.yaml`) — и синкаются Application `<name>-users`
 (sync-wave 5). По умолчанию секреты в git не хранятся: `mode: generated`
 генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
-SealedSecret/SOPS. Для демо/теста можно задать `credentials.password` прямо
-в CR (plaintext в git; для production не рекомендуется).
+SealedSecret/SOPS. `credentials.password` — только для тестовых сценариев
+(plaintext в git), в production не используйте.
 
 Включается `common.userOnboardingManager.enabled` (по умолчанию `true`).
 Образ — `images/user-onboarding-manager`, тег —

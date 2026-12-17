@@ -4,7 +4,7 @@
 # Секреты в git не хранятся: контроллер генерирует LDAP-пароль и S3 access key
 # и складывает их в Secret platform-user-<uid> в namespace <core>-users.
 #
-# Для заранее известного пароля (демо/тест) задайте credentials.password —
+# Задавать credentials.password (только для тестовых сценариев) не стоит:
 # это plaintext в git. Для production используйте mode: external и
 # SealedSecret/SOPS с Secret, содержащим ключ LDAP_PASSWORD.
 apiVersion: platform.openlh.dev/v1alpha1
@@ -26,8 +26,8 @@ spec:
     #   role: consumer
   credentials:
     mode: generated
-    # Фиксированный LDAP-пароль (plaintext в git). Если не задан, пароль
-    # генерируется контроллером.
+    # Фиксированный LDAP-пароль. Только для тестовых сценариев: plaintext
+    # в git. Если не задан, пароль генерируется контроллером.
     # password: "change-me"
   # Disable — при удалении снять доступы и заблокировать вход, данные сохранить.
   # Delete — удалить LDAP- и IAM-записи (бакеты/ноутбуки не трогаются).

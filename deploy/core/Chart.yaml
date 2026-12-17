@@ -98,8 +98,9 @@ type: application
 # live/<common.name>/users (common.userOnboardingManager.users.path можно
 # задать явно, например для общего каталога на несколько core).
 # 0.22.0 — feature: PlatformUser.spec.credentials.password — фиксированный
-# LDAP-пароль прямо в CR. Если поле не задано, пароль по-прежнему берётся из
-# external Secret или генерируется. Образ user-onboarding-manager:0.3.0.
+# LDAP-пароль прямо в CR (только для тестовых сценариев, plaintext в git).
+# Если поле не задано, пароль по-прежнему берётся из external Secret или
+# генерируется. Образ user-onboarding-manager:0.3.0.
 version: 0.22.0
 
 keywords:

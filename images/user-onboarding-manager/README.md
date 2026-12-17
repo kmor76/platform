@@ -19,10 +19,11 @@
 - **`credentials.mode: external`** читает `LDAP_PASSWORD` из указанного
   Secret (SealedSecret/SOPS), но пишет результат в отдельный
   `platform-user-<uid>`: входной Secret не мутируется.
-- **`credentials.password`** задаёт фиксированный LDAP-пароль прямо в CR
-  (plaintext в git, ArgoCD и etcd; для production предпочтителен `external`).
-  Изменение поля обновляет пароль в LDAP; удаление оставляет текущий пароль
-  из Secret. S3 access key всё равно создаётся/переиспользуется.
+- **`credentials.password`** задаёт фиксированный LDAP-пароль прямо в CR.
+  **Только для тестовых сценариев**: это plaintext в git, ArgoCD и etcd; в
+  production используйте `mode: external`. Изменение поля обновляет пароль в
+  LDAP; удаление оставляет текущий пароль из Secret. S3 access key всё равно
+  создаётся/переиспользуется.
 - **`<tenant>-admin` получил S3-доступ** (тот же policy, что member). Это
   делает `tenant-onboarding-manager`; старые тенанты нужно пере reconcile-ить.
 - **Технические заглушки в LDAP-группах.** Пустая `groupOfNames` невозможна,

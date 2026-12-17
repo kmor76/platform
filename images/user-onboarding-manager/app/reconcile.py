@@ -172,10 +172,10 @@ class Reconciler:
                     "has no LDAP_PASSWORD"
                 )
         else:
-            # Явный пароль из CR фиксирован и имеет приоритет над Secret:
-            # изменение spec.credentials.password обновляет пароль в LDAP.
-            # Если поле убрать, останется текущий пароль из Secret
-            # (ротация — только удалением LDAP_PASSWORD из Secret).
+            # Явный пароль из CR (только для тестовых сценариев) фиксирован и
+            # имеет приоритет над Secret: изменение spec.credentials.password
+            # обновляет пароль в LDAP. Если поле убрать, останется текущий
+            # пароль из Secret (ротация — удалением LDAP_PASSWORD из Secret).
             password = (
                 user.credentials_password
                 or (existing_secret or {}).get("LDAP_PASSWORD")
