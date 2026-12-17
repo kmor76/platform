@@ -77,8 +77,8 @@ hub:
       authenticator_class: {{ if .Values.common.jupyterhub.oauth.enabled }}generic-oauth{{ else }}dummy{{ end }}
 {{- if .Values.common.jupyterhub.oauth.enabled }}
       {{- with .Values.common.jupyterhub.oauth.adminGroups }}
-      # Группы realm, получающие admin в JupyterHub.
-      loadRoles:
+      # Группы realm, получающие admin в JupyterHub (JupyterHub 5.x: load_roles).
+      load_roles:
         admin:
           groups: {{ . | toJson }}
       {{- end }}
@@ -98,6 +98,10 @@ hub:
       scope: {{ .Values.common.jupyterhub.oauth.scopes | toJson }}
       {{- with .Values.common.oidc.allowedGroups }}
       allowed_groups: {{ . | toJson }}
+      {{- else }}
+      # Пустой список групп — пускаем всех аутентифицированных пользователей
+      # realm (как oauth2-proxy без --allowed-group).
+      allow_all: true
       {{- end }}
 {{- end }}
     # LOCAL: монтировать токен ServiceAccount <name>-spark в под ноутбука
