@@ -78,11 +78,24 @@ S3_TENANTS
 S3_ROLES
 ```
 
-Секреты **не коммитятся в git**. `credentials.mode: generated` означает, что
-пароль и ключ генерирует контроллер. При повторном reconcile они не меняются.
+По умолчанию секреты **не коммитятся в git**. `credentials.mode: generated`
+означает, что пароль и ключ генерирует контроллер. При повторном reconcile
+они не меняются.
 
-Если пароль должен задавать пользователь, положите Secret (например, через
-SealedSecret/SOPS) и укажите:
+Поле `spec.credentials.password` предназначено **только для тестовых
+сценариев** (демо-стенд, тестовая учётка): его можно задать прямо в CR.
+
+```yaml
+spec:
+  credentials:
+    password: "known-secret"
+```
+
+Пароль из `spec.credentials.password` имеет приоритет над значением в Secret:
+изменение поля обновляет пароль в LDAP. Если поле убрать, останется текущий
+пароль из `platform-user-<uid>`. Это **plaintext в git, ArgoCD и etcd**,
+видимый всем, у кого есть доступ к `PlatformUser`, поэтому в production так
+делать нельзя. Используйте `mode: external`:
 
 ```yaml
 spec:
@@ -147,8 +160,10 @@ kubectl -n <core> logs deploy/<core>-user-onboarding-manager
 - **S3 key**: удалите ключи `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` из
   Secret или весь Secret. Следующий reconcile создаст новый ключ и
   деактивирует старый.
-- **LDAP password**: удалите `LDAP_PASSWORD` из Secret. Контроллер
-  сгенерирует новый пароль и запишет его в LDAP.
+- **LDAP password**: при заданном `spec.credentials.password` измените поле
+  в CR. Иначе удалите `LDAP_PASSWORD` из Secret — контроллер сгенерирует
+  новый пароль. Удаление поля из CR само по себе пароль не ротирует:
+  остаётся текущий из Secret.
 
 Активные сессии Keycloak и JupyterHub могут жить до истечения TTL, даже если
 пароль уже изменён.

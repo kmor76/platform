@@ -28,7 +28,18 @@ def test_valid_user_is_parsed():
     assert user.group_names == {"tenant1-member"}
     assert user.generation == 3
     assert user.credentials_mode == "generated"
+    assert user.credentials_password == ""
     assert user.deletion_policy == "Disable"
+
+
+def test_inline_password_is_parsed():
+    user = PlatformUser.from_body(
+        _body(credentials={"password": " user-chosen "})
+    )
+
+    assert user.credentials_mode == "generated"
+    # Пароль не нормализуется: пробелы могут быть частью пароля.
+    assert user.credentials_password == " user-chosen "
 
 
 def test_sn_falls_back_to_uid_without_display_name():
@@ -54,6 +65,11 @@ def test_sn_falls_back_to_uid_without_display_name():
         },
         {"credentials": {"mode": "external"}},
         {"credentials": {"mode": "vault"}},
+        {"credentials": {"password": ""}},
+        {"credentials": {"password": "   "}},
+        {"credentials": {"password": "two\nlines"}},
+        {"credentials": {"password": "x" * 257}},
+        {"credentials": {"mode": "external", "password": "secret"}},
         {"deletionPolicy": "Purge"},
     ],
 )

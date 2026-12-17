@@ -190,6 +190,38 @@ def test_new_user_creates_ldap_s3_and_secret():
     assert status["secretName"] == "platform-user-ivanov"
 
 
+def test_inline_password_is_used_for_new_user():
+    k8s = FakeK8s()
+    ldap = FakeLdap(user_exists=False)
+    s3 = FakeS3()
+    body = _body(spec={"credentials": {"password": "fixed-secret"}})
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    assert ldap.users[0]["password"] == "fixed-secret"
+    assert ldap.users[0]["update_password"] is True
+    assert k8s.secrets["platform-user-ivanov"]["LDAP_PASSWORD"] == "fixed-secret"
+
+
+def test_inline_password_change_rotates_ldap_password():
+    k8s = FakeK8s()
+    k8s.secrets["platform-user-ivanov"] = {
+        "LDAP_PASSWORD": "old-password",
+        "S3_ACCESS_KEY_ID": "AKIA-OLD",
+        "S3_SECRET_ACCESS_KEY": "SECRET-OLD",
+    }
+    ldap = FakeLdap(user_exists=True)
+    s3 = FakeS3()
+    body = _body(spec={"credentials": {"password": "new-password"}})
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    assert ldap.users[0]["password"] == "new-password"
+    assert ldap.users[0]["update_password"] is True
+    assert s3.keys == [("ivanov", "AKIA-OLD", "SECRET-OLD")]
+    assert k8s.secrets["platform-user-ivanov"]["LDAP_PASSWORD"] == "new-password"
+
+
 def test_existing_secret_reuses_password_and_key():
     k8s = FakeK8s()
     k8s.secrets["platform-user-ivanov"] = {

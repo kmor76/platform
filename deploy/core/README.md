@@ -794,8 +794,8 @@ docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.1.3 .
 docker push ghcr.io/kmor76/tenant-onboarding-manager:0.1.3
 
 cd ../user-onboarding-manager
-docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.1 .
-docker push ghcr.io/kmor76/user-onboarding-manager:0.2.1
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.3.0 .
+docker push ghcr.io/kmor76/user-onboarding-manager:0.3.0
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
@@ -822,9 +822,10 @@ CORE_NAMESPACE=core TENANT=onboardtest \
 
 Ресурсы `PlatformUser` лежат в оверлее инстанса — `live/<name>/users`
 (kustomization + `<uid>.yaml`) — и синкаются Application `<name>-users`
-(sync-wave 5). Секреты в git не хранятся: `mode: generated`
+(sync-wave 5). По умолчанию секреты в git не хранятся: `mode: generated`
 генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
-SealedSecret/SOPS.
+SealedSecret/SOPS. `credentials.password` — только для тестовых сценариев
+(plaintext в git), в production не используйте.
 
 Включается `common.userOnboardingManager.enabled` (по умолчанию `true`).
 Образ — `images/user-onboarding-manager`, тег —

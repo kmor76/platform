@@ -353,6 +353,9 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
    ```
 
 2. Подключите файл в `live/<core>/users/kustomization.yaml` и откройте PR.
+   Для заранее известного пароля есть `spec.credentials.password`, но он
+   предназначен только для тестовых сценариев (plaintext в git). В остальных
+   случаях используйте `mode: external` с SealedSecret/SOPS.
 3. После merge ArgoCD Application `<core>-users` применит ресурс, а
    `user-onboarding-manager` создаст:
    - LDAP-пользователя `uid=<uid>,ou=users,<LDAP_ROOT>`;

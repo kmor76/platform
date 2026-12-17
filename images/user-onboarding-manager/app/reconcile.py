@@ -172,7 +172,15 @@ class Reconciler:
                     "has no LDAP_PASSWORD"
                 )
         else:
-            password = (existing_secret or {}).get("LDAP_PASSWORD") or generate_password()
+            # Явный пароль из CR (только для тестовых сценариев) фиксирован и
+            # имеет приоритет над Secret: изменение spec.credentials.password
+            # обновляет пароль в LDAP. Если поле убрать, останется текущий
+            # пароль из Secret (ротация — удалением LDAP_PASSWORD из Secret).
+            password = (
+                user.credentials_password
+                or (existing_secret or {}).get("LDAP_PASSWORD")
+                or generate_password()
+            )
 
         user_exists = self._ldap.user_exists(user.uid)
         password_changed = (

@@ -37,6 +37,7 @@ class PlatformUser:
     memberships: tuple[Membership, ...]
     platform_core: str = ""
     credentials_mode: str = "generated"
+    credentials_password: str = ""
     credential_secret_name: str = ""
     deletion_policy: str = "Disable"
     generation: int = 0
@@ -127,6 +128,28 @@ class PlatformUser:
             raise UserValidationError(
                 "spec.credentials.mode must be 'generated' or 'external'"
             )
+
+        raw_password = credentials.get("password")
+        credentials_password = "" if raw_password is None else str(raw_password)
+        if raw_password is not None:
+            if not credentials_password.strip():
+                raise UserValidationError(
+                    "spec.credentials.password must not be empty"
+                )
+            if "\n" in credentials_password or "\r" in credentials_password:
+                raise UserValidationError(
+                    "spec.credentials.password must be a single line"
+                )
+            if len(credentials_password) > 256:
+                raise UserValidationError(
+                    "spec.credentials.password is too long (max 256)"
+                )
+            if credentials_mode == "external":
+                raise UserValidationError(
+                    "spec.credentials.password cannot be combined with "
+                    "mode=external"
+                )
+
         secret_ref = credentials.get("secretRef") or {}
         credential_secret_name = str(secret_ref.get("name") or "").strip()
         if credentials_mode == "external" and not credential_secret_name:
@@ -150,6 +173,7 @@ class PlatformUser:
             memberships=tuple(memberships),
             platform_core=platform_core,
             credentials_mode=credentials_mode,
+            credentials_password=credentials_password,
             credential_secret_name=credential_secret_name,
             deletion_policy=deletion_policy,
             generation=int(metadata.get("generation") or 0),
@@ -171,6 +195,7 @@ class PlatformUser:
             memberships=self.memberships,
             platform_core=self.platform_core,
             credentials_mode=self.credentials_mode,
+            credentials_password=self.credentials_password,
             credential_secret_name=self.credential_secret_name,
             deletion_policy=self.deletion_policy,
             generation=self.generation,

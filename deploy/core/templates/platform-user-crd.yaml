@@ -101,6 +101,18 @@ spec:
                 credentials:
                   type: object
                   properties:
+                    password:
+                      type: string
+                      minLength: 1
+                      maxLength: 256
+                      description: |
+                        Фиксированный LDAP-пароль. Только для тестовых
+                        сценариев: значение хранится в git в открытом виде и
+                        видно всем, у кого есть доступ к PlatformUser. Если
+                        задан, используется вместо сгенерированного;
+                        изменение поля обновляет пароль в LDAP. Для production
+                        используйте mode: external с SealedSecret/SOPS.
+                        Несовместим с mode: external.
                     mode:
                       type: string
                       enum:
@@ -113,7 +125,8 @@ spec:
                         name:
                           type: string
                   description: |
-                    generated — контроллер генерирует LDAP-пароль и S3 access key.
+                    generated — контроллер генерирует LDAP-пароль (если не
+                    задан credentials.password) и S3 access key.
                     external — LDAP_PASSWORD берётся из существующего Secret
                     (например, SealedSecret/SOPS), S3 key всё равно создаётся.
                 deletionPolicy:
