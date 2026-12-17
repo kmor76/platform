@@ -18,7 +18,9 @@
   `<tenant>-consumer` — read-only в `<tenant>-public`, `platform-admin` —
   жизненный цикл namespace;
 - **JupyterHub** — интерактивные ноутбуки (`tenant/`, публичный helm-чарт
-  `https://hub.jupyter.org/helm-chart`).
+  `https://hub.jupyter.org/helm-chart`), вход напрямую через Keycloak;
+- **oauth2-proxy** — OIDC-gateway тенанта (`tenant/`, forward-auth для
+  ingress-nginx): закрывает демо-сервис и будущие tenant-приложения.
 
 Ниже описано: как устроен umbrella-чарт, как менять значения и как добавить
 в него ещё один Helm-чарт.
@@ -88,9 +90,10 @@ root app core2-umbrella (revision feat/x)   -> common.name=core2 -> ns core2
 ```
 
 `deploy/tenant` устроен так же: `common.name` задаёт namespace, AppProject,
-префикс Application/release/ресурсов (`<name>-jupyterhub`, `<name>-spark`) и
-публичный хост `<name>-jupyter.<common.domain>`. Второй tenant — второй
-root-Application (`tenant2-umbrella`) со своим `live/tenant2/values.local.yaml`
+префикс Application/release/ресурсов (`<name>-jupyterhub`,
+`<name>-oauth2-proxy`, `<name>-spark`) и публичные хосты
+`<name>-jupyter.<common.domain>` / `<name>-demo.<common.domain>`. Второй tenant —
+второй root-Application (`tenant2-umbrella`) со своим `live/tenant2/values.local.yaml`
 и, при необходимости, `--revision` другой ветки. Имена `common.name` должны
 быть уникальны в кластере.
 
@@ -112,6 +115,9 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/values/keycloak.yaml` | values чарта `keycloakx` |
 | `core/values/apisix.yaml` | values чарта `apisix` (standalone-маршрут + OPA-плагин) |
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
+| `tenant/values/jupyterhub.yaml` | values чарта `jupyterhub` (вход через Keycloak) |
+| `tenant/values/oauth2-proxy.yaml` | values чарта `oauth2-proxy` (forward-auth тенанта) |
+| `tenant/scripts/keycloak-ensure-tenant-client.sh` | создать/обновить OIDC-клиента тенанта |
 | `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API (JWT Keycloak + группы) |
 | `core/files/s3-policies/*.json` | шаблоны IAM policy для tenant-onboarding-manager |
 | `core/scripts/keycloak-ensure-iceberg-client.sh` | создать/обновить клиента `iceberg` в существующем realm |
@@ -203,10 +209,11 @@ spec:
 ### Порядок синка
 
 sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
-**2** — `keycloak`, `iceberg-metastore` и raw-манифесты OPA; **3** — `apisix`
-(и `oauth2-proxy`, если включён). Сначала поднимаются S3-шлюз, каталог LDAP и
-БД Keycloak; затем Keycloak (нужна БД), метастор (нужен `catalog.s3.endpoint`)
-и OPA; после них — APISIX, который проксирует `/v1/*` в метастор.
+**2** — `keycloak`, `iceberg-metastore` и raw-манифесты OPA; **3** — `apisix`.
+Сначала поднимаются S3-шлюз, каталог LDAP и БД Keycloak; затем Keycloak
+(нужна БД), метастор (нужен `catalog.s3.endpoint`) и OPA; после них — APISIX,
+который проксирует `/v1/*` в метастор. В tenant `jupyterhub` — wave 1,
+`oauth2-proxy` — wave 2, демо-сервис — wave 3.
 
 ---
 

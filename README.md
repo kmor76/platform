@@ -29,7 +29,7 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
 Тенанты создаются с помощью процедуры онбординга, (приведены примеры для тенанта с именем tenant1)  которая включает в себя:
 
 1. Создание k8s namespace `tenant1`.
-2. Развёртывание в k8s namespace через ArgoCD необходимых инструментов, например Jupyter, Spark, Starrocks
+2. Развёртывание в k8s namespace через ArgoCD необходимых инструментов, например Jupyter (вход через Keycloak), OIDC-gateway (oauth2-proxy) для защиты веб-сервисов, Spark, Starrocks
 3. Создание LDAP-групп тенанта
     1. tenant1-admin - администратор
     2. tenant1-member - разработчик

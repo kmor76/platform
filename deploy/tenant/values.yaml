@@ -6,28 +6,34 @@
 # хост) выводится из common.name + common.domain. Второй экземпляр — это
 # второй root-Application с другим common.name (см. README.md).
 #
-# Чарт рендерит одно ArgoCD Application:
-#   <name>-jupyterhub — интерактивные ноутбуки.
+# Чарт рендерит ArgoCD Application'ы:
+#   <name>-jupyterhub   — интерактивные ноутбуки (прямой OAuth в Keycloak);
+#   <name>-oauth2-proxy — OIDC-gateway тенанта (при common.gateway.enabled).
+# Плюс raw-манифесты: Spark RBAC и (при common.demo.enabled +
+# common.gateway.enabled) демо-сервис за forward-auth.
 #
-# Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
+# Здесь лежат только значения, влияющие на РАБОТУ приложений. Всё, что
 # управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
-# syncPolicy), задано прямо в манифесте Application:
+# syncPolicy), задано прямо в манифестах Application:
 #
 #   templates/jupyterhub-app.yaml
+#   templates/oauth2-proxy-app.yaml
 #
-# Values самого чарта jupyterhub вынесены в отдельный файл и повторяют
-# структуру его default values.yaml:
+# Values дочерних чартов вынесены в отдельные файлы и повторяют структуру их
+# default values.yaml:
 #
-#   values/jupyterhub.yaml   — values чарта jupyterhub 4.3.5.
+#   values/jupyterhub.yaml   — values чарта jupyterhub 4.3.5;
+#   values/oauth2-proxy.yaml — values чарта oauth2-proxy 10.7.4.
 #
-# Файл рендерится в templates/_helpers.tpl (через `tpl`), поэтому в нём можно
+# Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них можно
 # ссылаться на общий блок `common.*`. Дополнительные/секретные значения
-# задаются оверлеем `jupyterHub.values` (см. values.example.yaml) и
-# накладываются поверх (mergeOverwrite).
+# задаются оверлеями `jupyterHub.values` / `gateway.values`
+# (см. values.example.yaml) и накладываются поверх (mergeOverwrite).
 #
-# Секретные значения (proxy.secretToken) в общих values чарта не хранятся:
-# здесь плейсхолдер CHANGE_ME_32PLUS_HEX. Реальные значения задавайте
-# оверлеем live/<name>/values.local.yaml (dev-стенд коммитится в git;
+# Секретные значения (proxy.secretToken, common.oidc.clientSecret,
+# common.gateway.cookieSecret) в общих values чарта не хранятся: здесь
+# плейсхолдеры CHANGE_ME. Реальные значения задавайте в
+# live/<name>/values.local.yaml (dev-стенд коммитится в git;
 # см. values.example.yaml).
 # =============================================================================
 
@@ -50,15 +56,16 @@ common:
   # обрабатывает только свои tenant'ы. Пусто — лейбл не ставится
   # (single-core; менеджер обрабатывает все tenant.platform/tenant=true).
   platformCore: ""
-  # Домен для публичного Ingress-хоста: <name>-jupyter.<domain>.
-  # Для доступа по IP без DNS удобно nip.io: 89.169.130.142.nip.io.
-  # Пусто -> хост не собирается, публикация (common.ingress.enabled) должна
+  # Домен публичных Ingress-хостов: <name>-jupyter.<domain> и
+  # <name>-demo.<domain>. Для доступа по IP без DNS удобно nip.io.
+  # Пусто -> хосты не собираются, публикация (common.ingress.enabled) должна
   # быть выключена; при попытке включить её без домена рендер упадёт.
   domain: ""
-  # Явное переопределение публичного хоста (если есть настоящий DNS).
-  # Пусто -> "<name>-jupyter.<common.domain>", см. common.domain.
+  # Явные переопределения публичных хостов (если есть настоящий DNS).
+  # Пусто -> "<name>-<service>.<common.domain>", см. common.domain.
   hosts: {}
     # jupyterHost: tenant-jupyter.example.com
+    # demoHost: tenant-demo.example.com
   # Публикация JupyterHub через ingress-nginx.
   # По умолчанию выключена: без реального домена Ingress бессмысленен.
   # Включается в live/<name>/values.local.yaml.
@@ -66,6 +73,60 @@ common:
     enabled: false
     # IngressClass существующего ingress-nginx.
     className: nginx
+    # Публичный порт ingress-nginx (NodePort 80:30080). Попадает в redirect_uri
+    # (callback JupyterHub/oauth2-proxy) и auth-signin демо-сервиса.
+    httpPort: 30080
+  # --- OIDC-клиент тенанта в Keycloak (core) --------------------------------
+  # Один confidential-клиент на tenant. Его используют оба механизма входа:
+  #   * JupyterHub (generic-oauth), redirect URI <jupyterHost>/hub/oauth_callback;
+  #   * oauth2-proxy (forward-auth демо-сервиса), redirect URI
+  #     <demoHost>/oauth2/callback.
+  # Клиент создаётся/обновляется скриптом
+  # deploy/tenant/scripts/keycloak-ensure-tenant-client.sh (realm JSON в core
+  # импортируется только при первом старте и про тенантов не знает).
+  oidc:
+    # clientId в realm. Пусто -> common.name (см. tenant.oidcClientId).
+    clientId: ""
+    # Секрет клиента. Реальное значение — live/<name>/values.local.yaml,
+    # в git — плейсхолдер.
+    clientSecret: CHANGE_ME
+    # Issuer Keycloak (core). Пусто -> собирается как
+    # http://<platformCore>-keycloak.<common.domain>:<ingress.httpPort>/realms/<realm>
+    # (см. tenant.oidcIssuer). Явный адрес нужен для настоящего DNS/TLS.
+    issuerUrl: ""
+    # Realm Keycloak (core), в котором живут клиент тенанта и LDAP-группы.
+    realm: platform
+    # Группы realm, которым разрешён вход (claim groups из LDAP):
+    #   oauth2-proxy --allowed-group и JupyterHub GenericOAuthenticator.allowed_groups.
+    # Пусто — пускаем всех аутентифицированных пользователей realm.
+    allowedGroups: []
+      # - <tenant>-member
+      # - <tenant>-admin
+
+  # --- OIDC-gateway тенанта (oauth2-proxy + ingress-nginx) ------------------
+  # Публикует демо-сервис (и будущие tenant-приложения) за аутентификацией
+  # Keycloak. ingress-nginx через аннотации auth-url/auth-signin спрашивает у
+  # oauth2-proxy сессию, а тот ходит в realm common.oidc.realm по OIDC.
+  gateway:
+    # Включить Application <name>-oauth2-proxy и Ingress'ы демо-сервиса.
+    # По умолчанию false: без домена и настроенного клиента Keycloak
+    # публиковать нечего. Включается в live/<name>/values.local.yaml.
+    enabled: false
+    # cookie-secret oauth2-proxy: 32 случайных байта в base64url (43 символа).
+    # Генерируется deploy/tenant/scripts/gen-cookie-secret.sh; `openssl rand
+    # -base64 32` не подходит (44 символа с '+/=' не декодируются).
+    # Секрет: live/<name>/values.local.yaml.
+    cookieSecret: CHANGE_ME_32BYTES
+
+  # Демо-сервис за gateway (mendhak/http-https-echo): отдаёт заголовки запроса,
+  # включая X-Auth-Request-User/Email/Groups от oauth2-proxy. Манифесты —
+  # templates/demo/gateway-demo.yaml (raw, готового чарта нет).
+  demo:
+    enabled: false
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
+
   # StorageClass для PVC JupyterHub (пусто -> дефолтная).
   # Проставляется в singleuser.storage.dynamic.storageClass.
   storageClass: ""
@@ -82,6 +143,22 @@ common:
     # У каждого экземпляра должен быть свой токен.
     proxySecretToken: CHANGE_ME_32PLUS_HEX
 
+    # Прямой OAuth JupyterHub в Keycloak (GenericOAuthenticator),
+    # без forward-auth oauth2-proxy. Использует общий клиент common.oidc.*.
+    # По умолчанию false, чтобы helm template с дефолтными values (без домена
+    # и секретов) не падал; включается в live/<name>/values.local.yaml.
+    oauth:
+      enabled: false
+      # Запрашиваемые scopes. groups нужен для allowed_groups и RBAC.
+      scopes: ["openid", "profile", "email", "groups"]
+      # claim, который становится именем пользователя JupyterHub.
+      usernameClaim: preferred_username
+      # Подпись кнопки входа на странице JupyterHub.
+      loginService: Keycloak
+      # Группы realm, получающие admin в JupyterHub (loadRoles).
+      # Пусто — админов нет (только обычные пользователи).
+      adminGroups: []
+
 # -------------------------------------------------------------------------------
 # Оверлей values дочернего чарта (структура — как у самого чарта).
 # Накладывается поверх values/jupyterhub.yaml через mergeOverwrite.
@@ -95,6 +172,12 @@ jupyterHub:
     #   memory:
     #     guarantee: 2G
     #     limit: 4G
+
+gateway:
+  # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
+  # oauth2-proxy). Сюда — clientSecret (common.oidc.*) и cookieSecret
+  # (common.gateway.*) из live/<name>/values.local.yaml.
+  values: {}
 
 argocd:
   # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).

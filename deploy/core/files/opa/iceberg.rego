@@ -45,7 +45,7 @@
 {{- if not (include "core.keycloakHost" .) -}}
 {{- fail "common.domain (or common.hosts.keycloakHost) or common.apisix.opa.auth.issuer is required when common.apisix.opa.auth.enabled=true" -}}
 {{- end -}}
-{{- $issuer = printf "http://%s:%v/realms/%s" (include "core.keycloakHost" .) .Values.common.gateway.httpPort .Values.common.keycloak.realm -}}
+{{- $issuer = printf "http://%s:%v/realms/%s" (include "core.keycloakHost" .) .Values.common.ingress.httpPort .Values.common.keycloak.realm -}}
 {{- end -}}
 {{- if not $jwksUrl -}}
 {{- $jwksUrl = printf "http://%s/realms/%s/protocol/openid-connect/certs" (include "core.svc" (list . "keycloak-http")) .Values.common.keycloak.realm -}}

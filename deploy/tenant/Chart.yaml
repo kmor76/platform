@@ -2,11 +2,14 @@ apiVersion: v2
 name: argocd-tenant
 description: |
   Umbrella chart (app-of-apps) для ArgoCD: разворачивает JupyterHub
-  (интерактивные ноутбуки) в namespace, имя которого задаётся common.name.
-  Чарт можно развернуть несколько раз одновременно: common.name — это
-  namespace, AppProject, префикс Application/release/ресурсов и публичного
-  хоста <name>-jupyter.<domain>. Values дочернего чарта лежат в отдельном
-  файле values/<chart>.yaml (структура идентична default values.yaml чарта);
+  (интерактивные ноутбуки) и OIDC-gateway тенанта (oauth2-proxy) в namespace,
+  имя которого задаётся common.name. JupyterHub ходит в Keycloak напрямую
+  (GenericOAuthenticator), oauth2-proxy закрывает forward-auth'ом демо-сервис
+  и будущие tenant-приложения. Чарт можно развернуть несколько раз
+  одновременно: common.name — это namespace, AppProject, префикс
+  Application/release/ресурсов и публичных хостов <name>-jupyter.<domain> /
+  <name>-demo.<domain>. Values дочерних чартов лежат в отдельных файлах
+  values/<chart>.yaml (структура идентична default values.yaml чарта);
   в общем values.yaml остались только действительно общие настройки под
   `common.*`.
 type: application
@@ -39,7 +42,13 @@ type: application
 # tenant.platform/core=<core-name> (multi-core).
 # 0.6.1 — singleuser-образ переехал в GHCR (ghcr.io/kmor76/singleuser-pyspark-iceberg);
 # образ публичный, поэтому common.imagePullSecret по умолчанию пуст.
-version: 0.6.1
+# 0.7.0 — feature/breaking: OIDC-gateway (oauth2-proxy) и демо-сервис
+# перенесены из core в tenant. Добавлены Application <name>-oauth2-proxy,
+# templates/demo/gateway-demo.yaml, values/oauth2-proxy.yaml, common.oidc.*,
+# common.gateway.*, common.demo.*, common.ingress.httpPort. JupyterHub переведён
+# на прямой OAuth в Keycloak (GenericOAuthenticator) с общим клиентом тенанта;
+# клиент создаёт scripts/keycloak-ensure-tenant-client.sh.
+version: 0.7.0
 
 keywords:
   - argocd
@@ -49,6 +58,9 @@ keywords:
   - jupyter
   - jupyterhub
   - notebooks
+  - oidc
+  - oauth2-proxy
+  - forward-auth
 
 maintainers:
   - name: kmor76

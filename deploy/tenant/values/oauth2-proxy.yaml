@@ -13,18 +13,18 @@
 # 10.7.4 выражений нет, ссылки на .Values.common.* добавлены только в
 # отмеченных «LOCAL:» местах.
 #
-# Роль: OIDC-gateway. oauth2-proxy проверяет сессию через realm Keycloak и
-# выступает forward-auth бэкендом для ingress-nginx (аннотации auth-url /
-# auth-signin на защищаемых Ingress). Собственного upstream у него нет
-# (`file:///dev/null`): при успешной проверке ingress-nginx сам проксирует
-# запрос в целевой сервис и получает заголовки X-Auth-Request-*.
+# Роль: OIDC-gateway тенанта. oauth2-proxy проверяет сессию через realm Keycloak
+# (core) и выступает forward-auth бэкендом для ingress-nginx (аннотации
+# auth-url / auth-signin на защищаемых Ingress тенанта). Собственного upstream
+# у него нет (`file:///dev/null`): при успешной проверке ingress-nginx сам
+# проксирует запрос в целевой сервис и получает заголовки X-Auth-Request-*.
 #
 # Общие значения (issuer, хост, clientSecret, cookieSecret) подставляются из
-# common.gateway.* umbrella-чарта, секреты — оверлеем `gateway.values` в
-# live/<name>/values.local.yaml.
+# common.oidc.* / common.gateway.* umbrella-чарта, секреты — оверлеем
+# `gateway.values` в live/<name>/values.local.yaml.
 #
 # Обновление до новой версии чарта:
-#   deploy/core/scripts/sync-child-values.sh oauth2-proxy <version>
+#   deploy/tenant/scripts/sync-child-values.sh oauth2-proxy <version>
 # =============================================================================
 
 global:
@@ -49,13 +49,14 @@ config:
   # Add config annotations
   annotations: {}
   # OAuth client ID
-  # LOCAL: OIDC-клиент gateway в realm common.keycloak.realm (см.
-  # files/keycloak/platform-realm.json -> clients).
-  clientID: "{{ .Values.common.gateway.clientId }}"
+  # LOCAL: OIDC-клиент тенанта в realm core Keycloak (common.oidc.realm).
+  # Один клиент на tenant используется и oauth2-proxy, и JupyterHub;
+  # redirect URI для gateway — /oauth2/callback (см. tenant.oidcClientId).
+  clientID: "{{ include "tenant.oidcClientId" . }}"
   # OAuth client secret
-  # LOCAL: секрет клиента; реальное значение — оверлей gateway.values
-  # (live/<name>/values.local.yaml), в git — плейсхолдер CHANGE_ME.
-  clientSecret: "{{ .Values.common.gateway.clientSecret }}"
+  # LOCAL: секрет клиента; реальное значение — common.oidc.clientSecret
+  # в live/<name>/values.local.yaml, в git — плейсхолдер CHANGE_ME.
+  clientSecret: "{{ .Values.common.oidc.clientSecret }}"
   # List of secret keys to include in the secret and expose as environment variables.
   # By default, all three secrets are required. To exclude certain secrets
   # (e.g., when using federated token authentication), remove them from this list.
@@ -72,8 +73,8 @@ config:
   # existingSecret: secret
   # LOCAL: cookie-secret. oauth2-proxy принимает только 16/24/32 байта
   # (base64url без padding) или строку такой же длины. Генерируется
-  # deploy/core/scripts/gen-cookie-secret.sh; `openssl rand -base64 32` даёт
-  # 44 символа с '+/=' и не подходит. Реальное значение — оверлей gateway.values
+  # deploy/tenant/scripts/gen-cookie-secret.sh; `openssl rand -base64 32` даёт
+  # 44 символа с '+/=' и не подходит. Реальное значение — common.gateway.cookieSecret
   # (live/<name>/values.local.yaml), в git — плейсхолдер.
   cookieSecret: "{{ .Values.common.gateway.cookieSecret }}"
   # The name of the cookie that oauth2-proxy will create
@@ -268,18 +269,19 @@ imagePullSecrets: []
 #   set-xauthrequest=true    — отдаём X-Auth-Request-User/Email/Groups
 #                              (их пробрасывает auth-response-headers);
 #   skip-provider-button     — сразу редирект в Keycloak, без страницы выбора;
-#   whitelist-domain         — разрешаем rd только на свой демо-хост.
-# oidc-issuer-url собирается из common.gateway.*: Keycloak формирует issuer из
-# Host запроса (proxy=forwarded), поэтому адрес обязан совпадать с публичным
-# (host:port NodePort).
+#   whitelist-domain         — разрешаем rd только на демо-хост тенанта.
+# oidc-issuer-url собирается из common.oidc.* (tenant.oidcIssuer): Keycloak
+# формирует issuer из Host запроса (proxy=forwarded), поэтому адрес обязан
+# совпадать с публичным (host:port NodePort).
 extraArgs:
   - "--provider=oidc"
-  # issuer и redirect-url собираются из common.gateway.*: Keycloak формирует
-  # issuer из Host запроса (proxy=forwarded), поэтому адрес обязан совпадать с
-  # публичным (host:port NodePort). redirect-url должен совпадать с
-  # redirectUris клиента gateway в realm.
-  - "--oidc-issuer-url=http://{{ include "core.keycloakHost" . }}:{{ .Values.common.gateway.httpPort }}/realms/{{ .Values.common.keycloak.realm }}"
-  - "--redirect-url=http://{{ include "core.demoHost" . }}:{{ .Values.common.gateway.httpPort }}/oauth2/callback"
+  # issuer и redirect-url: Keycloak формирует issuer из Host запроса
+  # (proxy=forwarded), поэтому адрес обязан совпадать с публичным
+  # (host:port NodePort core Keycloak). redirect-url должен совпадать с
+  # redirectUris клиента тенанта в realm (см. tenant.oidcIssuer и
+  # scripts/keycloak-ensure-tenant-client.sh).
+  - "--oidc-issuer-url={{ include "tenant.oidcIssuer" . }}"
+  - "--redirect-url=http://{{ include "tenant.demoHost" . }}:{{ .Values.common.ingress.httpPort }}/oauth2/callback"
   - "--email-domain=*"
   # У LDAP-пользователей Keycloak отдаёт email_verified=false (федерация
   # read-only, атрибут не заполняется). Без этого флага oauth2-proxy
@@ -292,14 +294,14 @@ extraArgs:
   - "--reverse-proxy=true"
   - "--set-xauthrequest=true"
   - "--skip-provider-button=true"
-  # Проверка "rd" (куда вернуть пользователя после логина): разрешаем только свой
-  # демо-хост. Порт обязателен в форме ".*": редирект приходит с публичным портом
-  # (http://<host>:30080/...), а при allowedPort="" валидатор oauth2-proxy
-  # принимает только адреса без порта и отверг бы такой rd.
-  - "--whitelist-domain=.{{ include "core.demoHost" . }}:*"
+  # Проверка "rd" (куда вернуть пользователя после логина): разрешаем только
+  # хост тенанта. Порт обязателен в форме ".*": редирект приходит с публичным
+  # портом (http://<host>:30080/...), а при allowedPort="" валидатор
+  # oauth2-proxy принимает только адреса без порта и отверг бы такой rd.
+  - "--whitelist-domain=.{{ include "tenant.demoHost" . }}:*"
   # Ограничение по группам realm (claim groups из LDAP). Пусто — пускаем всех
   # аутентифицированных пользователей realm.
-  {{- range .Values.common.gateway.allowedGroups }}
+  {{- range .Values.common.oidc.allowedGroups }}
   - "--allowed-group={{ . }}"
   {{- end }}
 
@@ -414,8 +416,8 @@ networkPolicy:
   egress: []
 
 # LOCAL: Ingress самого oauth2-proxy — публикует /oauth2/* (start, callback,
-# auth, sign_out) на демо-хосте через ingress-nginx. Защищаемый Ingress для
-# демо-сервиса рендерится отдельно (templates/demo/gateway-demo.yaml).
+# auth, sign_out) на демо-хосте тенанта через ingress-nginx. Защищаемый Ingress
+# для демо-сервиса рендерится отдельно (templates/demo/gateway-demo.yaml).
 ingress:
   enabled: true
   className: nginx
@@ -424,7 +426,7 @@ ingress:
   pathType: Prefix
   # Used to create an Ingress record.
   hosts:
-    - "{{ include "core.demoHost" . }}"
+    - "{{ include "tenant.demoHost" . }}"
   # Extra paths to prepend to every host configuration. This is useful when working with annotation based services.
   # Warning! The configuration is dependant on your current k8s API version capabilities (networking.k8s.io/v1)
   # extraPaths:

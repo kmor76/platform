@@ -29,7 +29,8 @@ live/
   пользователи заводятся в core, а членство в тенантах задаётся в
   `spec.memberships`.
 - **Секреты — в этих же файлах.** Dev-стенд коммитится в git вместе с
-  секретами (S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak, токены). Для
+  секретами (S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak, OIDC clientSecret и
+  cookieSecret тенанта, токены JupyterHub). Для
   реального контура так делать нельзя: используйте отдельный приватный
   репозиторий, SealedSecrets/External Secrets или
   `argocd app set --helm-set ...`.

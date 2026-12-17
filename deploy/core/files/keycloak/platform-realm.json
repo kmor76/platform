@@ -15,11 +15,10 @@ Keycloak импортирует его при старте с `--import-realm`.
 актуальность данных задаётся кэшем: cachePolicy=MAX_LIFESPAN, maxLifespan=60000
 (изменения в каталоге видны не позже чем через минуту).
 
-Клиент gateway (OIDC-gateway из deploy/core) объявлен в "clients": confidential,
- authorization code flow, redirect_uri = http://<name>-demo.<domain>:<httpPort>/oauth2/callback,
- secret = common.gateway.clientSecret. Импорт realm одноразовый, поэтому на уже
- существующем стенде клиента создают/обновляют вручную — команда в DEPLOYMENT.md
- ("Клиент Keycloak для gateway").
+OIDC-клиенты тенантов здесь не объявляются: тенантов может быть много, а импорт
+realm одноразовый. Для каждого тенанта клиент создаёт/обновляет
+deploy/tenant/scripts/keycloak-ensure-tenant-client.sh (один клиент на tenant с
+redirect URI JupyterHub /hub/oauth_callback и oauth2-proxy /oauth2/callback).
 
 Клиент iceberg — публичный, direct access grants для dev-проверок, scope groups
 и audience mapper (aud=iceberg). Его использует APISIX/OPA для JWT-проверки;
@@ -35,58 +34,12 @@ HTTP-запросы; none просто убирает эту двусмысле�
 {{- $baseDn := printf "dc=%s" $ldap.domain | replace "." ",dc=" -}}
 {{- $ldapService := $ldap.serviceName | default (include "core.prefixed" (list . "openldap")) -}}
 {{- $ldapUrl := printf "ldap://%s:389" $ldapService -}}
-{{- /*
-Публичный origin gateway (http://<name>-demo.<domain>:<httpPort>). Без
-common.domain (публикация выключена) клиент остаётся без redirectUris/webOrigins
-— импорт realm не ломается, а клиент просто не используется.
-*/ -}}
-{{- $gatewayOrigin := "" -}}
-{{- if include "core.demoHost" . -}}
-{{- $gatewayOrigin = printf "http://%s:%v" (include "core.demoHost" .) .Values.common.gateway.httpPort -}}
-{{- end -}}
 {
   "realm": {{ .Values.common.keycloak.realm | toJson }},
   "enabled": true,
   "displayName": "Platform",
   "sslRequired": "none",
   "clients": [
-    {
-      "clientId": {{ .Values.common.gateway.clientId | toJson }},
-      "name": "Platform Gateway",
-      "description": "OIDC-gateway (oauth2-proxy) для ingress-nginx forward-auth",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": {{ .Values.common.gateway.clientSecret | toJson }},
-      "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false,
-      "frontchannelLogout": true,
-      "redirectUris": [
-{{- if $gatewayOrigin }}
-        {{ printf "%s/oauth2/callback" $gatewayOrigin | toJson }}
-{{- end }}
-      ],
-      "webOrigins": [
-{{- if $gatewayOrigin }}
-        {{ $gatewayOrigin | toJson }}
-{{- end }}
-      ],
-      "attributes": {
-        "post.logout.redirect.uris": {{ if $gatewayOrigin }}{{ printf "%s/*" $gatewayOrigin | toJson }}{{ else }}""{{ end }}
-      },
-      "defaultClientScopes": [
-        "basic",
-        "profile",
-        "email",
-        "roles",
-        "web-origins",
-        "acr",
-        "groups"
-      ]
-    },
     {
       "clientId": {{ .Values.common.apisix.opa.auth.clientId | toJson }},
       "name": "Iceberg REST",

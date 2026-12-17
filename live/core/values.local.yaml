@@ -15,6 +15,8 @@ common:
   name: core
   domain: 89.169.137.103.nip.io
   hosts: {}
+  ingress:
+    httpPort: 30080
   imagePullSecret: ""
   storageClass: ''
   s3:
@@ -36,18 +38,8 @@ common:
     dbUser: keycloak
     dbPassword: wyqJq3TYIr7pA-P9SLVnqXqn
     storageSize: 5Gi
-  gateway:
-    enabled: true
-    httpPort: 30080
-    clientId: gateway
-    clientSecret: iC1TFz4HdmH2MZv06UyuzvqRVzKh07aq
-    cookieSecret: wIf2yU1qd4-DKqzC34ViInixPEAtVNV0-3fE4i80gBY
-    allowedGroups: []
-  demo:
-    enabled: true
-    image:
-      repository: mendhak/http-https-echo
-      tag: '43'
+    ingress:
+      enabled: true
 icebergMetastore:
   values:
     catalog:

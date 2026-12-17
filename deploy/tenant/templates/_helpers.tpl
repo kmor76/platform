@@ -54,6 +54,45 @@ common.name=tenant2 не пересекается с первым ни имен�
 {{- define "tenant.jupyterHost" -}}{{ include "tenant.host" (list . "jupyter") }}{{- end }}
 
 {{/*
+Публичный хост демо-сервиса за OIDC-gateway тенанта:
+"<name>-demo.<domain>" (override — common.hosts.demoHost).
+*/}}
+{{- define "tenant.demoHost" -}}{{ include "tenant.host" (list . "demo") }}{{- end }}
+
+{{/*
+clientId OIDC-клиента тенанта в Keycloak (core). Один клиент используется и
+oauth2-proxy, и JupyterHub; по умолчанию совпадает с common.name.
+*/}}
+{{- define "tenant.oidcClientId" -}}
+{{- .Values.common.oidc.clientId | default (include "tenant.name" .) -}}
+{{- end }}
+
+{{/*
+Issuer Keycloak (core) для OIDC-клиента тенанта.
+
+Порядок:
+  1. common.oidc.issuerUrl — явный адрес (например, https://sso.example.com/realms/platform);
+  2. "http://<platformCore>-keycloak.<common.domain>:<ingress.httpPort>/realms/<oidc.realm>"
+     — когда заданы common.platformCore и common.domain;
+  3. пустая строка — вызывающий шаблон обязан проверить и упасть с понятной
+     ошибкой (см. templates/oauth2-proxy-app.yaml и values/jupyterhub.yaml).
+
+Адрес обязан совпадать с issuer, который публикует Keycloak (host:port
+публичного ingress), иначе oauth2-proxy/JupyterHub не пройдут discovery.
+*/}}
+{{- define "tenant.oidcIssuer" -}}
+{{- $issuer := .Values.common.oidc.issuerUrl | default "" -}}
+{{- if not $issuer -}}
+{{- $core := .Values.common.platformCore | default "" -}}
+{{- $domain := .Values.common.domain | default "" -}}
+{{- if and $core $domain -}}
+{{- $issuer = printf "http://%s-keycloak.%s:%v/realms/%s" $core $domain .Values.common.ingress.httpPort .Values.common.oidc.realm -}}
+{{- end -}}
+{{- end -}}
+{{- $issuer -}}
+{{- end }}
+
+{{/*
 Внутренний ClusterIP-DNS экземпляра:
   "<name>-<service>.<name>.svc.cluster.local".
 Аргументы: list <ctx> <service>. Пример: (list . "jupyterhub-proxy-public").
@@ -109,4 +148,13 @@ common.name=tenant2 не пересекается с первым ни имен�
 */}}
 {{- define "argocd.jupyterhub.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/jupyterhub.yaml" "app" "jupyterHub" "ctx" .) -}}
+{{- end }}
+
+{{/*
+Общие helm.values для приложения oauth2-proxy (OIDC-gateway тенанта,
+forward-auth для ingress-nginx).
+Источник — values/oauth2-proxy.yaml, оверлей — gateway.values.
+*/}}
+{{- define "argocd.oauth2-proxy.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/oauth2-proxy.yaml" "app" "gateway" "ctx" .) -}}
 {{- end }}

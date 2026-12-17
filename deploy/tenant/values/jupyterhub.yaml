@@ -70,10 +70,36 @@ hub:
   revisionHistoryLimit:
   config:
     JupyterHub:
-      # LOCAL: dummy-аутентификация для dev. Для реального использования
-      # включите OAuth (например hub.config.GoogleOAuthenticator).
       admin_access: true
-      authenticator_class: dummy
+      # LOCAL: прямой OAuth JupyterHub в Keycloak (core). Включается через
+      # common.jupyterhub.oauth.enabled; без него — dummy для локальной
+      # отладки. oauth2-proxy в tenant JupyterHub не проксирует.
+      authenticator_class: {{ if .Values.common.jupyterhub.oauth.enabled }}generic-oauth{{ else }}dummy{{ end }}
+{{- if .Values.common.jupyterhub.oauth.enabled }}
+      {{- with .Values.common.jupyterhub.oauth.adminGroups }}
+      # Группы realm, получающие admin в JupyterHub.
+      loadRoles:
+        admin:
+          groups: {{ . | toJson }}
+      {{- end }}
+    # LOCAL: GenericOAuthenticator (oauthenticator) с Keycloak как IdP.
+    # Используется тот же клиент realm, что и у oauth2-proxy (common.oidc.*),
+    # но redirect URI — /hub/oauth_callback. Клиент создаётся скриптом
+    # deploy/tenant/scripts/keycloak-ensure-tenant-client.sh.
+    GenericOAuthenticator:
+      client_id: "{{ include "tenant.oidcClientId" . }}"
+      client_secret: "{{ .Values.common.oidc.clientSecret }}"
+      oauth_callback_url: "http://{{ include "tenant.jupyterHost" . }}:{{ .Values.common.ingress.httpPort }}/hub/oauth_callback"
+      authorize_url: "{{ required "common.oidc.issuerUrl or common.platformCore+common.domain is required when common.jupyterhub.oauth.enabled=true" (include "tenant.oidcIssuer" .) }}/protocol/openid-connect/auth"
+      token_url: "{{ required "common.oidc.issuerUrl or common.platformCore+common.domain is required when common.jupyterhub.oauth.enabled=true" (include "tenant.oidcIssuer" .) }}/protocol/openid-connect/token"
+      userdata_url: "{{ required "common.oidc.issuerUrl or common.platformCore+common.domain is required when common.jupyterhub.oauth.enabled=true" (include "tenant.oidcIssuer" .) }}/protocol/openid-connect/userinfo"
+      login_service: "{{ .Values.common.jupyterhub.oauth.loginService }}"
+      username_claim: "{{ .Values.common.jupyterhub.oauth.usernameClaim }}"
+      scope: {{ .Values.common.jupyterhub.oauth.scopes | toJson }}
+      {{- with .Values.common.oidc.allowedGroups }}
+      allowed_groups: {{ . | toJson }}
+      {{- end }}
+{{- end }}
     # LOCAL: монтировать токен ServiceAccount <name>-spark в под ноутбука
     # (Spark-on-K8s); см. singleuser.serviceAccountName и spark-rbac.yaml.
     KubeSpawner:

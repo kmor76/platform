@@ -6,17 +6,18 @@
 # хосты) выводится из common.name + common.domain. Второй экземпляр — это
 # второй root-Application с другим common.name (см. DEPLOYMENT.md).
 #
-# Чарт рендерит шесть базовых ArgoCD Application, OPA raw-манифесты и
-# (опционально) oauth2-proxy/демо-сервис:
+# Чарт рендерит шесть базовых ArgoCD Application и OPA raw-манифесты:
 #   seaweedfs           — S3-совместимый warehouse;
 #   openldap            — каталог LDAP (openldap-stack-ha);
 #   keycloak-postgresql — PostgreSQL backend для Keycloak (groundhog2k/postgres);
 #   keycloak            — Identity Provider / SSO (keycloakx);
 #   iceberg-metastore   — Apache Iceberg REST metastore (OCI-чарт GHCR);
 #   apisix              — gateway перед metastore с OPA-плагином;
-#   opa                 — OPA-сервер (raw-манифесты в templates/opa/);
-#   oauth2-proxy        — OIDC-gateway (forward-auth) для ingress-nginx;
-#   gateway-demo        — демо-сервис за gateway (raw-манифесты в templates/).
+#   opa                 — OPA-сервер (raw-манифесты в templates/opa/).
+#
+# OIDC-gateway (oauth2-proxy) и демо-сервис живут в tenant-чарте: каждый
+# тенант получает собственный gateway и OIDC-клиент, а core остаётся общим
+# IdP-ядром (Keycloak + ingress).
 #
 # Здесь лежат только значения, влияющие на РАБОТУ приложения. Всё, что
 # управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
@@ -28,9 +29,7 @@
 #   templates/keycloak-app.yaml
 #   templates/iceberg-metastore-app.yaml
 #   templates/apisix-app.yaml
-#   templates/oauth2-proxy-app.yaml
 #   templates/opa/opa.yaml (raw: Deployment/Service/ConfigMap)
-#   templates/demo/gateway-demo.yaml (raw: Deployment/Service/Ingress)
 #   templates/tenant-onboarding-manager.yaml (raw: CronJob/SA/ClusterRole/
 #     Secret/ConfigMap онбординга тенантов)
 #
@@ -42,7 +41,6 @@
 #   values/openldap.yaml            — values чарта openldap-stack-ha 4.3.3;
 #   values/keycloak-postgresql.yaml — values чарта postgres 1.6.10 (БД Keycloak);
 #   values/keycloak.yaml            — values чарта keycloakx 7.4.0;
-#   values/oauth2-proxy.yaml        — values чарта oauth2-proxy 10.7.4;
 #   values/apisix.yaml              — values чарта apisix 3.1.0.
 #
 # Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них
@@ -70,15 +68,19 @@ common:
   name: core
   # Домен для публичных Ingress-хостов: <name>-<service>.<domain>.
   # Для доступа по IP без DNS удобно nip.io: 89.169.130.142.nip.io.
-  # Пусто -> хосты не собираются, публикация (gateway/apisix.ingress) должна
-  # быть выключена; при попытке включить её без домена рендер упадёт.
+  # Пусто -> хосты не собираются, публикация (keycloak.ingress/apisix.ingress)
+  # должна быть выключена; при попытке включить её без домена рендер упадёт.
   domain: ""
   # Явные переопределения публичных хостов (если есть настоящий DNS).
   # Пусто -> "<name>-<service>.<common.domain>", см. common.domain.
   hosts: {}
-    # demoHost: core-demo.example.com
     # keycloakHost: core-keycloak.example.com
     # icebergHost: core-iceberg.example.com
+  # Публикация сервисов core через существующий ingress-nginx.
+  ingress:
+    # Публичный порт ingress-nginx (у нас Service NodePort 80:30080).
+    # Попадает в issuer Keycloak и в issuer, который проверяет OPA.
+    httpPort: 30080
   # Dockerconfigjson-секрет для pull приватных образов. Все образы платформы
   # публичные (GHCR, Docker Hub, quay.io), поэтому по умолчанию секрет не нужен:
   # оставьте пустым. Задайте имя, если используете приватное зеркало, и создайте
@@ -142,53 +144,16 @@ common:
     dbPassword: CHANGE_ME
     # PVC PostgreSQL под базу Keycloak.
     storageSize: 5Gi
+    # Публикация Keycloak через ingress-nginx (нужна как issuer для OIDC-клиентов
+    # тенантов: oauth2-proxy и JupyterHub ходят в discovery по публичному адресу).
+    # Хост — <name>-keycloak.<common.domain> (override common.hosts.keycloakHost).
+    # Если домен не задан, Ingress не рендерится.
+    ingress:
+      enabled: true
 
-  # --- OIDC-gateway (oauth2-proxy + ingress-nginx) ---------------------------
-  # Публикует демо-сервис за аутентификацией Keycloak: ingress-nginx через
-  # аннотации auth-url/auth-signin спрашивает у oauth2-proxy сессию, а тот
-  # ходит в realm keycloak.realm по OIDC.
-  #
-  # Читают: values/oauth2-proxy.yaml, values/keycloak.yaml (ingress Keycloak) и
-  # templates/demo/gateway-demo.yaml.
-  gateway:
-    # Включить gateway: Application oauth2-proxy + Ingress'ы демо-сервиса и
-    # Keycloak. По умолчанию false, потому что без домена (common.domain)
-    # публикация бессмысленна. Включается в
-    # live/<name>/values.local.yaml.
-    enabled: false
-    # Публичные хосты не задаются здесь: они собираются из common.domain как
-    #   demo:     <name>-demo.<common.domain>
-    #   keycloak: <name>-keycloak.<common.domain>
-    # (или берутся из common.hosts.*, см. хелперы core.demoHost/core.keycloakHost).
-    # Хосты должны резолвиться и снаружи, и изнутри кластера: oauth2-proxy тянет
-    # discovery по публичному issuer Keycloak.
-    # Публичный порт ingress-nginx (у нас Service NodePort 80:30080).
-    # Попадает в issuer Keycloak, redirect_uri и redirect-url oauth2-proxy.
-    httpPort: 30080
-    # OIDC-клиент gateway в realm keycloak.realm. Секрет задаётся оверлеем
-    # live/<name>/values.local.yaml (common.gateway.clientSecret),
-    # в git — плейсхолдер.
-    # Должен совпадать с clients[].secret в files/keycloak/platform-realm.json.
-    clientId: gateway
-    clientSecret: CHANGE_ME
-    # cookie-secret oauth2-proxy: 32 случайных байта в base64url (43 символа).
-    # Генерируется deploy/core/scripts/gen-cookie-secret.sh; `openssl rand
-    # -base64 32` не подходит (44 символа с '+/=' не декодируются).
-    # Секрет: оверлей live/<name>/values.local.yaml.
-    cookieSecret: CHANGE_ME_32BYTES
-    # Пускать только перечисленные группы realm (claim groups из LDAP).
-    # Пусто — любой аутентифицированный пользователь realm.
-    allowedGroups: []
-      # - <tenant>-member
-
-  # Демо-сервис за gateway (mendhak/http-https-echo): отдаёт заголовки запроса,
-  # включая X-Auth-Request-User/Email/Groups от oauth2-proxy. Манифесты —
-  # templates/demo/gateway-demo.yaml (raw, готового чарта нет).
-  demo:
-    enabled: true
-    image:
-      repository: mendhak/http-https-echo
-      tag: "43"
+  # OIDC-gateway (oauth2-proxy) и демо-сервис сюда больше не входят: они
+  # перенесены в deploy/tenant (по одному gateway и OIDC-клиенту на тенант).
+  # Клиентов тенантов создаёт deploy/tenant/scripts/keycloak-ensure-tenant-client.sh.
 
   # --- APISIX gateway перед iceberg-metastore --------------------------------
   # APISIX разворачивается в standalone-режиме (без etcd) и проксирует
@@ -252,7 +217,7 @@ common:
         # common.apisix.opa.auth.enabled: false
         enabled: true
         # Issuer токена. Пусто -> собирается из common.domain,
-        # common.gateway.httpPort и common.keycloak.realm.
+        # common.ingress.httpPort и common.keycloak.realm.
         issuer: ""
         # JWKS Keycloak. Пусто -> внутренний Service этого экземпляра:
         # http://<name>-keycloak-http.<name>.svc.cluster.local/realms/<realm>/protocol/openid-connect/certs
@@ -411,12 +376,8 @@ keycloakPostgresql:
     #     cpu: 100m
     #     memory: 256Mi
 
-gateway:
-  # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
-  # oauth2-proxy). Сюда — clientSecret и cookieSecret из
-  # live/<name>/values.local.yaml
-  # (см. values.example.yaml).
-  values: {}
+# gateway (oauth2-proxy) перенесён в deploy/tenant; в core такой оверлей
+# больше не нужен.
 
 apisix:
   # Оверлей поверх values/apisix.yaml (структура — как у чарта apisix).

@@ -1,30 +1,31 @@
 {{- if .Values.common.gateway.enabled }}
-{{- /* oauth2-proxy тянет discovery по публичному issuer Keycloak, поэтому
-       нужны оба хоста: демо (callback) и Keycloak (issuer). */}}
-{{- if not (include "core.demoHost" .) }}
+{{- /* oauth2-proxy тянет discovery по публичному issuer Keycloak (core), поэтому
+       нужны оба адреса: демо-хост тенанта (callback) и issuer Keycloak. */}}
+{{- if not (include "tenant.demoHost" .) }}
 {{- fail "common.domain (or common.hosts.demoHost) is required when common.gateway.enabled=true" }}
 {{- end }}
-{{- if not (include "core.keycloakHost" .) }}
-{{- fail "common.domain (or common.hosts.keycloakHost) is required when common.gateway.enabled=true" }}
+{{- if not (include "tenant.oidcIssuer" .) }}
+{{- fail "common.oidc.issuerUrl, or common.platformCore + common.domain, is required when common.gateway.enabled=true" }}
 {{- end }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: {{ include "core.prefixed" (list . "oauth2-proxy") }}
-  namespace: {{ include "argocd.controlNamespace" . }}
+  name: {{ include "tenant.prefixed" (list . "oauth2-proxy") }}
+  namespace: {{ include "argocd.tenant.controlNamespace" . }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}
-    app.kubernetes.io/part-of: core-umbrella
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
-    # После Keycloak (wave 2): gateway проверяет сессии через realm
-    # common.keycloak.realm и тянет OIDC discovery при старте.
-    argocd.argoproj.io/sync-wave: "3"
+    # После JupyterHub (wave 1): gateway проверяет сессии через realm core
+    # Keycloak и тянет OIDC discovery при старте.
+    argocd.argoproj.io/sync-wave: "2"
   finalizers:
-    # Канонический финализатор ArgoCD (см. seaweedfs-app.yaml).
+    # Канонический финализатор ArgoCD (см. jupyterhub-app.yaml).
     - resources-finalizer.argocd.argoproj.io
 spec:
-  # Разрешающий проект (deploy/core/templates/project.yaml).
-  project: {{ include "core.name" . }}
+  # Разрешающий проект (templates/project.yaml).
+  project: {{ include "tenant.name" . }}
 
   # Источник: публичный Helm-репозиторий oauth2-proxy.
   # Источник, версия и releaseName заданы здесь, а не в values.yaml.
@@ -34,7 +35,7 @@ spec:
     # 10.7.4 — oauth2-proxy 7.15.6 (образ quay.io/oauth2-proxy/oauth2-proxy).
     targetRevision: 10.7.4
     helm:
-      releaseName: {{ include "core.prefixed" (list . "oauth2-proxy") }}
+      releaseName: {{ include "tenant.prefixed" (list . "oauth2-proxy") }}
       # Значения: values/oauth2-proxy.yaml (структура чарта) + оверлей
       # gateway.values (см. templates/_helpers.tpl).
       values: |-
@@ -42,7 +43,8 @@ spec:
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ include "core.name" . }}
+    # Gateway живёт в namespace тенанта: сессия и cookie принадлежат тенанту.
+    namespace: {{ include "tenant.name" . }}
 
   syncPolicy:
     automated:
