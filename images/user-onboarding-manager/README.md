@@ -19,6 +19,10 @@
 - **`credentials.mode: external`** читает `LDAP_PASSWORD` из указанного
   Secret (SealedSecret/SOPS), но пишет результат в отдельный
   `platform-user-<uid>`: входной Secret не мутируется.
+- **`credentials.password`** задаёт фиксированный LDAP-пароль прямо в CR
+  (plaintext в git, ArgoCD и etcd; для production предпочтителен `external`).
+  Изменение поля обновляет пароль в LDAP; удаление оставляет текущий пароль
+  из Secret. S3 access key всё равно создаётся/переиспользуется.
 - **`<tenant>-admin` получил S3-доступ** (тот же policy, что member). Это
   делает `tenant-onboarding-manager`; старые тенанты нужно пере reconcile-ить.
 - **Технические заглушки в LDAP-группах.** Пустая `groupOfNames` невозможна,
@@ -57,9 +61,9 @@
 
 ```bash
 cd images/user-onboarding-manager
-docker build -t ghcr.io/kmor76/user-onboarding-manager:0.2.1 .
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.3.0 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/user-onboarding-manager:0.2.1
+docker push ghcr.io/kmor76/user-onboarding-manager:0.3.0
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

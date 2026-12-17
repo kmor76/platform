@@ -323,7 +323,7 @@ common:
     enabled: true
     image:
       repository: ghcr.io/kmor76/user-onboarding-manager
-      tag: "0.2.1"
+      tag: "0.3.0"
       pullPolicy: IfNotPresent
     # В multi-core стенде укажите common.name этого core (например, core или
     # core2). Тогда контроллер обрабатывает только PlatformUser с
