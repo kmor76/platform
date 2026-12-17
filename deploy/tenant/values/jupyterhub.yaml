@@ -99,6 +99,10 @@ hub:
       scope: {{ .Values.common.jupyterhub.oauth.scopes | toJson }}
       {{- with .Values.common.oidc.allowedGroups }}
       allowed_groups: {{ . | toJson }}
+      # LOCAL: oauthenticator 17+ требует manage_groups вместе с
+      # allowed_groups. Группы берутся из claim `groups` userinfo Keycloak
+      # (auth_state_groups_key по умолчанию: oauth_user.groups).
+      manage_groups: true
       {{- else }}
       # Пустой список групп — пускаем всех аутентифицированных пользователей
       # realm (как oauth2-proxy без --allowed-group).
