@@ -40,6 +40,10 @@ common:
     storageSize: 5Gi
     ingress:
       enabled: true
+  # Multi-core: этот менеджер обрабатывает только tenant'ы со
+  # tenant.platform/core=core.
+  tenantOnboardingManager:
+    additionalLabelSelector: "tenant.platform/core=core"
 icebergMetastore:
   values:
     catalog:

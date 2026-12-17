@@ -1,0 +1,48 @@
+# -----------------------------------------------------------------------------
+# Оверлей экземпляра core1 (тестовый стенд). Коммитится в git вместе с секретами.
+#
+# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Стенд: core1 (tenant1, tenant2) + core2 (tenant3, tenant4).
+#
+#   helm template deploy/core -f live/core1/values.local.yaml
+#
+# См. live/README.md.
+# -----------------------------------------------------------------------------
+common:
+  name: core1
+  domain: 89.169.137.103.nip.io
+  hosts: {}
+  ingress:
+    httpPort: 30080
+  imagePullSecret: ""
+  storageClass: ''
+  s3:
+    accessKey: f17dcbdac506c65edf58
+    secretKey: 92aba3e2edcf5047ff67d4bda1407e24
+    bucket: lakehouse
+    region: us-east-1
+    endpoint: ""
+  openldap:
+    domain: platform.local
+    serviceName: ""
+    adminPassword: h20995b1wDOBBSQhNkoZ3UkD
+    configPassword: YtP7G4jwECq41t6TcFGpCZzo
+    storageSize: 2Gi
+  keycloak:
+    adminUser: admin
+    adminPassword: 052pdRPIACQO0IxztT7o6l09
+    database: keycloak
+    dbUser: keycloak
+    dbPassword: OKTWE1wSwqhBxMBGxAR8a2kL
+    storageSize: 5Gi
+    ingress:
+      enabled: true
+  # Multi-core: этот менеджер обрабатывает только tenant'ы со
+  # tenant.platform/core=core1 (tenant1, tenant2).
+  tenantOnboardingManager:
+    additionalLabelSelector: "tenant.platform/core=core1"
+icebergMetastore:
+  values:
+    catalog:
+      jdbc:
+        password: ba10e765b5342b390eab1952521b3a1b

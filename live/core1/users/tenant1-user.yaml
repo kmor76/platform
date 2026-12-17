@@ -1,0 +1,18 @@
+# Тестовый пользователь тенанта tenant1 (core1). Роль member: RW в
+# tenant1-private и tenant1-public.
+apiVersion: platform.openlh.dev/v1alpha1
+kind: PlatformUser
+metadata:
+  name: tenant1-user
+spec:
+  uid: tenant1-user
+  displayName: Tenant1 User
+  email: tenant1-user@example.com
+  memberships:
+    - tenant: tenant1
+      role: member
+  credentials:
+    mode: generated
+    # Фиксированный пароль для тестового стенда (plaintext в git).
+    password: "1"
+  deletionPolicy: Disable

@@ -1,0 +1,51 @@
+# -----------------------------------------------------------------------------
+# Оверлей экземпляра tenant3 (тестовый стенд). Коммитится в git вместе с
+# секретами.
+#
+# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
+# tenant3 привязан к core2.
+#
+#   helm template deploy/tenant -f live/tenant3/values.local.yaml
+#
+# См. live/README.md.
+# -----------------------------------------------------------------------------
+common:
+  name: tenant3
+  platformCore: core2
+  domain: 89.169.137.103.nip.io
+  hosts: {}
+  ingress:
+    enabled: true
+    className: nginx
+    httpPort: 30080
+  storageClass: ""
+  imagePullSecret: ""
+  oidc:
+    clientId: tenant3
+    clientSecret: 2145b4e86b152784c8eba0ca0325527e2759e14da63f9156ab68bf61d441d133
+    issuerUrl: ""
+    realm: platform
+    allowedGroups:
+      - tenant3-member
+      - tenant3-admin
+  gateway:
+    enabled: true
+    cookieSecret: pegH6pp6g6gdUQWPVhJ2C5G8wkhzileoLjgsm7yjm6A
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
+  jupyterhub:
+    proxySecretToken: e3a0f864a4a1bc17bc62340f801dc3193504c49ae1cec1107c207ed3ba495ae6
+    oauth:
+      enabled: true
+      scopes: ["openid", "profile", "email", "groups"]
+      usernameClaim: preferred_username
+      loginService: Keycloak
+      adminGroups:
+        - tenant3-admin
+
+# Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
+jupyterHub:
+  values: {}
