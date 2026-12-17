@@ -155,7 +155,7 @@ common:
       usernameClaim: preferred_username
       # Подпись кнопки входа на странице JupyterHub.
       loginService: Keycloak
-      # Группы realm, получающие admin в JupyterHub (loadRoles).
+      # Группы realm, получающие admin в JupyterHub (load_roles).
       # Пусто — админов нет (только обычные пользователи).
       adminGroups: []
 
