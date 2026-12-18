@@ -76,5 +76,8 @@ LDAP/Keycloak и подождите `maxLifespan` LDAP-кеша Keycloak (60 с�
 
 Политика: [`deploy/core/files/opa/iceberg.rego`](../deploy/core/files/opa/iceberg.rego).
 Тесты: [`deploy/core/files/opa/iceberg_test.rego`](../deploy/core/files/opa/iceberg_test.rego)
-и ноутбук
-[`images/singleuser-pyspark-iceberg/examples/iceberg-tenant-rbac.ipynb`](../images/singleuser-pyspark-iceberg/examples/iceberg-tenant-rbac.ipynb).
+и ноутбуки
+[`images/singleuser-pyspark-iceberg/examples/iceberg-tenant-rbac.ipynb`](../images/singleuser-pyspark-iceberg/examples/iceberg-tenant-rbac.ipynb)
+(REST) и
+[`images/singleuser-pyspark-iceberg/examples/iceberg-spark-tenant-rbac.ipynb`](../images/singleuser-pyspark-iceberg/examples/iceberg-spark-tenant-rbac.ipynb)
+(Spark SQL, создание/чтение таблиц двумя пользователями).
