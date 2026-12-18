@@ -1,0 +1,64 @@
+{{- if .Values.common.starrocks.enabled }}
+{{- $mode := include "tenant.starrocksMode" . }}
+{{- if eq $mode "shared-data" }}
+{{- if not (include "tenant.starrocksS3Endpoint" .) }}
+{{- fail "common.starrocks.sharedData.s3.endpoint (or common.platformCore) is required when common.starrocks.mode=shared-data" }}
+{{- end }}
+{{- end }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks") }}
+  namespace: {{ include "argocd.tenant.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+  annotations:
+    # После JupyterHub (wave 1) и gateway (wave 2): StarRocks — отдельный
+    # SQL-движок тенанта. Сам оператор StarRocks живёт в core.
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. jupyterhub-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (templates/project.yaml): только namespace тенанта.
+  project: {{ include "tenant.name" . }}
+
+  # Источник: публичный Helm-репозиторий StarRocks Kubernetes Operator,
+  # подчарт `starrocks` создаёт только namespaced StarRocksCluster (FE+BE или
+  # FE+CN). Оператор и CRD ставит core (Application <core>-starrocks-operator).
+  source:
+    repoURL: https://starrocks.github.io/starrocks-kubernetes-operator
+    chart: starrocks
+    # 1.11.8 — StarRocks 4.1-latest. При обновлении сверьте
+    # values/starrocks.yaml скриптом scripts/sync-child-values.sh.
+    targetRevision: 1.11.8
+    helm:
+      releaseName: {{ include "tenant.prefixed" (list . "starrocks") }}
+      # Значения: values/starrocks.yaml (структура чарта, режим common.starrocks.mode)
+      # + оверлей starrocks.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.starrocks.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "tenant.name" . }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      # CRD StarRocksCluster ставится другим Application (core); при первом
+      # синке до появления CRD dry-run не должен валить sync.
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+{{- end }}

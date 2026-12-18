@@ -20,7 +20,11 @@
 - **JupyterHub** — интерактивные ноутбуки (`tenant/`, публичный helm-чарт
   `https://hub.jupyter.org/helm-chart`), вход напрямую через Keycloak;
 - **oauth2-proxy** — OIDC-gateway тенанта (`tenant/`, forward-auth для
-  ingress-nginx): закрывает демо-сервис и будущие tenant-приложения.
+  ingress-nginx): закрывает демо-сервис и будущие tenant-приложения;
+- **StarRocks** (opt-in) — SQL-движок тенанта (`tenant/`, чарт `starrocks`):
+  `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3 SeaweedFS);
+  cluster-wide оператор и CRD `StarRocksCluster` ставятся один раз в `core`
+  (чарт `operator`, `common.starrocksOperator.enabled`).
 
 Ниже описано: как устроен umbrella-чарт, как менять значения и как добавить
 в него ещё один Helm-чарт.
@@ -71,6 +75,7 @@ Namespace (core) ───── AppProject (core)
 | `keycloak-app.yaml` | `Application <name>-keycloak`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 | `iceberg-metastore-app.yaml` | `Application <name>-iceberg-metastore`, sync-wave `2`; источник, версия, releaseName, `syncPolicy` |
 | `apisix-app.yaml` | `Application <name>-apisix`, sync-wave `3`; gateway перед метастором |
+| `starrocks-operator-app.yaml` | `Application <name>-starrocks-operator`, sync-wave `0`; cluster-wide оператор StarRocks (opt-in) |
 | `opa/opa.yaml` | raw `Deployment`/`Service`/`ConfigMap` `<name>-opa`, sync-wave `2` |
 
 ### Несколько экземпляров
@@ -114,9 +119,11 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/values/keycloak-postgresql.yaml` | values чарта `postgres` (БД Keycloak) |
 | `core/values/keycloak.yaml` | values чарта `keycloakx` |
 | `core/values/apisix.yaml` | values чарта `apisix` (standalone-маршрут + OPA-плагин) |
+| `core/values/starrocks-operator.yaml` | values чарта `operator` StarRocks (cluster-wide оператор, opt-in) |
 | `core/values.yaml` | только работа приложения: `common.*` + оверлеи `*.values` |
 | `tenant/values/jupyterhub.yaml` | values чарта `jupyterhub` (вход через Keycloak) |
 | `tenant/values/oauth2-proxy.yaml` | values чарта `oauth2-proxy` (forward-auth тенанта) |
+| `tenant/values/starrocks.yaml` | values чарта `starrocks` (FE+BE или FE+CN) |
 | `tenant/scripts/keycloak-ensure-tenant-client.sh` | ручной fallback для OIDC-клиента тенанта (обычно его создаёт tenant-onboarding-manager) |
 | `core/files/opa/iceberg.rego` | политика OPA для Iceberg REST API (JWT Keycloak + группы) |
 | `core/files/s3-policies/*.json` | шаблоны IAM policy для tenant-onboarding-manager |

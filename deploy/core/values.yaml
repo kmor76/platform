@@ -29,6 +29,7 @@
 #   templates/keycloak-app.yaml
 #   templates/iceberg-metastore-app.yaml
 #   templates/apisix-app.yaml
+#   templates/starrocks-operator-app.yaml (opt-in cluster-wide оператор StarRocks)
 #   templates/opa/opa.yaml (raw: Deployment/Service/ConfigMap)
 #   templates/tenant-onboarding-manager.yaml (raw: CronJob/SA/ClusterRole/
 #     Secret/ConfigMap онбординга тенантов)
@@ -41,7 +42,8 @@
 #   values/openldap.yaml            — values чарта openldap-stack-ha 4.3.3;
 #   values/keycloak-postgresql.yaml — values чарта postgres 1.6.10 (БД Keycloak);
 #   values/keycloak.yaml            — values чарта keycloakx 7.4.0;
-#   values/apisix.yaml              — values чарта apisix 3.1.0.
+#   values/apisix.yaml              — values чарта apisix 3.1.0;
+#   values/starrocks-operator.yaml  — values чарта operator StarRocks 1.11.8.
 #
 # Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них
 # можно ссылаться на общий блок `common.*`. Дополнительные/секретные значения
@@ -230,6 +232,16 @@ common:
         # TTL кэша JWKS в OPA, секунды.
         jwksCacheSeconds: 300
 
+  # --- StarRocks Kubernetes Operator (cluster-wide, один на кластер) --------
+  # Создаёт CRD StarRocksCluster и оператор, который раскатывает кластеры
+  # StarRocks в namespace'ах тенантов. Включается opt-in и только в ОДНОМ
+  # экземпляре core на кластере (например, live/core/values.local.yaml):
+  # несколько операторов, смотрящих все namespace'ы, будут конфликтовать.
+  # В multi-core (core/core1/core2) остальные core оставляют false; общий
+  # оператор из core обслуживает StarRocksCluster всех namespace'ов.
+  starrocksOperator:
+    enabled: false
+
   # --- tenant-onboarding-manager --------------------------------------------
   # CronJob, который по лейблу namespace находит тенанта и идемпотентно
   # создаёт для него LDAP-группы, S3-бакеты, IAM-группы/policy, Iceberg
@@ -394,6 +406,14 @@ apisix:
   # Оверлей поверх values/apisix.yaml (структура — как у чарта apisix).
   # Точечные правки: ресурсы, реплики, admin-ключи и т.п.
   values: {}
+
+starrocksOperator:
+  # Оверлей поверх values/starrocks-operator.yaml (структура — как у чарта
+  # operator). Обычно ничего не нужно: имя/SA/ресурсы заданы в values-файле.
+  values: {}
+    # starrocksOperator:
+    #   image:
+    #     tag: v1.11.8
 
 argocd:
   # Namespace, где живёт сам ArgoCD (туда создаются Application/AppProject).

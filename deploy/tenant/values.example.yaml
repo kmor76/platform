@@ -64,6 +64,25 @@ common:
       repository: mendhak/http-https-echo
       tag: "43"
 
+  # StarRocks (opt-in). Требует cluster-wide оператор StarRocks в core
+  # (включается в одном экземпляре core: common.starrocksOperator.enabled).
+  starrocks:
+    enabled: true
+    # shared-nothing — FE+BE (PVC BE); shared-data — FE+CN + S3 SeaweedFS.
+    mode: shared-nothing
+    # Только для mode=shared-data. Ключи — с RW на <bucket>/<path>/*
+    # (по умолчанию <tenant>-private/starrocks). endpoint пусто ->
+    # http://<platformCore>-seaweedfs-s3.<platformCore>.svc.cluster.local:8333.
+    sharedData:
+      s3:
+        endpoint: ""
+        region: us-east-1
+        # Пусто -> <name>-private.
+        bucket: ""
+        path: starrocks
+        accessKey: REPLACE_WITH_S3_ACCESS_KEY
+        secretKey: REPLACE_WITH_S3_SECRET_KEY
+
   jupyterhub:
     # >32-символьная случайная hex-строка (openssl rand -hex 32).
     # У каждого экземпляра должен быть свой токен.
@@ -92,3 +111,13 @@ jupyterHub:
 # берутся из common.oidc.* / common.gateway.*.
 gateway:
   values: {}
+
+# Доп. значения чарта starrocks (накладываются поверх values/starrocks.yaml).
+# Режим, ресурсы и общие параметры задаются в common.starrocks.* и
+# values/starrocks.yaml; здесь — разовые/секретные правки.
+starrocks:
+  values: {}
+    # starrocksCluster:
+    #   annotations: {}
+    # starrocksFESpec:
+    #   replicas: 2

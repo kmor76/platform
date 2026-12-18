@@ -77,6 +77,12 @@ common:
     ingress:
       enabled: true
 
+  # Cluster-wide оператор StarRocks (CRD + Deployment). Opt-in; включайте
+  # ровно в одном экземпляре core на кластер, если тенантам нужен StarRocks
+  # (common.starrocks.enabled в deploy/tenant).
+  starrocksOperator:
+    enabled: false
+
   # OIDC-gateway (oauth2-proxy) и демо-сервис перенесены в deploy/tenant.
   # В core остаётся общий Keycloak как IdP; клиентов тенантов создаёт
   # deploy/tenant/scripts/keycloak-ensure-tenant-client.sh.
@@ -203,4 +209,8 @@ apisix:
   # Обычно ничего не нужно; пример точечной правки:
   # values:
   #   replicaCount: 2
+  values: {}
+
+starrocksOperator:
+  # Оверлей поверх values/starrocks-operator.yaml. Обычно ничего не нужно.
   values: {}

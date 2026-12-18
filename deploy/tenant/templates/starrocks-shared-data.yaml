@@ -1,0 +1,21 @@
+{{- if and .Values.common.starrocks.enabled (eq (include "tenant.starrocksMode" .) "shared-data") }}
+{{- $endpoint := include "tenant.starrocksS3Endpoint" . }}
+{{- $s3 := .Values.common.starrocks.sharedData.s3 }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+type: Opaque
+stringData:
+  endpoint: {{ $endpoint | quote }}
+  region: {{ $s3.region | quote }}
+  bucket: {{ $s3.bucket | default (printf "%s-private" (include "tenant.name" .)) | quote }}
+  path: {{ $s3.path | default "starrocks" | quote }}
+  access-key: {{ $s3.accessKey | quote }}
+  secret-key: {{ $s3.secretKey | quote }}
+{{- end }}

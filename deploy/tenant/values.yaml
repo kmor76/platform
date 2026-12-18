@@ -8,9 +8,10 @@
 #
 # Чарт рендерит ArgoCD Application'ы:
 #   <name>-jupyterhub   — интерактивные ноутбуки (прямой OAuth в Keycloak);
-#   <name>-oauth2-proxy — OIDC-gateway тенанта (при common.gateway.enabled).
-# Плюс raw-манифесты: Spark RBAC и (при common.demo.enabled +
-# common.gateway.enabled) демо-сервис за forward-auth.
+#   <name>-oauth2-proxy — OIDC-gateway тенанта (при common.gateway.enabled);
+#   <name>-starrocks    — SQL-движок StarRocks (при common.starrocks.enabled).
+# Плюс raw-манифесты: Spark RBAC, Secret S3 для StarRocks shared-data и
+# (при common.demo.enabled + common.gateway.enabled) демо-сервис за forward-auth.
 #
 # Здесь лежат только значения, влияющие на РАБОТУ приложений. Всё, что
 # управляет развёртыванием (repoURL, chart, targetRevision, releaseName,
@@ -18,12 +19,14 @@
 #
 #   templates/jupyterhub-app.yaml
 #   templates/oauth2-proxy-app.yaml
+#   templates/starrocks-app.yaml
 #
 # Values дочерних чартов вынесены в отдельные файлы и повторяют структуру их
 # default values.yaml:
 #
 #   values/jupyterhub.yaml   — values чарта jupyterhub 4.3.5;
-#   values/oauth2-proxy.yaml — values чарта oauth2-proxy 10.7.4.
+#   values/oauth2-proxy.yaml — values чарта oauth2-proxy 10.7.4;
+#   values/starrocks.yaml    — values чарта starrocks 1.11.8.
 #
 # Файлы рендерятся в templates/_helpers.tpl (через `tpl`), поэтому в них можно
 # ссылаться на общий блок `common.*`. Дополнительные/секретные значения
@@ -127,6 +130,32 @@ common:
       repository: mendhak/http-https-echo
       tag: "43"
 
+  # --- StarRocks (SQL-движок по Iceberg/данным тенанта) ----------------------
+  # Opt-in: по умолчанию выключен. Включается в live/<name>/values.local.yaml.
+  # Требует cluster-wide оператор StarRocks в core
+  # (common.starrocksOperator.enabled в deploy/core).
+  starrocks:
+    enabled: false
+    # Режим развёртывания:
+    #   * shared-nothing — FE + BE, данные в локальном PVC BE;
+    #   * shared-data    — FE + CN, данные в общем S3 (SeaweedFS core),
+    #                      CN без постоянного диска (кэш в emptyDir).
+    mode: shared-nothing
+    # Настройки общего S3-хранилища для mode=shared-data. Бакет/префикс —
+    # для внутренних таблиц StarRocks (не для Iceberg); ключи должны давать
+    # RW только на выбранный префикс.
+    sharedData:
+      s3:
+        # Пусто -> http://<platformCore>-seaweedfs-s3.<platformCore>.svc.cluster.local:8333
+        endpoint: ""
+        region: us-east-1
+        # Пусто -> <name>-private.
+        bucket: ""
+        path: starrocks
+        # Реальные значения — live/<name>/values.local.yaml, в git — плейсхолдеры.
+        accessKey: CHANGE_ME
+        secretKey: CHANGE_ME
+
   # StorageClass для PVC JupyterHub (пусто -> дефолтная).
   # Проставляется в singleuser.storage.dynamic.storageClass.
   storageClass: ""
@@ -177,6 +206,12 @@ gateway:
   # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
   # oauth2-proxy). Сюда — clientSecret (common.oidc.*) и cookieSecret
   # (common.gateway.*) из live/<name>/values.local.yaml.
+  values: {}
+
+starrocks:
+  # Оверлей поверх values/starrocks.yaml (структура — как у чарта starrocks).
+  # Постоянные настройки (ресурсы/режим) — в values/starrocks.yaml и
+  # common.starrocks.*; сюда — разовые/секретные правки.
   values: {}
 
 argocd:

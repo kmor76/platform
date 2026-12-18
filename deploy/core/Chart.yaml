@@ -114,7 +114,11 @@ type: application
 # 0.25.0 — feature: PlatformUser.spec.credentials.s3ReuseLdapCredentials —
 # тестовый режим, где S3 AccessKeyId = uid, а SecretAccessKey = LDAP-пароль.
 # Образ user-onboarding-manager:0.4.0.
-version: 0.25.0
+# 0.26.0 — feature: cluster-wide оператор StarRocks (Application
+# <name>-starrocks-operator, chart operator 1.11.8) для StarRocksCluster'ов
+# тенантов. Opt-in через common.starrocksOperator.enabled (один экземпляр
+# core на кластер); CRD StarRocksCluster ставится чартом operator.
+version: 0.26.0
 
 keywords:
   - argocd
@@ -137,6 +141,7 @@ keywords:
   - policy
   - jwt
   - authorization
+  - starrocks
 
 maintainers:
   - name: kmor76

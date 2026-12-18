@@ -15,6 +15,7 @@
 #   deploy/core/scripts/sync-child-values.sh keycloak 7.4.0
 #   deploy/core/scripts/sync-child-values.sh keycloak-postgresql 1.6.10
 #   deploy/core/scripts/sync-child-values.sh apisix 3.1.0
+#   deploy/core/scripts/sync-child-values.sh starrocks-operator 1.11.8
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
 # Репозиторий seaweedfs публичный; OCI-чарт iceberg-metastore — тоже публичный
@@ -22,7 +23,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <iceberg-metastore|seaweedfs|openldap|keycloak|keycloak-postgresql|apisix> <version>" >&2
+  echo "usage: $0 <iceberg-metastore|seaweedfs|openldap|keycloak|keycloak-postgresql|apisix|starrocks-operator> <version>" >&2
   exit 2
 fi
 
@@ -64,6 +65,10 @@ case "${CHART}" in
     ;;
   apisix)
     UPSTREAM_REPO="https://apache.github.io/apisix-helm-chart"
+    ;;
+  starrocks-operator)
+    UPSTREAM_REPO="https://starrocks.github.io/starrocks-kubernetes-operator"
+    UPSTREAM_CHART="operator"
     ;;
   *)
     echo "error: unknown chart '${CHART}'" >&2
