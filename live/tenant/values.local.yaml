@@ -36,6 +36,7 @@ common:
   starrocks:
     enabled: true
     mode: shared-data
+    rootPassword: tenant
     sharedData:
       s3:
         endpoint: ""          # пусто -> http://core-seaweedfs-s3.core.svc.cluster.local:8333

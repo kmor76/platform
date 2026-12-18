@@ -18,7 +18,8 @@
 #   [namespace] namespace тенанта, если отличается от <tenant>
 #
 # Требуется: kubectl с доступом к кластеру и готовый под FE
-# <tenant>-starrocks-fe-0. Пароль root (если задан): STARROCKS_ROOT_PASSWORD.
+# <tenant>-starrocks-fe-0. Пароль root, если задан: из Secret
+# <tenant>-starrocks-root-password (или STARROCKS_ROOT_PASSWORD).
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -32,10 +33,17 @@ CLUSTER="${TENANT}-starrocks"
 SECRET="${TENANT}-starrocks-s3"
 FE_POD="${CLUSTER}-fe-0"
 VOLUME_NAME="starrocks_shared"
+ROOT_PASSWORD_SECRET="${TENANT}-starrocks-root-password"
 
 if ! command -v kubectl >/dev/null 2>&1; then
   echo "error: kubectl not found in PATH" >&2
   exit 1
+fi
+
+if [[ -z "${STARROCKS_ROOT_PASSWORD:-}" ]] && kubectl -n "$NS" get secret "$ROOT_PASSWORD_SECRET" >/dev/null 2>&1; then
+  STARROCKS_ROOT_PASSWORD="$(
+    kubectl -n "$NS" get secret "$ROOT_PASSWORD_SECRET" -o jsonpath="{.data['password']}" | base64 -d
+  )"
 fi
 
 secret_field() {

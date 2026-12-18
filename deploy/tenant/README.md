@@ -286,8 +286,17 @@ common:
 
 ```bash
 deploy/tenant/scripts/init-starrocks-shared-data.sh <name>
-# если root-пароль StarRocks уже задан:
-# STARROCKS_ROOT_PASSWORD='...' deploy/tenant/scripts/init-starrocks-shared-data.sh <name>
+# пароль root берётся из Secret <name>-starrocks-root-password;
+# переопределить можно через STARROCKS_ROOT_PASSWORD='...'
+```
+
+Пароль root задаётся в `common.starrocks.rootPassword` (в
+`live/<name>/values.local.yaml`). Tenant-чарт создаёт Secret
+`<name>-starrocks-root-password`; применить его к кластеру:
+
+```bash
+deploy/tenant/scripts/set-starrocks-root-password.sh <name>
+# если на кластере уже был другой пароль: STARROCKS_CURRENT_PASSWORD='...' ...
 ```
 
 Проверка:

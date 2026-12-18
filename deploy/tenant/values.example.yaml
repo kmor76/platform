@@ -68,6 +68,10 @@ common:
   # (включается в одном экземпляре core: common.starrocksOperator.enabled).
   starrocks:
     enabled: true
+    # root-пароль для StarRocks (dev-стенд). Создаётся Secret
+    # <name>-starrocks-root-password; применяется скриптом
+    # deploy/tenant/scripts/set-starrocks-root-password.sh <name>.
+    rootPassword: tenant
     # shared-nothing — FE+BE (PVC BE); shared-data — FE+CN + S3 SeaweedFS.
     mode: shared-nothing
     # Только для mode=shared-data. Ключи — с RW на <bucket>/<path>/*

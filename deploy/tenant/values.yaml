@@ -141,6 +141,10 @@ common:
     #   * shared-data    — FE + CN, данные в общем S3 (SeaweedFS core),
     #                      CN без постоянного диска (кэш в emptyDir).
     mode: shared-nothing
+    # Пароль root для StarRocks (dev-стенд). Пусто -> Secret не создаётся,
+    # root без пароля. Задаётся в live/<name>/values.local.yaml; Secret
+    # <name>-starrocks-root-password читают скрипты deploy/tenant/scripts/.
+    rootPassword: ""
     # Настройки общего S3-хранилища для mode=shared-data. Бакет/префикс —
     # для внутренних таблиц StarRocks (не для Iceberg); ключи должны давать
     # RW только на выбранный префикс.

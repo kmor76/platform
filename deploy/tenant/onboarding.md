@@ -165,6 +165,12 @@ common:
 deploy/tenant/scripts/init-starrocks-shared-data.sh <tenant>
 ```
 
+Пароль root задаётся через `common.starrocks.rootPassword` и применяется:
+
+```bash
+deploy/tenant/scripts/set-starrocks-root-password.sh <tenant>
+```
+
 Подробности и проверка — `deploy/tenant/README.md`, раздел «StarRocks».
 
 Проверка без кластера:
