@@ -310,6 +310,8 @@ NodePort/LoadBalancer или TCP-прокси.
 
 Создание Iceberg external catalog (`CREATE EXTERNAL CATALOG ...`) и
 настройка аутентификации StarRocks — отдельные шаги, в чарт не входят.
+Пример работы с StarRocks из ноутбука (CREATE TABLE / INSERT / SELECT) —
+`images/singleuser-pyspark-iceberg/examples/starrocks-crud.ipynb`.
 
 ## Предпосылки
 
