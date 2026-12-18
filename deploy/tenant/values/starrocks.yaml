@@ -397,8 +397,9 @@ starrocksFESpec:
     # The storageClassName represent the used storageclass name. If not set will use k8s cluster default storageclass.
     # You must set a name when you set storageClassName.
     # Note: Because hostPath field is not supported here, hostPath is not allowed to be set in storageClassName.
-    # LOCAL: StorageClass экземпляра (пусто -> дефолтная в кластере).
-    storageClassName: "{{ .Values.common.storageClass }}"
+    # LOCAL: StorageClass экземпляра; для StarRocks чарт не умеет пустой/null
+    # storageClassName, поэтому пусто -> local-path (дефолт k3s).
+    storageClassName: "{{ .Values.common.storageClass | default "local-path" }}"
     # the persistent volume size for data.
     # FE container stops running if the disk-free space which the FE meta-directory residents is less than 5Gi.
     storageSize: 10Gi
@@ -777,7 +778,8 @@ starrocksCnSpec:
     # The storageClassName represent the used storageclass name. If not set will use k8s cluster default storageclass.
     # You must set a name when you set storageClassName
     # Note: Because hostPath field is not supported here, hostPath is not allowed to be set in storageClassName.
-    storageClassName: "{{ .Values.common.storageClass }}"
+    # LOCAL: пусто -> local-path (см. комментарий у FE).
+    storageClassName: "{{ .Values.common.storageClass | default "local-path" }}"
     # the storage size of per persistent volume for data.
     storageSize: 10Gi
     # The number of persistent volumes for data.
@@ -1135,8 +1137,9 @@ starrocksBeSpec:
     # The storageClassName represent the used storageclass name. If not set will use k8s cluster default storageclass.
     # You must set a name when you set storageClassName
     # Note: Because hostPath field is not supported here, hostPath is not allowed to be set in storageClassName.
-    # LOCAL: StorageClass экземпляра (пусто -> дефолтная в кластере).
-    storageClassName: "{{ .Values.common.storageClass }}"
+    # LOCAL: StorageClass экземпляра; для StarRocks чарт не умеет пустой/null
+    # storageClassName, поэтому пусто -> local-path (дефолт k3s).
+    storageClassName: "{{ .Values.common.storageClass | default "local-path" }}"
     # the storage size of per persistent volume for data.
     storageSize: 10Gi
     # The number of persistent volumes for data.
