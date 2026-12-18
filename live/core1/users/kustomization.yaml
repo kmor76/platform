@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# PlatformUser-манифесты инстанса core1. Application core1-users синкает
+# live/core1/users в namespace core1-users.
+resources:
+  - tenant1-user.yaml
+  - tenant2-user.yaml
