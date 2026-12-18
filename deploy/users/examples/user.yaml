@@ -29,6 +29,9 @@ spec:
     # Фиксированный LDAP-пароль. Только для тестовых сценариев: plaintext
     # в git. Если не задан, пароль генерируется контроллером.
     # password: "change-me"
+    # Тестовый режим: S3 AccessKeyId = uid, SecretAccessKey = LDAP-пароль.
+    # Требования: uid 4-128 alphanumeric, пароль 8-128 символов.
+    # s3ReuseLdapCredentials: true
   # Disable — при удалении снять доступы и заблокировать вход, данные сохранить.
   # Delete — удалить LDAP- и IAM-записи (бакеты/ноутбуки не трогаются).
   deletionPolicy: Disable

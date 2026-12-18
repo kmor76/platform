@@ -10,7 +10,7 @@ live/
 │   ├── values.local.yaml      # инстанс core  (namespace/хосты core)
 │   └── users/                 # PlatformUser этого core
 │       ├── kustomization.yaml
-│       └── kmor.yaml
+│       └── kmorkmor.yaml
 └── tenant/
     └── values.local.yaml      # инстанс tenant (namespace/хост tenant)
 ```

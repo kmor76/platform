@@ -24,6 +24,12 @@
   production используйте `mode: external`. Изменение поля обновляет пароль в
   LDAP; удаление оставляет текущий пароль из Secret. S3 access key всё равно
   создаётся/переиспользуется.
+- **`credentials.s3ReuseLdapCredentials: true`** (только тестовые сценарии)
+  задаёт S3-креды по LDAP: `AccessKeyId = uid` (4–128 alphanumeric),
+  `SecretAccessKey` = LDAP-пароль (8–128 символов). Поддерживается и с
+  `mode: generated`, и с `mode: external`. При смене пароля ключ
+  пересоздаётся (через IAM `CreateAccessKey` с заданными
+  `AccessKeyId`/`SecretAccessKey`).
 - **`<tenant>-admin` получил S3-доступ** (тот же policy, что member). Это
   делает `tenant-onboarding-manager`; старые тенанты нужно пере reconcile-ить.
 - **Технические заглушки в LDAP-группах.** Пустая `groupOfNames` невозможна,
@@ -62,9 +68,9 @@
 
 ```bash
 cd images/user-onboarding-manager
-docker build -t ghcr.io/kmor76/user-onboarding-manager:0.3.0 .
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.4.0 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/user-onboarding-manager:0.3.0
+docker push ghcr.io/kmor76/user-onboarding-manager:0.4.0
 ```
 
 Тег указывается в `deploy/core/values.yaml` →
@@ -84,8 +90,10 @@ pytest -q
 ## Ограничения
 
 - IAM API SeaweedFS должен поддерживать `CreateUser`, `CreateAccessKey`,
-  `ListAccessKey`, `AddUserToGroup`, `RemoveUserFromGroup`. Проверено на
-  версии из `deploy/core/values/seaweedfs.yaml` (4.53.0).
+  `ListAccessKey`, `AddUserToGroup`, `RemoveUserFromGroup`, а для режима
+  `s3ReuseLdapCredentials` — заданные `AccessKeyId`/`SecretAccessKey` в
+  `CreateAccessKey` (есть в SeaweedFS 4.53). Проверено на версии из
+  `deploy/core/values/seaweedfs.yaml`.
 - `uid` должен быть уникален в пределах платформы: LDAP DN и IAM user
   глобальны.
 - Имена групп тенантов должны соответствовать

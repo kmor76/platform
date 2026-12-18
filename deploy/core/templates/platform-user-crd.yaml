@@ -113,6 +113,16 @@ spec:
                         изменение поля обновляет пароль в LDAP. Для production
                         используйте mode: external с SealedSecret/SOPS.
                         Несовместим с mode: external.
+                    s3ReuseLdapCredentials:
+                      type: boolean
+                      default: false
+                      description: |
+                        Использовать LDAP-логин и пароль как S3-креды:
+                        AccessKeyId = spec.uid, SecretAccessKey = пароль
+                        (только для тестовых сценариев: секрет хранится и
+                        используется в SeaweedFS S3). Требования: uid —
+                        4-128 alphanumeric, пароль — 8-128 символов.
+                        При смене пароля S3-ключ пересоздаётся.
                     mode:
                       type: string
                       enum:
@@ -128,7 +138,9 @@ spec:
                     generated — контроллер генерирует LDAP-пароль (если не
                     задан credentials.password) и S3 access key.
                     external — LDAP_PASSWORD берётся из существующего Secret
-                    (например, SealedSecret/SOPS), S3 key всё равно создаётся.
+                    (например, SealedSecret/SOPS), S3 key всё равно создаётся
+                    (или переиспользует LDAP-креды при
+                    s3ReuseLdapCredentials: true).
                 deletionPolicy:
                   type: string
                   enum:

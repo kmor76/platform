@@ -76,8 +76,10 @@ Keycloak подхватывает LDAP-пользователя и группы 
 федерация, кэш ≤60 секунд). По умолчанию секреты в git не хранятся:
 `mode: generated` генерирует их контроллер, `mode: external` читает
 `LDAP_PASSWORD` из SealedSecret/SOPS. `credentials.password` — только для
-тестовых сценариев: это plaintext в git. Подробности —
-`deploy/users/README.md`, `images/user-onboarding-manager/README.md`.
+тестовых сценариев: это plaintext в git. `credentials.s3ReuseLdapCredentials`
+включает тестовый режим, где S3 AccessKeyId = uid, а SecretAccessKey = пароль.
+Подробности — `deploy/users/README.md`,
+`images/user-onboarding-manager/README.md`.
 
 ---
 
