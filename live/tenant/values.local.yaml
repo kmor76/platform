@@ -32,6 +32,10 @@ common:
   gateway:
     enabled: true
     cookieSecret: Q-pJo080BothL2AYZ737X-ajs0GkpQBXdNsWTtZwCJ0
+  # StarRocks для тенанта (opt-in): режим по умолчанию shared-nothing (FE+BE).
+  starrocks:
+    enabled: true
+    mode: shared-nothing
   demo:
     enabled: true
     image:
