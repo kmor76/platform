@@ -111,7 +111,10 @@ type: application
 # по аннотациям Namespace tenant.platform/oidc-* и Secret <tenant>-oidc-client.
 # Добавлены common.tenantOnboardingManager.keycloak.*, шаг onboarding-oidc и
 # RBAC get secrets. Образ tenant-onboarding-manager 0.2.0.
-version: 0.24.0
+# 0.25.0 — feature: PlatformUser.spec.credentials.s3ReuseLdapCredentials —
+# тестовый режим, где S3 AccessKeyId = uid, а SecretAccessKey = LDAP-пароль.
+# Образ user-onboarding-manager:0.4.0.
+version: 0.25.0
 
 keywords:
   - argocd

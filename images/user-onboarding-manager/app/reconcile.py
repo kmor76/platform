@@ -182,6 +182,13 @@ class Reconciler:
                 or generate_password()
             )
 
+        if user.credentials_s3_reuse_ldap and not (8 <= len(password) <= 128):
+            raise RuntimeError(
+                "LDAP password must be 8-128 characters when "
+                "spec.credentials.s3ReuseLdapCredentials is true "
+                f"(got {len(password)})"
+            )
+
         user_exists = self._ldap.user_exists(user.uid)
         password_changed = (
             not user_exists
@@ -210,11 +217,29 @@ class Reconciler:
         existing_key_secret = (existing_secret or {}).get(
             "S3_SECRET_ACCESS_KEY", ""
         )
-        access_key_id, secret_access_key, key_created = self._s3.ensure_access_key(
-            user.uid,
-            existing_access_key_id=existing_key_id,
-            existing_secret_access_key=existing_key_secret,
-        )
+        if user.credentials_s3_reuse_ldap:
+            access_key_id, secret_access_key, key_created = (
+                self._s3.ensure_fixed_access_key(
+                    user.uid,
+                    access_key_id=user.uid,
+                    secret_access_key=password,
+                    existing_access_key_id=existing_key_id,
+                    existing_secret_access_key=existing_key_secret,
+                )
+            )
+        else:
+            if existing_key_id == user.uid:
+                # Переключились с s3ReuseLdapCredentials на generated:
+                # не переиспользуем ключ, чей AccessKeyId совпадает с uid.
+                existing_key_id = ""
+                existing_key_secret = ""
+            access_key_id, secret_access_key, key_created = (
+                self._s3.ensure_access_key(
+                    user.uid,
+                    existing_access_key_id=existing_key_id,
+                    existing_secret_access_key=existing_key_secret,
+                )
+            )
 
         secret_data = {
             "LDAP_URL": self._config.ldap_uri,

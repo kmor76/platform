@@ -3,16 +3,18 @@
 apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
-  name: tenant2-user
+  name: tenant2user
 spec:
-  uid: tenant2-user
+  uid: tenant2user
   displayName: Tenant2 User
-  email: tenant2-user@example.com
+  email: tenant2user@example.com
   memberships:
     - tenant: tenant2
       role: member
   credentials:
     mode: generated
     # Фиксированный пароль для тестового стенда (plaintext в git).
-    password: "1"
+    password: "tenant2user"
+    # Тестовый стенд: S3 AccessKeyId = uid, SecretAccessKey = LDAP-пароль.
+    s3ReuseLdapCredentials: true
   deletionPolicy: Disable

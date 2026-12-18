@@ -734,8 +734,8 @@ docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.2.0 .
 docker push ghcr.io/kmor76/tenant-onboarding-manager:0.2.0
 
 cd ../user-onboarding-manager
-docker build -t ghcr.io/kmor76/user-onboarding-manager:0.3.0 .
-docker push ghcr.io/kmor76/user-onboarding-manager:0.3.0
+docker build -t ghcr.io/kmor76/user-onboarding-manager:0.4.0 .
+docker push ghcr.io/kmor76/user-onboarding-manager:0.4.0
 ```
 
 Smoke-тест (создаёт тестовый namespace `onboardtest`, запускает Job из
@@ -765,7 +765,9 @@ CORE_NAMESPACE=core TENANT=onboardtest \
 (sync-wave 5). По умолчанию секреты в git не хранятся: `mode: generated`
 генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
 SealedSecret/SOPS. `credentials.password` — только для тестовых сценариев
-(plaintext в git), в production не используйте.
+(plaintext в git), в production не используйте. `credentials.s3ReuseLdapCredentials`
+(тоже только для тестов) задаёт S3-креды равными LDAP: `AccessKeyId = uid`,
+`SecretAccessKey` = пароль.
 
 Включается `common.userOnboardingManager.enabled` (по умолчанию `true`).
 Образ — `images/user-onboarding-manager`, тег —

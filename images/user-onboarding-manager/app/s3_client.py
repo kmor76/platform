@@ -2,11 +2,18 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any
 
 import boto3
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
 from botocore.config import Config as BotoConfig
+from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 
 log = logging.getLogger(__name__)
@@ -34,6 +41,13 @@ def _is_not_found(exc: ClientError) -> bool:
         "NoSuchEntityException",
         "NotFound",
     } or _http_status(exc) == 404
+
+
+def _xml_text(root: ET.Element, name: str) -> str:
+    for elem in root.iter():
+        if elem.tag.rsplit("}", 1)[-1] == name:
+            return (elem.text or "").strip()
+    return ""
 
 
 @dataclass
@@ -164,6 +178,66 @@ class S3Client:
             self._deactivate_key(uid, key_id)
         return access_key_id, secret_access_key, True
 
+    def ensure_fixed_access_key(
+        self,
+        uid: str,
+        access_key_id: str,
+        secret_access_key: str,
+        existing_access_key_id: str = "",
+        existing_secret_access_key: str = "",
+    ) -> tuple[str, str, bool]:
+        """Гарантирует заданную пару access key/secret для пользователя.
+
+        SeaweedFS IAM умеет принимать AccessKeyId/SecretAccessKey в
+        CreateAccessKey (расширение сверх AWS API). Секрет существующего
+        ключа изменить нельзя, поэтому при смене секрета или потере
+        выходного Secret ключ пересоздаётся.
+        """
+        if self.dry_run:
+            log.info(
+                "dry-run: would ensure fixed IAM access key %s for %s",
+                access_key_id,
+                uid,
+            )
+            return access_key_id, secret_access_key, False
+
+        keys = self._list_access_keys(uid)
+        all_ids = {key["AccessKeyId"] for key in keys}
+        active = {
+            key["AccessKeyId"]
+            for key in keys
+            if key.get("Status", "Active") == "Active"
+        }
+        if (
+            existing_access_key_id == access_key_id
+            and existing_secret_access_key == secret_access_key
+            and access_key_id in active
+        ):
+            for key_id in active - {access_key_id}:
+                self._deactivate_key(uid, key_id)
+            log.info("IAM fixed access key already exists: %s", access_key_id)
+            return access_key_id, secret_access_key, False
+
+        if access_key_id in all_ids:
+            # Секрет не обновляется на месте: удаляем старый ключ и создаём
+            # новый с тем же AccessKeyId и актуальным секретом.
+            self._delete_key(uid, access_key_id)
+
+        try:
+            created_id, created_secret = self._create_access_key_with_values(
+                uid, access_key_id, secret_access_key
+            )
+        except S3IamError as exc:
+            raise S3IamError(
+                f"cannot create IAM access key {access_key_id!r} "
+                f"for user {uid!r}: {exc}"
+            ) from exc
+        log.info("IAM fixed access key created: %s", created_id)
+
+        for key_id in active - {access_key_id}:
+            self._deactivate_key(uid, key_id)
+        return created_id, created_secret, True
+
     def delete_user(self, uid: str) -> None:
         if self.dry_run:
             log.info("dry-run: would delete IAM user %s", uid)
@@ -261,3 +335,82 @@ class S3Client:
         except ClientError as exc:
             if not _is_not_found(exc):
                 raise
+
+    def _create_access_key_with_values(
+        self, uid: str, access_key_id: str, secret_access_key: str
+    ) -> tuple[str, str]:
+        # boto3 не пропускает нестандартные поля AccessKeyId/SecretAccessKey
+        # через модель CreateAccessKey, поэтому отправляем SigV4-запрос сами.
+        root = self._iam_query(
+            "CreateAccessKey",
+            {
+                "UserName": uid,
+                "AccessKeyId": access_key_id,
+                "SecretAccessKey": secret_access_key,
+            },
+        )
+        created_id = _xml_text(root, "AccessKeyId")
+        created_secret = _xml_text(root, "SecretAccessKey")
+        if not created_id or not created_secret:
+            raise S3IamError(
+                "IAM CreateAccessKey returned no access key credentials"
+            )
+        return created_id, created_secret
+
+    def _iam_query(self, action: str, params: dict[str, str]) -> ET.Element:
+        form = {"Action": action, "Version": "2010-05-08", **params}
+        body = urllib.parse.urlencode(form).encode("utf-8")
+        url = self.endpoint.rstrip("/") + "/"
+        aws_request = AWSRequest(
+            method="POST",
+            url=url,
+            data=body,
+            headers={
+                "Content-Type": (
+                    "application/x-www-form-urlencoded; charset=utf-8"
+                )
+            },
+        )
+        SigV4Auth(
+            Credentials(self.access_key_id, self.secret_access_key),
+            "iam",
+            self.region,
+        ).add_auth(aws_request)
+        prepared = aws_request.prepare()
+        request = urllib.request.Request(
+            prepared.url,
+            data=prepared.body,
+            headers=dict(prepared.headers.items()),
+            method=prepared.method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = response.read()
+        except urllib.error.HTTPError as exc:
+            payload = exc.read()
+            code, message = self._parse_iam_error(payload)
+            raise S3IamError(
+                f"IAM {action} failed: {code}: {message}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise S3IamError(
+                f"IAM {action} request failed: {exc.reason}"
+            ) from exc
+        try:
+            root = ET.fromstring(payload)
+        except ET.ParseError as exc:
+            raise S3IamError(
+                f"IAM {action} returned invalid XML"
+            ) from exc
+        return root
+
+    @staticmethod
+    def _parse_iam_error(payload: bytes) -> tuple[str, str]:
+        try:
+            root = ET.fromstring(payload)
+        except ET.ParseError:
+            text = payload.decode("utf-8", "replace").strip()
+            return "HTTPError", text[:300] or "empty response"
+        code = _xml_text(root, "Code") or "HTTPError"
+        message = _xml_text(root, "Message") or "unknown error"
+        return code, message

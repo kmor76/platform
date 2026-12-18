@@ -9,6 +9,8 @@ TENANT_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
 # uid одновременно попадает в LDAP DN, IAM user name и имя Secret, поэтому
 # ограничиваем его DNS-label-подобным набором символов.
 UID_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$")
+# AccessKeyId в SeaweedFS IAM: 4-128 ASCII alphanumeric.
+S3_ACCESS_KEY_RE = re.compile(r"^[A-Za-z0-9]{4,128}$")
 MAX_TENANT_LENGTH = 55
 RESERVED_UIDS = frozenset({"admin", "root", "platform-admin"})
 
@@ -38,6 +40,7 @@ class PlatformUser:
     platform_core: str = ""
     credentials_mode: str = "generated"
     credentials_password: str = ""
+    credentials_s3_reuse_ldap: bool = False
     credential_secret_name: str = ""
     deletion_policy: str = "Disable"
     generation: int = 0
@@ -131,6 +134,17 @@ class PlatformUser:
 
         raw_password = credentials.get("password")
         credentials_password = "" if raw_password is None else str(raw_password)
+        raw_s3_reuse = credentials.get("s3ReuseLdapCredentials", False)
+        if not isinstance(raw_s3_reuse, bool):
+            raise UserValidationError(
+                "spec.credentials.s3ReuseLdapCredentials must be a boolean"
+            )
+        credentials_s3_reuse_ldap = raw_s3_reuse
+        if credentials_s3_reuse_ldap and not S3_ACCESS_KEY_RE.fullmatch(uid):
+            raise UserValidationError(
+                "spec.uid must be 4-128 alphanumeric characters when "
+                "credentials.s3ReuseLdapCredentials is true"
+            )
         if raw_password is not None:
             if not credentials_password.strip():
                 raise UserValidationError(
@@ -143,6 +157,13 @@ class PlatformUser:
             if len(credentials_password) > 256:
                 raise UserValidationError(
                     "spec.credentials.password is too long (max 256)"
+                )
+            if credentials_s3_reuse_ldap and not (
+                8 <= len(credentials_password) <= 128
+            ):
+                raise UserValidationError(
+                    "spec.credentials.password must be 8-128 characters when "
+                    "credentials.s3ReuseLdapCredentials is true"
                 )
             if credentials_mode == "external":
                 raise UserValidationError(
@@ -174,6 +195,7 @@ class PlatformUser:
             platform_core=platform_core,
             credentials_mode=credentials_mode,
             credentials_password=credentials_password,
+            credentials_s3_reuse_ldap=credentials_s3_reuse_ldap,
             credential_secret_name=credential_secret_name,
             deletion_policy=deletion_policy,
             generation=int(metadata.get("generation") or 0),
@@ -196,6 +218,7 @@ class PlatformUser:
             platform_core=self.platform_core,
             credentials_mode=self.credentials_mode,
             credentials_password=self.credentials_password,
+            credentials_s3_reuse_ldap=self.credentials_s3_reuse_ldap,
             credential_secret_name=self.credential_secret_name,
             deletion_policy=self.deletion_policy,
             generation=self.generation,

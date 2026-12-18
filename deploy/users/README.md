@@ -43,7 +43,7 @@
 
    ```yaml
    resources:
-     - kmor.yaml
+     - kmorkmor.yaml
      - ivanov.yaml
    ```
 
@@ -108,6 +108,24 @@ spec:
 В Secret должен быть ключ `LDAP_PASSWORD`. S3 access key всё равно создаёт
 контроллер.
 
+### Переиспользование LDAP-креда в S3 (тестовый режим)
+
+Флаг `spec.credentials.s3ReuseLdapCredentials: true` задаёт S3-креды равными
+LDAP-кредам: `S3_ACCESS_KEY_ID = spec.uid`, `S3_SECRET_ACCESS_KEY` = итоговый
+LDAP-пароль (фиксированный, из `mode: external` или сгенерированный).
+
+```yaml
+spec:
+  credentials:
+    password: "test-password"
+    s3ReuseLdapCredentials: true
+```
+
+Ограничения SeaweedFS: `uid` — 4–128 символов только `[A-Za-z0-9]`, пароль —
+8–128 символов. При смене пароля контроллер пересоздаёт S3 access key.
+Режим только для тестовых стендов: один секрет используется и в LDAP/Keycloak,
+и в S3.
+
 ### Первичная выдача LDAP-пароля
 
 Пароль нужен пользователю до первого входа в JupyterHub. Для MVP его забирает
@@ -164,6 +182,8 @@ kubectl -n <core> logs deploy/<core>-user-onboarding-manager
   в CR. Иначе удалите `LDAP_PASSWORD` из Secret — контроллер сгенерирует
   новый пароль. Удаление поля из CR само по себе пароль не ротирует:
   остаётся текущий из Secret.
+- **Режим `s3ReuseLdapCredentials`**: изменение LDAP-пароля автоматически
+  пересоздаёт S3 access key с тем же `AccessKeyId = uid` и новым secret.
 
 Активные сессии Keycloak и JupyterHub могут жить до истечения TTL, даже если
 пароль уже изменён.

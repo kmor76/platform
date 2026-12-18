@@ -10,11 +10,11 @@
 apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
-  name: kmor
+  name: kmorkmor
 spec:
-  uid: kmor
+  uid: kmorkmor
   displayName: Kmor Kmorov
-  email: kmor@example.com
+  email: kmorkmor@example.com
   # Для multi-core стенда: имя core-экземпляра, который должен обработать
   # пользователя (в core values: common.userOnboardingManager.platformCore).
   # platformCore: core
@@ -28,7 +28,9 @@ spec:
     mode: generated
     # Фиксированный LDAP-пароль. Только для тестовых сценариев: plaintext
     # в git. Если не задан, пароль генерируется контроллером.
-    password: "1"
+    password: "kmorkmor"
+    # Тестовый стенд: S3 AccessKeyId = uid, SecretAccessKey = LDAP-пароль.
+    s3ReuseLdapCredentials: true
   # Disable — при удалении снять доступы и заблокировать вход, данные сохранить.
   # Delete — удалить LDAP- и IAM-записи (бакеты/ноутбуки не трогаются).
   deletionPolicy: Disable

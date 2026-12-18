@@ -83,6 +83,7 @@ class FakeS3:
         self.users = []
         self.groups = []
         self.keys = []
+        self.fixed_keys = []
         self.deactivated = []
         self.deleted = []
 
@@ -98,6 +99,30 @@ class FakeS3:
         if existing_access_key_id and existing_secret_access_key:
             return existing_access_key_id, existing_secret_access_key, False
         return "AKIA-NEW", "SECRET-NEW", True
+
+    def ensure_fixed_access_key(
+        self,
+        uid,
+        access_key_id,
+        secret_access_key,
+        existing_access_key_id="",
+        existing_secret_access_key="",
+    ):
+        self.fixed_keys.append(
+            (
+                uid,
+                access_key_id,
+                secret_access_key,
+                existing_access_key_id,
+                existing_secret_access_key,
+            )
+        )
+        if (
+            existing_access_key_id == access_key_id
+            and existing_secret_access_key == secret_access_key
+        ):
+            return access_key_id, secret_access_key, False
+        return access_key_id, secret_access_key, True
 
     def deactivate_all_keys(self, uid):
         self.deactivated.append(uid)
@@ -201,6 +226,142 @@ def test_inline_password_is_used_for_new_user():
     assert ldap.users[0]["password"] == "fixed-secret"
     assert ldap.users[0]["update_password"] is True
     assert k8s.secrets["platform-user-ivanov"]["LDAP_PASSWORD"] == "fixed-secret"
+
+
+def test_s3_reuse_ldap_credentials_with_fixed_password():
+    k8s = FakeK8s()
+    ldap = FakeLdap(user_exists=False)
+    s3 = FakeS3()
+    body = _body(
+        spec={
+            "credentials": {
+                "password": "fixed-secret",
+                "s3ReuseLdapCredentials": True,
+            }
+        }
+    )
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    assert s3.keys == []
+    assert s3.fixed_keys == [
+        ("ivanov", "ivanov", "fixed-secret", "", "")
+    ]
+    secret = k8s.secrets["platform-user-ivanov"]
+    assert secret["S3_ACCESS_KEY_ID"] == "ivanov"
+    assert secret["S3_SECRET_ACCESS_KEY"] == "fixed-secret"
+
+
+def test_s3_reuse_ldap_credentials_with_generated_password():
+    k8s = FakeK8s()
+    ldap = FakeLdap(user_exists=False)
+    s3 = FakeS3()
+    body = _body(spec={"credentials": {"s3ReuseLdapCredentials": True}})
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    secret = k8s.secrets["platform-user-ivanov"]
+    assert s3.fixed_keys == [
+        ("ivanov", "ivanov", secret["LDAP_PASSWORD"], "", "")
+    ]
+    assert secret["S3_ACCESS_KEY_ID"] == "ivanov"
+    assert secret["S3_SECRET_ACCESS_KEY"] == secret["LDAP_PASSWORD"]
+
+
+def test_s3_reuse_ldap_credentials_with_external_secret():
+    k8s = FakeK8s()
+    k8s.secrets["ivanov-creds"] = {"LDAP_PASSWORD": "user-chosen"}
+    ldap = FakeLdap(user_exists=False)
+    s3 = FakeS3()
+    body = _body(
+        spec={
+            "credentials": {
+                "mode": "external",
+                "secretRef": {"name": "ivanov-creds"},
+                "s3ReuseLdapCredentials": True,
+            }
+        }
+    )
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    assert s3.fixed_keys == [
+        ("ivanov", "ivanov", "user-chosen", "", "")
+    ]
+    assert k8s.secrets["platform-user-ivanov"]["S3_ACCESS_KEY_ID"] == "ivanov"
+    assert (
+        k8s.secrets["platform-user-ivanov"]["S3_SECRET_ACCESS_KEY"]
+        == "user-chosen"
+    )
+
+
+def test_s3_reuse_ldap_credentials_recreates_key_when_password_changes():
+    k8s = FakeK8s()
+    k8s.secrets["platform-user-ivanov"] = {
+        "LDAP_PASSWORD": "old-password",
+        "S3_ACCESS_KEY_ID": "ivanov",
+        "S3_SECRET_ACCESS_KEY": "old-password",
+    }
+    ldap = FakeLdap(user_exists=True)
+    s3 = FakeS3()
+    body = _body(
+        spec={
+            "credentials": {
+                "password": "new-password",
+                "s3ReuseLdapCredentials": True,
+            }
+        }
+    )
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    assert s3.fixed_keys == [
+        ("ivanov", "ivanov", "new-password", "ivanov", "old-password")
+    ]
+    secret = k8s.secrets["platform-user-ivanov"]
+    assert secret["S3_ACCESS_KEY_ID"] == "ivanov"
+    assert secret["S3_SECRET_ACCESS_KEY"] == "new-password"
+
+
+def test_s3_reuse_ldap_credentials_rejects_short_external_password():
+    k8s = FakeK8s()
+    k8s.secrets["ivanov-creds"] = {"LDAP_PASSWORD": "short"}
+    ldap = FakeLdap(user_exists=False)
+    s3 = FakeS3()
+    body = _body(
+        spec={
+            "credentials": {
+                "mode": "external",
+                "secretRef": {"name": "ivanov-creds"},
+                "s3ReuseLdapCredentials": True,
+            }
+        }
+    )
+
+    _reconciler(k8s, ldap, s3).process(body)
+
+    assert not ldap.users
+    assert not s3.fixed_keys
+    _, status = k8s.statuses[-1]
+    assert status["conditions"][0]["status"] == "False"
+    assert "8-128" in status["conditions"][0]["message"]
+
+
+def test_switching_from_reuse_to_generated_creates_new_key():
+    k8s = FakeK8s()
+    k8s.secrets["platform-user-ivanov"] = {
+        "LDAP_PASSWORD": "old-password",
+        "S3_ACCESS_KEY_ID": "ivanov",
+        "S3_SECRET_ACCESS_KEY": "old-password",
+    }
+    ldap = FakeLdap(user_exists=True)
+    s3 = FakeS3()
+
+    _reconciler(k8s, ldap, s3).process(_body())
+
+    assert s3.fixed_keys == []
+    assert s3.keys == [("ivanov", "", "")]
+    assert k8s.secrets["platform-user-ivanov"]["S3_ACCESS_KEY_ID"] == "AKIA-NEW"
 
 
 def test_inline_password_change_rotates_ldap_password():

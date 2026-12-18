@@ -4,5 +4,5 @@ kind: Kustomization
 # PlatformUser-манифесты инстанса core1. Application core1-users синкает
 # live/core1/users в namespace core1-users.
 resources:
-  - tenant1-user.yaml
-  - tenant2-user.yaml
+  - tenant1user.yaml
+  - tenant2user.yaml
