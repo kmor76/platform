@@ -11,6 +11,8 @@ spec:
   memberships:
     - tenant: tenant1
       role: member
+    - tenant: tenant2
+      role: consumer      
   credentials:
     mode: generated
     # Фиксированный пароль для тестового стенда (plaintext в git).
