@@ -159,16 +159,14 @@ common:
 Для `shared-data` также задайте `common.starrocks.sharedData.s3.*`
 (endpoint/region/bucket/path/accessKey/secretKey; ключи — с RW на
 `<bucket>/<path>/*`, по умолчанию `<tenant>-private/starrocks`). После синка
-кластера выполните:
+ArgoCD PostSync hook'и автоматически установят root-пароль (если задан
+`common.starrocks.rootPassword`) и создадут/сделают DEFAULT storage volume.
+Ручные скрипты остаются fallback'ом:
 
 ```bash
+# только если hook не выполнялся / нужно сменить уже заданный пароль:
+STARROCKS_CURRENT_PASSWORD='...' deploy/tenant/scripts/set-starrocks-root-password.sh <tenant>
 deploy/tenant/scripts/init-starrocks-shared-data.sh <tenant>
-```
-
-Пароль root задаётся через `common.starrocks.rootPassword` и применяется:
-
-```bash
-deploy/tenant/scripts/set-starrocks-root-password.sh <tenant>
 ```
 
 Подробности и проверка — `deploy/tenant/README.md`, раздел «StarRocks».

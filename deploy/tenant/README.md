@@ -71,6 +71,10 @@ deploy/tenant/
     oauth2-proxy-app.yaml        # Application OIDC-gateway тенанта
     starrocks-app.yaml           # Application StarRocks-кластера тенанта
     starrocks-shared-data.yaml   # Secret S3 для StarRocks shared-data
+    starrocks-root-password.yaml # Secret root-пароля StarRocks
+    starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов
+    starrocks-root-password-hook.yaml  # PostSync Job: установка root-пароля
+    starrocks-shared-data-hook.yaml    # PostSync Job: init storage volume
     demo/gateway-demo.yaml       # демо-сервис за forward-auth (raw-манифесты)
     project.yaml                 # AppProject
     namespace.yaml               # Namespace + аннотации tenant.platform/oidc-*
@@ -281,10 +285,23 @@ common:
 ```
 
 При `mode: shared-data` tenant-чарт создаёт Secret `<name>-starrocks-s3`.
-После синка кластера выполните идемпотентную инициализацию storage volume
-(создаёт `starrocks_shared` и делает его DEFAULT):
+Инициализация storage volume и установка root-пароля автоматизированы
+ArgoCD PostSync hook Job'ами в umbrella-чарте:
+
+- `<name>-starrocks-root-password` (wave 5) — ждёт FE, идемпотентно
+  устанавливает пароль root из Secret `<name>-starrocks-root-password`
+  (`SET PASSWORD`), если root ещё без пароля / уже с нужным паролем;
+- `<name>-starrocks-init-shared-data` (wave 6, только `shared-data`) — ждёт FE,
+  идемпотентно создаёт `starrocks_shared` и делает его DEFAULT.
+
+Скрипты остаются ручным fallback'ом (например, для смены уже
+установленного пароля или если hooks отключены/не выполнялись):
 
 ```bash
+deploy/tenant/scripts/set-starrocks-root-password.sh <name>
+# если на кластере уже был другой пароль:
+# STARROCKS_CURRENT_PASSWORD='...' deploy/tenant/scripts/set-starrocks-root-password.sh <name>
+
 deploy/tenant/scripts/init-starrocks-shared-data.sh <name>
 # пароль root берётся из Secret <name>-starrocks-root-password;
 # переопределить можно через STARROCKS_ROOT_PASSWORD='...'
@@ -292,12 +309,7 @@ deploy/tenant/scripts/init-starrocks-shared-data.sh <name>
 
 Пароль root задаётся в `common.starrocks.rootPassword` (в
 `live/<name>/values.local.yaml`). Tenant-чарт создаёт Secret
-`<name>-starrocks-root-password`; применить его к кластеру:
-
-```bash
-deploy/tenant/scripts/set-starrocks-root-password.sh <name>
-# если на кластере уже был другой пароль: STARROCKS_CURRENT_PASSWORD='...' ...
-```
+`<name>-starrocks-root-password`.
 
 Проверка:
 
