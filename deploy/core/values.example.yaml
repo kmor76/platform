@@ -131,7 +131,7 @@ common:
     schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.3.0"
+      tag: "0.3.1"
       pullPolicy: IfNotPresent
     labelSelector: "tenant.platform/tenant=true"
     # Для нескольких core: "tenant.platform/core=core".

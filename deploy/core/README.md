@@ -752,8 +752,8 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.0 .
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.0
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.1 .
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.1
 
 cd ../user-onboarding-manager
 docker build -t ghcr.io/kmor76/user-onboarding-manager:0.4.0 .

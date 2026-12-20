@@ -95,7 +95,8 @@ common:
       serverPort: 389
       # Обязательно при enabled (если не задан bindDnPattern).
       baseDn: dc=platform,dc=local
-      # Пусто -> uid=${USER},ou=users,<baseDn>
+      # DN-паттерн пользователя для CREATE/ALTER USER AS '<dn>';
+      # пусто -> uid=${USER},ou=users,<baseDn>
       bindDnPattern: ""
       syncSchedule: "*/1 * * * *"
       roleGrants:

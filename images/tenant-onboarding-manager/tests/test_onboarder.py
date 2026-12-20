@@ -318,7 +318,8 @@ def test_starrocks_ldap_sync_configmap_is_generated():
             "admin": ["ALL ON ALL DATABASES"],
             "member": ["SELECT ON ALL TABLES IN ALL DATABASES"],
             "consumer": [],
-        }
+        },
+        "userDnPattern": "uid=${USER},ou=users,dc=platform,dc=local",
     }
     k8s = FakeK8s(
         configmaps={
@@ -358,7 +359,10 @@ def test_starrocks_ldap_sync_configmap_is_generated():
 
 
 def test_starrocks_ldap_sync_updates_ready_tenant_and_drops_removed_user():
-    policy = {"roleGrants": {"member": ["SELECT ON ALL TABLES IN ALL DATABASES"]}}
+    policy = {
+        "roleGrants": {"member": ["SELECT ON ALL TABLES IN ALL DATABASES"]},
+        "userDnPattern": "uid=${USER},ou=users,dc=platform,dc=local",
+    }
     sync_cm = {
         "policy.json": json.dumps(policy),
     }

@@ -480,7 +480,6 @@ starrocksFESpec:
     # LOCAL: LDAP-аутентификация против OpenLDAP core (direct bind по uid).
     authentication_ldap_simple_server_host = {{ include "tenant.starrocksLdapServerHost" . }}
     authentication_ldap_simple_server_port = {{ .Values.common.starrocks.ldap.serverPort | default 389 }}
-    authentication_ldap_simple_bind_dn_pattern = {{ include "tenant.starrocksLdapBindDnPattern" . }}
     authentication_ldap_simple_ssl_conn_allow_insecure = true
     {{ end }}
     # When shutting down FE, it will wait for min_graceful_exit_time_second seconds before refusing new requests. If you

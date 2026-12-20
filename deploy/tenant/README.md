@@ -113,7 +113,7 @@ deploy/tenant/
 | `common.starrocks.mode` | `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3) |
 | `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path/ключи S3 для shared-data |
 | `common.starrocks.ldap.enabled` | включить LDAP-аутентификацию StarRocks и синхронизацию пользователей/грантов |
-| `common.starrocks.ldap.serverHost` / `serverPort` / `baseDn` / `bindDnPattern` | параметры LDAP direct bind (пустые host/baseDn вычисляются из `platformCore`/`baseDn`) |
+| `common.starrocks.ldap.serverHost` / `serverPort` / `baseDn` / `bindDnPattern` | параметры LDAP (host вычисляется из `platformCore`, DN-паттерн — из `baseDn`) |
 | `common.starrocks.ldap.roleGrants` | гранты StarRocks для ролей `admin`/`member`/`consumer` из LDAP-групп |
 | `common.starrocks.ldap.syncSchedule` | расписание CronJob синхронизации (по умолчанию раз в минуту) |
 | `common.storageClass` | `singleuser.storage.dynamic.storageClass` (пусто → `null`, т.е. дефолтная) |
@@ -364,9 +364,11 @@ common:
 
 Что происходит:
 
-1. FE StarRocks получает `authentication_ldap_simple_*` с direct bind
-   `uid=${USER},ou=users,<baseDn>` к OpenLDAP core (без пароля admin в
-   tenant-конфиге).
+1. FE StarRocks получает `authentication_ldap_simple_server_host/port` к
+   OpenLDAP core (без пароля admin в tenant-конфиге). DN пользователя
+   `uid=<uid>,ou=users,<baseDn>` передаётся в `CREATE/ALTER USER ... AS '<dn>'`
+   из политики тенанта — в `fe.conf` его класть нельзя, потому что StarRocks
+   раскрывает `${...}` как переменные окружения.
 2. Tenant-чарт публикует в namespace аннотации
    `tenant.platform/starrocks-ldap-enabled/-policy-name/-sync-name` и
    ConfigMap `<name>-starrocks-ldap-policy` с `roleGrants`.

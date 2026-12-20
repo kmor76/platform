@@ -172,7 +172,8 @@ common:
       # Обязательно при enabled (если не задан bindDnPattern),
       # например dc=platform,dc=local.
       baseDn: ""
-      # Пусто -> uid=${USER},ou=users,<baseDn>.
+      # DN-паттерн пользователя для CREATE/ALTER USER ... AS '<dn>';
+      # пусто -> uid=${USER},ou=users,<baseDn>.
       bindDnPattern: ""
       # Расписание периодического применения sync.sql в namespace тенанта.
       syncSchedule: "*/1 * * * *"

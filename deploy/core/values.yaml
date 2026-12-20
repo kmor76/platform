@@ -254,7 +254,7 @@ common:
     schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.3.0"
+      tag: "0.3.1"
       pullPolicy: IfNotPresent
     # Селектор namespace'ов тенантов.
     labelSelector: "tenant.platform/tenant=true"

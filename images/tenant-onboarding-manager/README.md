@@ -27,7 +27,8 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
   - `tenant.platform/starrocks-ldap-policy-name` — ConfigMap с `policy.json`;
   - `tenant.platform/starrocks-ldap-sync-name` — ConfigMap с результатом.
 - ConfigMap политики в namespace тенанта с ключом `policy.json`:
-  `{"roleGrants": {"admin": [...], "member": [...], "consumer": [...]}}`.
+  `{"roleGrants": {"admin": [...], "member": [...], "consumer": [...]}, "userDnPattern": "uid=${USER},ou=users,..."}`.
+  `userDnPattern` подставляется в `CREATE/ALTER USER ... AS '<dn>'`.
 - ConfigMap синхронизации обновляется менеджером: `sync.sql` (готовый для
   построчного применения через `mysql`) и `state.json` (накопительная история
   управляемых пользователей и когда-либо выданных им грантов). SQL
@@ -109,9 +110,9 @@ OIDC-клиент сверяется даже у уже готового tenant'
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.0 .
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.1 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.0
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.1
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

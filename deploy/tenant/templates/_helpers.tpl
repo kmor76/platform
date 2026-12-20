@@ -208,8 +208,9 @@ S3-эндпоинт для shared-data хранилища StarRocks (SeaweedFS c
 {{- end }}
 
 {{/*
-DN-паттерн direct bind для StarRocks LDAP: пользователи каталога лежат в
-ou=users,<baseDn> как uid=<uid>. Пусто -> uid=${USER},ou=users,<baseDn>.
+DN-паттерн пользователя LDAP для явного DN в CREATE/ALTER USER StarRocks:
+uid=${USER},ou=users,<baseDn>. Не попадает в fe.conf, потому что StarRocks
+раскрывает ${...} в конфиге как переменные окружения.
 */}}
 {{- define "tenant.starrocksLdapBindDnPattern" -}}
 {{- $pattern := .Values.common.starrocks.ldap.bindDnPattern | default "" -}}

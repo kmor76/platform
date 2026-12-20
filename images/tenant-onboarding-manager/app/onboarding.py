@@ -305,11 +305,13 @@ class Onboarder:
         policy = parse_policy(policy_data["policy.json"])
 
         roles_by_uid = self._ldap.list_tenant_roles(name)
-        desired = desired_grants(roles_by_uid, policy)
+        desired = desired_grants(roles_by_uid, policy.role_grants)
 
         existing = self._k8s.get_configmap_data(name, sync_name) or {}
         previous = parse_state(existing.get("state.json"))
-        sql, state_json = render_sync_sql(desired, previous)
+        sql, state_json = render_sync_sql(
+            desired, previous, policy.user_dn_pattern
+        )
 
         if self._config.dry_run:
             log.info(

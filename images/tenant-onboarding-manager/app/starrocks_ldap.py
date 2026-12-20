@@ -20,8 +20,8 @@ class SyncState:
     """История управляемых пользователей и выданных им грантов.
 
     managed и grant_history накопительные: удалённые пользователи/гранты
-    остаются в них, чтобы DROP IF EXISTS и REVOKE повторялись при каждом
-    применении SQL и не терялись, если предыдущий запуск не доехал до FE.
+    остаются в них, чтобы DROP и REVOKE повторялись при каждом применении
+    SQL и не терялись, если предыдущий запуск не доехал до FE.
     """
 
     desired: dict[str, list[str]] = field(default_factory=dict)
@@ -29,8 +29,14 @@ class SyncState:
     grant_history: dict[str, list[str]] = field(default_factory=dict)
 
 
-def parse_policy(raw: str) -> dict[str, list[str]]:
-    """Разбирает policy.json тенанта: {"roleGrants": {"admin": [...]}}."""
+@dataclass
+class LdapPolicy:
+    role_grants: dict[str, list[str]]
+    user_dn_pattern: str
+
+
+def parse_policy(raw: str) -> LdapPolicy:
+    """Разбирает policy.json тенанта: roleGrants и userDnPattern."""
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -72,7 +78,20 @@ def parse_policy(raw: str) -> dict[str, list[str]]:
             if value not in parsed:
                 parsed.append(value)
         result[role] = parsed
-    return result
+
+    raw_pattern = data.get("userDnPattern")
+    if not isinstance(raw_pattern, str):
+        raise StarRocksLdapError("policy.json: userDnPattern must be a string")
+    pattern = raw_pattern.strip()
+    if (
+        not pattern
+        or "${USER}" not in pattern
+        or any(ch in pattern for ch in (";", "\n", "\r"))
+    ):
+        raise StarRocksLdapError(
+            "policy.json: userDnPattern must contain ${USER} and no ';'/newlines"
+        )
+    return LdapPolicy(role_grants=result, user_dn_pattern=pattern)
 
 
 def desired_grants(
@@ -167,7 +186,9 @@ def parse_state(raw: str | None) -> SyncState:
 
 
 def render_sync_sql(
-    desired: dict[str, list[str]], previous: SyncState
+    desired: dict[str, list[str]],
+    previous: SyncState,
+    user_dn_pattern: str,
 ) -> tuple[str, str]:
     """Генерирует декларативный идемпотентный SQL и новое состояние.
 
@@ -187,6 +208,7 @@ def render_sync_sql(
     statements: list[str] = []
     for uid in sorted(desired):
         identity = f"'{uid}'@'%'"
+        dn = user_dn_pattern.replace("${USER}", uid).replace("'", "''")
         current_grants = desired[uid]
         held = history.setdefault(uid, [])
         for grant in current_grants:
@@ -195,12 +217,13 @@ def render_sync_sql(
 
         statements.append(
             f"CREATE USER IF NOT EXISTS {identity} "
-            "IDENTIFIED WITH authentication_ldap_simple;"
+            f"IDENTIFIED WITH authentication_ldap_simple AS '{dn}';"
         )
-        # ALTER гарантирует LDAP-аутентификацию и для пользователя,
-        # существовавшего в StarRocks до включения синхронизации.
+        # ALTER гарантирует LDAP-аутентификацию и актуальный DN и для
+        # пользователя, существовавшего в StarRocks до включения синхронизации.
         statements.append(
-            f"ALTER USER {identity} IDENTIFIED WITH authentication_ldap_simple;"
+            f"ALTER USER {identity} "
+            f"IDENTIFIED WITH authentication_ldap_simple AS '{dn}';"
         )
         for grant in sorted(held):
             if grant not in current_grants:

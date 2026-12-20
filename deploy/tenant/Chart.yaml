@@ -59,7 +59,7 @@ type: application
 # <name>-starrocks-s3 и scripts/init-starrocks-shared-data.sh). Требует
 # cluster-wide оператор StarRocks в core (common.starrocksOperator.enabled).
 # 0.10.0 — feature: LDAP-аутентификация StarRocks (common.starrocks.ldap.*):
-# direct bind против OpenLDAP core, синхронизация пользователей и грантов по
+# LDAP-вход против OpenLDAP core (DN в CREATE/ALTER USER), синхронизация пользователей и грантов по
 # LDAP-группам тенанта через PostSync hook и периодический CronJob. SQL
 # генерирует tenant-onboarding-manager в ConfigMap <name>-starrocks-ldap-sync
 # по политике <name>-starrocks-ldap-policy; scripts/sync-starrocks-ldap-users.sh.

@@ -121,7 +121,7 @@ type: application
 # 0.27.0 — feature: tenant-onboarding-manager генерирует SQL для StarRocks
 # LDAP-синхронизации (ConfigMap <tenant>-starrocks-ldap-sync) по LDAP-группам
 # тенанта и политике <tenant>-starrocks-ldap-policy; RBAC configmaps get/create/
-# update/patch. Образ tenant-onboarding-manager 0.3.0.
+# update/patch. Образ tenant-onboarding-manager 0.3.1.
 version: 0.27.0
 
 keywords:
