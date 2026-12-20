@@ -123,14 +123,15 @@ common:
 
   # --- tenant-onboarding-manager --------------------------------------------
   # CronJob, который по лейблу tenant.platform/tenant=true создаёт LDAP-группы,
-  # S3-бакеты, IAM-группы/policy, Iceberg namespaces и OIDC-клиента в Keycloak.
+  # S3-бакеты, IAM-группы/policy, Iceberg namespaces, OIDC-клиента в Keycloak
+  # и SQL для StarRocks LDAP-синхронизации.
   tenantOnboardingManager:
     enabled: true
     # Минимальная гранулярность cron — 1 минута.
     schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.2.0"
+      tag: "0.3.0"
       pullPolicy: IfNotPresent
     labelSelector: "tenant.platform/tenant=true"
     # Для нескольких core: "tenant.platform/core=core".

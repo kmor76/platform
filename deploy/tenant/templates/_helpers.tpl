@@ -189,6 +189,41 @@ S3-эндпоинт для shared-data хранилища StarRocks (SeaweedFS c
 {{- end }}
 
 {{/*
+Хост OpenLDAP core для StarRocks LDAP-аутентификации.
+Порядок: common.starrocks.ldap.serverHost -> внутренний Service
+"<platformCore>-openldap.<platformCore>.svc.cluster.local".
+*/}}
+{{- define "tenant.starrocksLdapServerHost" -}}
+{{- $host := .Values.common.starrocks.ldap.serverHost | default "" -}}
+{{- if not $host -}}
+{{- $core := .Values.common.platformCore | default "" -}}
+{{- if $core -}}
+{{- $host = printf "%s-openldap.%s.svc.cluster.local" $core $core -}}
+{{- end -}}
+{{- end -}}
+{{- if not $host -}}
+{{- fail "common.starrocks.ldap.serverHost (or common.platformCore) is required when common.starrocks.ldap.enabled=true" -}}
+{{- end -}}
+{{- $host -}}
+{{- end }}
+
+{{/*
+DN-паттерн direct bind для StarRocks LDAP: пользователи каталога лежат в
+ou=users,<baseDn> как uid=<uid>. Пусто -> uid=${USER},ou=users,<baseDn>.
+*/}}
+{{- define "tenant.starrocksLdapBindDnPattern" -}}
+{{- $pattern := .Values.common.starrocks.ldap.bindDnPattern | default "" -}}
+{{- if not $pattern -}}
+{{- $base := .Values.common.starrocks.ldap.baseDn | default "" -}}
+{{- if not $base -}}
+{{- fail "common.starrocks.ldap.baseDn (or common.starrocks.ldap.bindDnPattern) is required when common.starrocks.ldap.enabled=true" -}}
+{{- end -}}
+{{- $pattern = printf "uid=${USER},ou=users,%s" $base -}}
+{{- end -}}
+{{- $pattern -}}
+{{- end }}
+
+{{/*
 Общие helm.values для приложения starrocks (кластер StarRocks тенанта).
 Источник — values/starrocks.yaml, оверлей — starrocks.values.
 */}}

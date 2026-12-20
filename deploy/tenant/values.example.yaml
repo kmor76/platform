@@ -86,6 +86,30 @@ common:
         path: starrocks
         accessKey: REPLACE_WITH_S3_ACCESS_KEY
         secretKey: REPLACE_WITH_S3_SECRET_KEY
+    # LDAP-аутентификация StarRocks против OpenLDAP core. Пользователи
+    # создаются и получают гранты по LDAP-группам <name>-admin/-member/-consumer.
+    ldap:
+      enabled: false
+      # Пусто -> <platformCore>-openldap.<platformCore>.svc.cluster.local
+      serverHost: ""
+      serverPort: 389
+      # Обязательно при enabled (если не задан bindDnPattern).
+      baseDn: dc=platform,dc=local
+      # Пусто -> uid=${USER},ou=users,<baseDn>
+      bindDnPattern: ""
+      syncSchedule: "*/1 * * * *"
+      roleGrants:
+        admin:
+          - "ALL ON ALL CATALOGS"
+          - "ALL ON ALL DATABASES"
+          - "ALL ON ALL TABLES IN ALL DATABASES"
+        member:
+          - "ALL ON ALL CATALOGS"
+          - "ALL ON ALL DATABASES"
+          - "ALL ON ALL TABLES IN ALL DATABASES"
+        consumer:
+          - "USAGE ON ALL CATALOGS"
+          - "SELECT ON ALL TABLES IN ALL DATABASES"
 
   jupyterhub:
     # >32-символьная случайная hex-строка (openssl rand -hex 32).

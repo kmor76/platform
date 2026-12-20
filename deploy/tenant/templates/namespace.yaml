@@ -5,6 +5,7 @@
 идемпотентно создаёт/обновляет клиента в Keycloak.
 */ -}}
 {{- $oidcEnabled := or .Values.common.jupyterhub.oauth.enabled .Values.common.gateway.enabled -}}
+{{- $starrocksLdapEnabled := and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled -}}
 {{- $oidcRedirects := list -}}
 {{- if .Values.common.jupyterhub.oauth.enabled -}}
 {{- $jupyterHost := required "common.domain (or common.hosts.jupyterHost) is required when common.jupyterhub.oauth.enabled=true" (include "tenant.jupyterHost" .) -}}
@@ -26,6 +27,12 @@ metadata:
     tenant.platform/oidc-client-id: {{ include "tenant.oidcClientId" . | quote }}
     tenant.platform/oidc-redirect-uris: {{ join "," $oidcRedirects | quote }}
     tenant.platform/oidc-secret-name: {{ include "tenant.prefixed" (list . "oidc-client") | quote }}
+    {{- end }}
+    # Желаемое состояние StarRocks LDAP-синхронизации для tenant-onboarding-manager.
+    tenant.platform/starrocks-ldap-enabled: {{ $starrocksLdapEnabled | quote }}
+    {{- if $starrocksLdapEnabled }}
+    tenant.platform/starrocks-ldap-policy-name: {{ include "tenant.prefixed" (list . "starrocks-ldap-policy") | quote }}
+    tenant.platform/starrocks-ldap-sync-name: {{ include "tenant.prefixed" (list . "starrocks-ldap-sync") | quote }}
     {{- end }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}

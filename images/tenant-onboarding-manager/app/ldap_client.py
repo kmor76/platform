@@ -42,6 +42,69 @@ class LdapClient:
         finally:
             connection.unbind()
 
+    def list_tenant_roles(self, tenant: str) -> dict[str, set[str]]:
+        """Возвращает членство пользователей в группах <tenant>-<role>."""
+        connection = self._connect()
+        try:
+            result: dict[str, set[str]] = {}
+            for role in ROLES:
+                cn = f"{tenant}-{role}"
+                connection.search(
+                    self.group_ou,
+                    f"(cn={escape_filter_chars(cn)})",
+                    attributes=["member"],
+                    size_limit=1,
+                )
+                result_code = connection.result.get("result")
+                if result_code == RESULT_NO_SUCH_OBJECT:
+                    raise RuntimeError(
+                        f"LDAP search base does not exist: {self.group_ou}"
+                    )
+                if result_code not in {RESULT_SUCCESS}:
+                    raise RuntimeError(
+                        f"LDAP search for {cn} failed: "
+                        f"{connection.result.get('description')}"
+                    )
+                if not connection.entries:
+                    log.warning("LDAP group not found: cn=%s,%s", cn, self.group_ou)
+                    continue
+                for member_dn in self._member_dns(connection.entries[0]):
+                    uid = self._uid_from_dn(member_dn)
+                    if uid is not None:
+                        result.setdefault(uid, set()).add(role)
+            return result
+        finally:
+            connection.unbind()
+
+    @staticmethod
+    def _member_dns(entry: object) -> list[str]:
+        data = getattr(entry, "entry_attributes_as_dict", None)
+        if isinstance(data, dict):
+            values = data.get("member") or data.get("Member") or []
+            if isinstance(values, (list, tuple)):
+                return [str(item) for item in values]
+            return [str(values)] if values else []
+        try:
+            attr = entry["member"]  # type: ignore[index]
+        except Exception:  # noqa: BLE001 - разные реализации/mock'и ldap3
+            return []
+        values = getattr(attr, "values", attr)
+        if isinstance(values, (list, tuple)):
+            return [str(item) for item in values]
+        return [str(values)] if values else []
+
+    @staticmethod
+    def _uid_from_dn(dn: str) -> str | None:
+        first = dn.split(",", 1)[0].strip()
+        attr, sep, value = first.partition("=")
+        if not sep or attr.strip().lower() != "uid":
+            return None
+        uid = value.strip()
+        if not uid:
+            return None
+        # uid в платформе — DNS-label, поэтому простого разбора достаточно.
+        return uid
+
     def _connect(self) -> Connection:
         parsed = urlparse(self.uri)
         if parsed.scheme not in {"ldap", "ldaps"} or not parsed.hostname:

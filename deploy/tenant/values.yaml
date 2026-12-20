@@ -160,6 +160,36 @@ common:
         # Реальные значения — live/<name>/values.local.yaml, в git — плейсхолдеры.
         accessKey: CHANGE_ME
         secretKey: CHANGE_ME
+    # LDAP-аутентификация StarRocks против OpenLDAP core + синхронизация
+    # пользователей по LDAP-группам тенанта (<name>-admin/-member/-consumer).
+    # Пользователи создаются PostSync hook'ом и периодическим CronJob'ом из
+    # SQL, который готовит tenant-onboarding-manager в core.
+    ldap:
+      enabled: false
+      # Пусто -> <platformCore>-openldap.<platformCore>.svc.cluster.local.
+      serverHost: ""
+      serverPort: 389
+      # Обязательно при enabled (если не задан bindDnPattern),
+      # например dc=platform,dc=local.
+      baseDn: ""
+      # Пусто -> uid=${USER},ou=users,<baseDn>.
+      bindDnPattern: ""
+      # Расписание периодического применения sync.sql в namespace тенанта.
+      syncSchedule: "*/1 * * * *"
+      # Гранты StarRocks для ролей из LDAP-групп. Это фрагменты SQL между
+      # GRANT и TO (и между REVOKE и FROM), без ';' и переводов строк.
+      roleGrants:
+        admin:
+          - "ALL ON ALL CATALOGS"
+          - "ALL ON ALL DATABASES"
+          - "ALL ON ALL TABLES IN ALL DATABASES"
+        member:
+          - "ALL ON ALL CATALOGS"
+          - "ALL ON ALL DATABASES"
+          - "ALL ON ALL TABLES IN ALL DATABASES"
+        consumer:
+          - "USAGE ON ALL CATALOGS"
+          - "SELECT ON ALL TABLES IN ALL DATABASES"
 
   # StorageClass для PVC JupyterHub (пусто -> дефолтная).
   # Проставляется в singleuser.storage.dynamic.storageClass.
