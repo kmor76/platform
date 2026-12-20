@@ -32,6 +32,20 @@ common:
   gateway:
     enabled: true
     cookieSecret: Q-pJo080BothL2AYZ737X-ajs0GkpQBXdNsWTtZwCJ0
+  # StarRocks для тенанта (opt-in): shared-data — FE+CN, данные в S3 SeaweedFS.
+  starrocks:
+    enabled: true
+    mode: shared-data
+    rootPassword: tenant
+    sharedData:
+      s3:
+        endpoint: ""          # пусто -> http://core-seaweedfs-s3.core.svc.cluster.local:8333
+        region: us-east-1
+        bucket: ""            # пусто -> tenant-private
+        path: starrocks
+        # Dev-стенд: S3-креды пользователя kmorkmor (tenant-member, RW на tenant-private/public).
+        accessKey: kmorkmor
+        secretKey: kmorkmor
   demo:
     enabled: true
     image:

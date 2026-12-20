@@ -1,0 +1,54 @@
+{{- if .Values.common.starrocksOperator.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ include "core.prefixed" (list . "starrocks-operator") }}
+  namespace: {{ include "argocd.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: core-umbrella
+  annotations:
+    # Оператор ставит CRD StarRocksCluster, от которого зависят тенанты.
+    # Sync-wave 0 — раньше остальных приложений core.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. seaweedfs-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (templates/project.yaml). Ему разрешены CRD и
+  # cluster-scoped RBAC, которые создаёт чарт operator.
+  project: {{ include "core.name" . }}
+
+  # Источник: публичный Helm-репозиторий StarRocks Kubernetes Operator.
+  # Chart `operator` создаёт CRD, ClusterRole/ClusterRoleBinding и Deployment
+  # оператора; сам StarRocksCluster'ы создают тенанты чартом `starrocks`.
+  source:
+    repoURL: https://starrocks.github.io/starrocks-kubernetes-operator
+    chart: operator
+    # 1.11.8 — оператор v1.11.8, StarRocks 4.1-latest.
+    targetRevision: 1.11.8
+    helm:
+      releaseName: {{ include "core.prefixed" (list . "starrocks-operator") }}
+      # Значения: values/starrocks-operator.yaml (структура чарта) + оверлей
+      # starrocksOperator.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.starrocks-operator.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "core.name" . }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+{{- end }}

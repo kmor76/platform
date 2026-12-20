@@ -24,6 +24,7 @@ Values каждого дочернего чарта лежат в **отдель
 | `keycloak-postgresql` | `https://groundhog2k.github.io/helm-charts` (chart `postgres`) | `1.6.10` | `values/keycloak-postgresql.yaml` | `templates/keycloak-postgresql-app.yaml` |
 | `keycloak` | `https://codecentric.github.io/helm-charts` (chart `keycloakx`) | `7.4.0` | `values/keycloak.yaml` | `templates/keycloak-app.yaml` |
 | `apisix` | `https://apache.github.io/apisix-helm-chart` (chart `apisix`) | `3.1.0` | `values/apisix.yaml` | `templates/apisix-app.yaml` |
+| `starrocks-operator` (opt-in) | `https://starrocks.github.io/starrocks-kubernetes-operator` (chart `operator`) | `1.11.8` | `values/starrocks-operator.yaml` | `templates/starrocks-operator-app.yaml` |
 
 > `oauth2-proxy` (OIDC-gateway) и демо-сервис в core больше не входят: они
 > перенесены в `deploy/tenant` — по одному gateway и OIDC-клиенту на тенант.
@@ -43,6 +44,11 @@ Values каждого дочернего чарта лежат в **отдель
   raw-манифесты в `templates/opa/opa.yaml`, политика в
   `files/opa/iceberg.rego` (только при `common.apisix.enabled: true`);
   проверяет JWT Keycloak и группы;
+- `Application <name>-starrocks-operator` (sync-wave 0, только при
+  `common.starrocksOperator.enabled: true`) — cluster-wide оператор StarRocks:
+  ставит CRD `StarRocksCluster`, ClusterRole/ClusterRoleBinding и Deployment
+  оператора. Включается ровно в одном экземпляре core на кластер; тенанты
+  создают `StarRocksCluster`'ы своим Application `<name>-starrocks`;
 - `tenant-onboarding-manager` (CronJob + ServiceAccount/ClusterRole/
   ClusterRoleBinding + Secret/ConfigMap, sync-wave 3/4) — raw-манифесты в
   `templates/tenant-onboarding-manager.yaml`; создаёт ресурсы для namespace
@@ -86,7 +92,8 @@ deploy/core/
 │   ├── openldap.yaml              # values чарта openldap-stack-ha (полная копия дефолтов)
 │   ├── keycloak-postgresql.yaml   # values чарта postgres (БД Keycloak)
 │   ├── keycloak.yaml              # values чарта keycloakx
-│   └── apisix.yaml                # values чарта apisix (gateway + OPA-плагин)
+│   ├── apisix.yaml                # values чарта apisix (gateway + OPA-плагин)
+│   └── starrocks-operator.yaml    # values чарта operator StarRocks
 ├── values.example.yaml            # шаблон оверлея инстанса (см. live/)
 ├── files/
 │   ├── openldap/
@@ -109,6 +116,7 @@ deploy/core/
     ├── keycloak-app.yaml
     ├── apisix-app.yaml            # Application apisix (gateway перед метастором)
     ├── iceberg-metastore-app.yaml
+    ├── starrocks-operator-app.yaml # Application оператора StarRocks (opt-in)
     └── opa/
         └── opa.yaml               # OPA-сервер + политика (raw-манифесты)
 ```
@@ -164,6 +172,11 @@ deploy/core/
   перед `iceberg-metastore`: чарт `apisix` (standalone-маршрут, Ingress через
   ingress-nginx) и raw-манифесты OPA (`templates/opa/opa.yaml`). Публичный
   хост — `<name>-iceberg.<domain>`, `path` — префикс Iceberg REST API (`/v1`).
+- **starrocksOperator.enabled** — включить Application
+  `<name>-starrocks-operator` с cluster-wide оператором StarRocks (CRD
+  `StarRocksCluster` + watches все namespace'ы). Должен быть включён ровно в
+  одном экземпляре core на кластер (например, `live/core/values.local.yaml`);
+  в остальных (core1/core2) остаётся `false`.
 
 OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не входят: они
 перенесены в `deploy/tenant` (см. `deploy/tenant/README.md`).
@@ -177,7 +190,8 @@ OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не �
 плейсхолдеры `CHANGE_ME`. Реальные значения задаются в
 `live/<name>/values.local.yaml` (dev-стенд коммитится в git) через оверлеи
 `icebergMetastore.values`, `seaweedfs.values`, `openldap.values`,
-`keycloakPostgresql.values`, `keycloak.values` и `apisix.values` (структура —
+`keycloakPostgresql.values`, `keycloak.values`, `apisix.values` и
+`starrocksOperator.values` (структура —
 как у дочернего чарта). Оверлей накладывается поверх отрендеренного файла через
 `mergeOverwrite`.
 
@@ -200,7 +214,9 @@ OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не �
    `https://jp-gouin.github.io/helm-openldap`,
    `https://codecentric.github.io/helm-charts`,
    `https://groundhog2k.github.io/helm-charts`,
-   `https://apache.github.io/apisix-helm-chart`.
+   `https://apache.github.io/apisix-helm-chart`,
+   `https://starrocks.github.io/starrocks-kubernetes-operator`
+   (последний нужен только при `common.starrocksOperator.enabled: true`).
 4. Все образы платформы **публичные** (GHCR, Docker Hub, quay.io), поэтому
    pull-секрет не обязателен: `common.imagePullSecret` по умолчанию пуст.
    Для приватного зеркала создайте Secret заранее в namespace `<name>`

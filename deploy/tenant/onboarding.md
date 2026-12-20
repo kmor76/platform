@@ -57,7 +57,10 @@ LDAP/S3/Iceberg. Поэтому:
    kubectl -n core get pods
    ```
 2. В ArgoCD зарегистрированы репозиторий платформы и публичные Helm-репозитории
-   JupyterHub и oauth2-proxy.
+   JupyterHub, oauth2-proxy и (если нужен StarRocks)
+   `https://starrocks.github.io/starrocks-kubernetes-operator`.
+   Для StarRocks также должен быть включён cluster-wide оператор в одном
+   экземпляре core (`common.starrocksOperator.enabled: true`).
 3. В namespace тенанта есть `imagePullSecret`, если образы приватные. Имя
    задаётся в `common.imagePullSecret` (обычно `regcred`).
 4. Для публикации JupyterHub/demo снаружи установлен `ingress-nginx` и задан
@@ -140,6 +143,33 @@ common:
 Остальные параметры JupyterHub — в `values/jupyterhub.yaml`; oauth2-proxy —
 в `values/oauth2-proxy.yaml`. Разовые переопределения — в `jupyterHub.values` /
 `gateway.values` файла тенанта.
+
+### StarRocks (опционально)
+
+По умолчанию выключен. Чтобы включить, добавьте в `live/<tenant>/values.local.yaml`:
+
+```yaml
+common:
+  starrocks:
+    enabled: true
+    # shared-nothing (FE+BE) или shared-data (FE+CN + S3 SeaweedFS)
+    mode: shared-nothing
+```
+
+Для `shared-data` также задайте `common.starrocks.sharedData.s3.*`
+(endpoint/region/bucket/path/accessKey/secretKey; ключи — с RW на
+`<bucket>/<path>/*`, по умолчанию `<tenant>-private/starrocks`). После синка
+ArgoCD PostSync hook'и автоматически установят root-пароль (если задан
+`common.starrocks.rootPassword`) и создадут/сделают DEFAULT storage volume.
+Ручные скрипты остаются fallback'ом:
+
+```bash
+# только если hook не выполнялся / нужно сменить уже заданный пароль:
+STARROCKS_CURRENT_PASSWORD='...' deploy/tenant/scripts/set-starrocks-root-password.sh <tenant>
+deploy/tenant/scripts/init-starrocks-shared-data.sh <tenant>
+```
+
+Подробности и проверка — `deploy/tenant/README.md`, раздел «StarRocks».
 
 Проверка без кластера:
 
@@ -506,6 +536,9 @@ OPA в APISIX проверяет JWT Keycloak и группы:
    kubectl -n argocd get applications | grep <tenant>
    argocd app get <tenant>-jupyterhub
    argocd app get <tenant>-oauth2-proxy
+   # при common.starrocks.enabled:
+   argocd app get <tenant>-starrocks
+   kubectl -n <tenant> get starrockscluster,pods,pvc | grep starrocks
    ```
 
 3. Вход в JupyterHub через Keycloak пользователем из LDAP-группы тенанта

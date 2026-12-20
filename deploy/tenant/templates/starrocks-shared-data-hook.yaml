@@ -1,0 +1,93 @@
+{{- if and .Values.common.starrocks.enabled (eq (include "tenant.starrocksMode" .) "shared-data") }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-init-shared-data") }}
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+  annotations:
+    # PostSync hook: выполняется после синка umbrella; ждёт готовности FE,
+    # идемпотентно создаёт storage volume и делает его DEFAULT.
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: {{ .Release.Name }}
+        app.kubernetes.io/part-of: tenant-umbrella
+        tenant.platform/instance: {{ include "tenant.name" . }}
+        tenant.platform/component: starrocks-init-shared-data-hook
+    spec:
+      restartPolicy: Never
+      {{- with .Values.common.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      containers:
+        - name: init-shared-data
+          # Тот же образ, что у FE: содержит mysql-клиент.
+          image: starrocks/fe-ubuntu:4.1-latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/scripts/init-shared-data.sh"]
+          env:
+            - name: STARROCKS_HOST
+              value: "{{ include "tenant.prefixed" (list . "starrocks-fe-service") }}.{{ include "tenant.name" . }}.svc.cluster.local"
+            - name: STARROCKS_PORT
+              value: "9030"
+            # MYSQL_PWD читается mysql-клиентом автоматически. Secret
+            # опционален: если rootPassword не задан, входа без пароля достаточно.
+            - name: MYSQL_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-root-password") }}
+                  key: password
+                  optional: true
+            - name: S3_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+                  key: endpoint
+            - name: S3_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+                  key: region
+            - name: S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+                  key: bucket
+            - name: S3_PATH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+                  key: path
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+                  key: access-key
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-s3") }}
+                  key: secret-key
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "tenant.prefixed" (list . "starrocks-hook-scripts") }}
+            defaultMode: 0755
+            items:
+              - key: init-shared-data.sh
+                path: init-shared-data.sh
+{{- end }}

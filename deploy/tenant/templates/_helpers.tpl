@@ -158,3 +158,40 @@ forward-auth для ingress-nginx).
 {{- define "argocd.oauth2-proxy.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/oauth2-proxy.yaml" "app" "gateway" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Режим StarRocks-кластера тенанта: shared-nothing (FE+BE) или shared-data
+(FE+CN + общий S3). Валидируется, чтобы опечатка не привела к пустому
+кластеру без BE/CN.
+*/}}
+{{- define "tenant.starrocksMode" -}}
+{{- $mode := .Values.common.starrocks.mode | default "shared-nothing" -}}
+{{- if not (or (eq $mode "shared-nothing") (eq $mode "shared-data")) -}}
+{{- fail (printf "common.starrocks.mode %q must be shared-nothing or shared-data" $mode) -}}
+{{- end -}}
+{{- $mode -}}
+{{- end }}
+
+{{/*
+S3-эндпоинт для shared-data хранилища StarRocks (SeaweedFS core).
+Порядок: common.starrocks.sharedData.s3.endpoint -> внутренний Service
+"<platformCore>-seaweedfs-s3.<platformCore>.svc.cluster.local:8333".
+*/}}
+{{- define "tenant.starrocksS3Endpoint" -}}
+{{- $endpoint := .Values.common.starrocks.sharedData.s3.endpoint | default "" -}}
+{{- if not $endpoint -}}
+{{- $core := .Values.common.platformCore | default "" -}}
+{{- if $core -}}
+{{- $endpoint = printf "http://%s-seaweedfs-s3.%s.svc.cluster.local:8333" $core $core -}}
+{{- end -}}
+{{- end -}}
+{{- $endpoint -}}
+{{- end }}
+
+{{/*
+Общие helm.values для приложения starrocks (кластер StarRocks тенанта).
+Источник — values/starrocks.yaml, оверлей — starrocks.values.
+*/}}
+{{- define "argocd.starrocks.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/starrocks.yaml" "app" "starrocks" "ctx" .) -}}
+{{- end }}

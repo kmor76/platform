@@ -13,6 +13,7 @@
 | `keycloak` | `https://codecentric.github.io/helm-charts` (`keycloakx`) | `7.4.0` |
 | `iceberg-metastore` | `oci://ghcr.io/kmor76/charts/iceberg-metastore` | `0.1.0` |
 | `apisix` | `https://apache.github.io/apisix-helm-chart` | `3.1.0` |
+| `starrocks-operator` (opt-in) | `https://starrocks.github.io/starrocks-kubernetes-operator` (`operator`) | `1.11.8` |
 
 Образ `iceberg-rest` и OCI-чарт лежат в **публичном** реестре GHCR
 (`ghcr.io/kmor76/...`) и доступны анонимно.
@@ -27,7 +28,10 @@
 - `iceberg-metastore` — sync-wave `2` (метастору нужен `catalog.s3.endpoint`);
 - `opa` — raw-манифесты, sync-wave `2` (JWT Keycloak + группы для APISIX);
 - `apisix` — sync-wave `3` (gateway перед метастором, при
-  `common.apisix.enabled: true`).
+  `common.apisix.enabled: true`);
+- `starrocks-operator` — sync-wave `0` (cluster-wide оператор StarRocks и
+  CRD `StarRocksCluster`, только при `common.starrocksOperator.enabled: true`
+  и только в одном экземпляре core на кластер).
 
 ---
 
@@ -170,6 +174,8 @@ argocd repo add https://jp-gouin.github.io/helm-openldap --type helm --name open
 argocd repo add https://codecentric.github.io/helm-charts --type helm --name codecentric
 argocd repo add https://groundhog2k.github.io/helm-charts --type helm --name groundhog2k
 argocd repo add https://apache.github.io/apisix-helm-chart --type helm --name apisix
+# нужен только при common.starrocksOperator.enabled: true (StarRocks тенантов)
+argocd repo add https://starrocks.github.io/starrocks-kubernetes-operator --type helm --name starrocks
 ```
 
 ---

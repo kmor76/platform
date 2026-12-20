@@ -53,7 +53,12 @@ type: application
 # tenant.platform/oidc-* (enabled/client-id/redirect-uris/secret-name), в
 # namespace создаётся Secret <name>-oidc-client с client-secret. Ручной скрипт
 # keycloak-ensure-tenant-client.sh остаётся fallback'ом.
-version: 0.8.0
+# 0.9.0 — feature: опциональный StarRocks (Application <name>-starrocks, чарт
+# starrocks 1.11.8, opt-in common.starrocks.enabled). Режимы common.starrocks.mode:
+# shared-nothing (FE+BE) и shared-data (FE+CN + S3 SeaweedFS, Secret
+# <name>-starrocks-s3 и scripts/init-starrocks-shared-data.sh). Требует
+# cluster-wide оператор StarRocks в core (common.starrocksOperator.enabled).
+version: 0.9.0
 
 keywords:
   - argocd
@@ -66,6 +71,8 @@ keywords:
   - oidc
   - oauth2-proxy
   - forward-auth
+  - starrocks
+  - shared-data
 
 maintainers:
   - name: kmor76

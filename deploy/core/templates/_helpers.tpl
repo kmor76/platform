@@ -163,3 +163,12 @@ S3-эндпоинт warehouse: common.s3.endpoint (внешний S3) или
 {{- define "argocd.apisix.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/apisix.yaml" "app" "apisix" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Общие helm.values для приложения starrocks-operator (cluster-wide оператор
+StarRocks, один на кластер). Источник — values/starrocks-operator.yaml,
+оверлей — starrocksOperator.values.
+*/}}
+{{- define "argocd.starrocks-operator.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/starrocks-operator.yaml" "app" "starrocksOperator" "ctx" .) -}}
+{{- end }}

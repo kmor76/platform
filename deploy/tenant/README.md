@@ -1,8 +1,9 @@
 # argocd-tenant
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает в namespace тенанта
-**JupyterHub** (интерактивные ноутбуки) и **OIDC-gateway** (`oauth2-proxy`)
-для демо-сервиса и будущих tenant-приложений.
+**JupyterHub** (интерактивные ноутбуки), **OIDC-gateway** (`oauth2-proxy`)
+для демо-сервиса и будущих tenant-приложений и опционально **StarRocks**
+(SQL-движок по Iceberg/данным тенанта).
 
 JupyterHub ходит в Keycloak (core) **напрямую** через
 `GenericOAuthenticator` — oauth2-proxy его не проксирует. oauth2-proxy
@@ -25,6 +26,7 @@ default `values.yaml` этих чартов. В общем `values.yaml` ост�
 |---|---|---|---|---|
 | `jupyterhub` | `https://hub.jupyter.org/helm-chart` (chart `jupyterhub`) | `4.3.5` | `values/jupyterhub.yaml` | `templates/jupyterhub-app.yaml` |
 | `oauth2-proxy` | `https://oauth2-proxy.github.io/manifests` (chart `oauth2-proxy`) | `10.7.4` | `values/oauth2-proxy.yaml` | `templates/oauth2-proxy-app.yaml` |
+| `starrocks` | `https://starrocks.github.io/starrocks-kubernetes-operator` (chart `starrocks`) | `1.11.8` | `values/starrocks.yaml` | `templates/starrocks-app.yaml` |
 
 Что рендерит чарт:
 
@@ -34,31 +36,45 @@ default `values.yaml` этих чартов. В общем `values.yaml` ост�
   (`prune`, `selfHeal`);
 - `Application <name>-oauth2-proxy` (sync-wave 2, при
   `common.gateway.enabled: true`);
+- `Application <name>-starrocks` (sync-wave 3, при
+  `common.starrocks.enabled: true`) — `StarRocksCluster` в namespace тенанта;
+  оператор StarRocks и CRD ставит core (`<core>-starrocks-operator`);
+- `Secret <name>-starrocks-s3` (при `common.starrocks.mode: shared-data`) —
+  параметры S3 SeaweedFS для `scripts/init-starrocks-shared-data.sh`;
 - `ServiceAccount <name>-spark`, `Role`/`RoleBinding` `<name>-spark-driver` —
   RBAC для Spark-on-K8s (`templates/spark-rbac.yaml`);
 - демо-сервис `<name>-gateway-demo` (Deployment/Service/Ingress, sync-wave 3,
   при `common.demo.enabled` + `common.gateway.enabled`);
 - опционально `Ingress <name>-jupyterhub` при `common.ingress.enabled: true`.
 
-> StarRocks НЕ входит в этот umbrella. Если понадобится — добавьте его
-> по образцу «как добавить чарт» ниже.
+> StarRocks — opt-in: по умолчанию `common.starrocks.enabled: false`.
+> Поддерживаются режимы `shared-nothing` (FE+BE) и `shared-data` (FE+CN +
+> S3 SeaweedFS). Подробности — раздел «StarRocks» ниже.
 
 ## Структура
 
 ```
 deploy/tenant/
-  values.yaml                    # common.* + оверлеи (jupyterHub.values, gateway.values)
+  values.yaml                    # common.* + оверлеи (jupyterHub.values, gateway.values, starrocks.values)
   values/jupyterhub.yaml         # копия default values.yaml чарта jupyterhub 4.3.5
   values/oauth2-proxy.yaml       # копия default values.yaml чарта oauth2-proxy 10.7.4
+  values/starrocks.yaml          # копия default values.yaml чарта starrocks 1.11.8
   values.example.yaml            # шаблон оверлея инстанса (см. live/)
   scripts/
     sync-child-values.sh         # сверка values/<chart>.yaml с upstream
     gen-cookie-secret.sh         # cookie-secret для oauth2-proxy (32 байта base64url)
     keycloak-ensure-tenant-client.sh  # OIDC-клиент тенанта (JupyterHub + oauth2-proxy)
+    init-starrocks-shared-data.sh     # storage volume для StarRocks shared-data
   templates/
     _helpers.tpl                 # tenant.name/tenant.host/oidcIssuer + childValues
     jupyterhub-app.yaml          # Application: источник/версия/releaseName/syncPolicy
     oauth2-proxy-app.yaml        # Application OIDC-gateway тенанта
+    starrocks-app.yaml           # Application StarRocks-кластера тенанта
+    starrocks-shared-data.yaml   # Secret S3 для StarRocks shared-data
+    starrocks-root-password.yaml # Secret root-пароля StarRocks
+    starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов
+    starrocks-root-password-hook.yaml  # PostSync Job: установка root-пароля
+    starrocks-shared-data-hook.yaml    # PostSync Job: init storage volume
     demo/gateway-demo.yaml       # демо-сервис за forward-auth (raw-манифесты)
     project.yaml                 # AppProject
     namespace.yaml               # Namespace + аннотации tenant.platform/oidc-*
@@ -89,6 +105,9 @@ deploy/tenant/
 | `common.gateway.enabled` | Application `<name>-oauth2-proxy` и Ingress демо-сервиса |
 | `common.gateway.cookieSecret` | `--cookie-secret` oauth2-proxy |
 | `common.demo.enabled` / `image.*` | демо-сервис `<name>-gateway-demo` |
+| `common.starrocks.enabled` | включить Application `<name>-starrocks` (opt-in) |
+| `common.starrocks.mode` | `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3) |
+| `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path/ключи S3 для shared-data |
 | `common.storageClass` | `singleuser.storage.dynamic.storageClass` (пусто → `null`, т.е. дефолтная) |
 | `common.imagePullSecret` | top-level `imagePullSecrets` (пусто → `[]`) |
 | `common.jupyterhub.proxySecretToken` | `proxy.secretToken` (обязателен) |
@@ -118,14 +137,15 @@ deploy/tenant/
 |---|---|
 | Namespace | `<name>` |
 | AppProject | `<name>` |
-| Application | `<name>-jupyterhub`, `<name>-oauth2-proxy` |
-| Helm release | `<name>-jupyterhub`, `<name>-oauth2-proxy` |
+| Application | `<name>-jupyterhub`, `<name>-oauth2-proxy`, `<name>-starrocks` |
+| Helm release | `<name>-jupyterhub`, `<name>-oauth2-proxy`, `<name>-starrocks` |
 | Hub Deployment/Service | `<name>-jupyterhub-hub` |
 | Proxy Service | `<name>-jupyterhub-proxy-public` |
 | user-scheduler ClusterRole/CRB | `<name>-jupyterhub-user-scheduler` |
 | Spark ServiceAccount | `<name>-spark` |
 | Spark Role/RoleBinding | `<name>-spark-driver` |
 | OIDC-gateway | `<name>-oauth2-proxy` |
+| StarRocks cluster | `<name>-starrocks` (FE `<name>-starrocks-fe-0`, BE/CN `<name>-starrocks-{be,cn}-0`) |
 | Демо-сервис | `<name>-gateway-demo` |
 | Публичный хост JupyterHub | `<name>-jupyter.<common.domain>` |
 | Публичный хост demo/gateway | `<name>-demo.<common.domain>` |
@@ -212,14 +232,118 @@ Role/RoleBinding `<name>-spark-driver` в рамках namespace) и включ�
 
 Пример — `images/singleuser-pyspark-iceberg/examples/iceberg-rest-k8s.ipynb`.
 
+## StarRocks
+
+StarRocks разворачивается опционально (`common.starrocks.enabled: true`,
+по умолчанию `false`). Требуется cluster-wide оператор StarRocks в core
+(`common.starrocksOperator.enabled: true` ровно в одном экземпляре core:
+он создаёт CRD `StarRocksCluster` и watches все namespace'ы). Tenant-чарт
+создаёт только namespaced `StarRocksCluster` в своём namespace.
+
+### Режимы
+
+| `common.starrocks.mode` | Состав | Диск | Назначение |
+|---|---|---|---|
+| `shared-nothing` (по умолчанию) | FE + BE | FE meta PVC 10Gi, FE log 1Gi, BE data PVC 10Gi, BE log 1Gi | данные внутренних таблиц на локальном PVC BE |
+| `shared-data` | FE + CN | FE meta PVC 10Gi, FE log 1Gi; CN cache/log — `emptyDir` | данные внутренних таблиц в S3 SeaweedFS, CN stateless |
+
+Минимальные ресурсы для dev-стенда (заданы в `values/starrocks.yaml`):
+
+- FE: requests `500m`/`1Gi`, limits `1`/`2Gi`, JVM heap `-Xmx1024m`;
+- BE/CN: requests `500m`/`1Gi`, limits `1`/`2Gi`.
+
+В `values/starrocks.yaml` имена всех ресурсов префиксуются `<name>-starrocks`;
+`initPassword.enabled: false` (Job из чарта конфликтует с ArgoCD — пароль root
+задаётся вручную/скриптом после старта).
+
+### Включение
+
+```yaml
+common:
+  starrocks:
+    enabled: true
+    mode: shared-nothing   # или shared-data
+```
+
+Для `shared-data` дополнительно задайте S3-доступ в
+`live/<name>/values.local.yaml` (ключи с RW на `<bucket>/<path>/*`,
+по умолчанию `<name>-private/starrocks`):
+
+```yaml
+common:
+  starrocks:
+    enabled: true
+    mode: shared-data
+    sharedData:
+      s3:
+        endpoint: ""          # пусто -> http://<platformCore>-seaweedfs-s3.<platformCore>.svc.cluster.local:8333
+        region: us-east-1
+        bucket: ""            # пусто -> <name>-private
+        path: starrocks
+        accessKey: <access-key>
+        secretKey: <secret-key>
+```
+
+При `mode: shared-data` tenant-чарт создаёт Secret `<name>-starrocks-s3`.
+Инициализация storage volume и установка root-пароля автоматизированы
+ArgoCD PostSync hook Job'ами в umbrella-чарте:
+
+- `<name>-starrocks-root-password` (wave 5) — ждёт FE, идемпотентно
+  устанавливает пароль root из Secret `<name>-starrocks-root-password`
+  (`SET PASSWORD`), если root ещё без пароля / уже с нужным паролем;
+- `<name>-starrocks-init-shared-data` (wave 6, только `shared-data`) — ждёт FE,
+  идемпотентно создаёт `starrocks_shared` и делает его DEFAULT.
+
+Скрипты остаются ручным fallback'ом (например, для смены уже
+установленного пароля или если hooks отключены/не выполнялись):
+
+```bash
+deploy/tenant/scripts/set-starrocks-root-password.sh <name>
+# если на кластере уже был другой пароль:
+# STARROCKS_CURRENT_PASSWORD='...' deploy/tenant/scripts/set-starrocks-root-password.sh <name>
+
+deploy/tenant/scripts/init-starrocks-shared-data.sh <name>
+# пароль root берётся из Secret <name>-starrocks-root-password;
+# переопределить можно через STARROCKS_ROOT_PASSWORD='...'
+```
+
+Пароль root задаётся в `common.starrocks.rootPassword` (в
+`live/<name>/values.local.yaml`). Tenant-чарт создаёт Secret
+`<name>-starrocks-root-password`.
+
+Проверка:
+
+```bash
+kubectl -n <name> get starrockscluster <name>-starrocks
+kubectl -n <name> get pods | grep starrocks
+kubectl -n <name> get pvc | grep starrocks
+# shared-nothing:
+# kubectl -n <name> exec <name>-starrocks-fe-0 -- mysql -h 127.0.0.1 -P 9030 -u root -e 'SHOW BACKENDS'
+# shared-data (после init-скрипта):
+# kubectl -n <name> exec <name>-starrocks-fe-0 -- mysql -h 127.0.0.1 -P 9030 -u root -e 'SHOW COMPUTE NODES; SHOW STORAGE VOLUMES'
+```
+
+Из ноутбука тенанта FE доступен по внутреннему DNS
+`<name>-starrocks-fe-service.<name>.svc.cluster.local:9030` (точное имя
+Service проверьте `kubectl -n <name> get svc | grep starrocks`). Наружу
+MySQL-порт не публикуется; для внешнего доступа нужен отдельный
+NodePort/LoadBalancer или TCP-прокси.
+
+Создание Iceberg external catalog (`CREATE EXTERNAL CATALOG ...`) и
+настройка аутентификации StarRocks — отдельные шаги, в чарт не входят.
+Пример работы с StarRocks из ноутбука (CREATE TABLE / INSERT / SELECT) —
+`images/singleuser-pyspark-iceberg/examples/starrocks-crud.ipynb`.
+
 ## Предпосылки
 
 1. **ArgoCD** установлен в кластере.
-2. В ArgoCD зарегистрированы публичные helm-репозитории JupyterHub и
-   oauth2-proxy (для ArgoCD CLI в Docker — см. `deploy/core/DEPLOYMENT.md`):
+2. В ArgoCD зарегистрированы публичные helm-репозитории JupyterHub,
+   oauth2-proxy и StarRocks (для ArgoCD CLI в Docker — см.
+   `deploy/core/DEPLOYMENT.md`):
    ```bash
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
    argocd repo add https://oauth2-proxy.github.io/manifests --type helm --name oauth2-proxy
+   argocd repo add https://starrocks.github.io/starrocks-kubernetes-operator --type helm --name starrocks
    ```
 3. **core развёрнут**: Keycloak доступен как issuer, а в realm `platform`
    создан OIDC-клиент тенанта (см. `scripts/keycloak-ensure-tenant-client.sh`).
@@ -245,6 +369,8 @@ Role/RoleBinding `<name>-spark-driver` в рамках namespace) и включ�
 
 5. Для публикации JupyterHub/demo снаружи — установленный `ingress-nginx` и
    `common.domain` (или `common.hosts.jupyterHost` / `demoHost`).
+6. Для StarRocks — cluster-wide оператор StarRocks в core
+   (`common.starrocksOperator.enabled: true` в одном экземпляре core).
 
 ## Установка
 
@@ -259,8 +385,9 @@ $EDITOR live/tenant/values.local.yaml  # common.name/domain/platformCore,
 helm lint deploy/tenant
 helm template deploy/tenant -f live/tenant/values.local.yaml
 
-# 3. Применить (создаст Namespace, AppProject, Application'ы jupyterhub и
-#    oauth2-proxy, демо-сервис при включённых common.demo/gateway)
+# 3. Применить (создаст Namespace, AppProject, Application'ы jupyterhub,
+#    oauth2-proxy, starrocks при common.starrocks.enabled, демо-сервис при
+#    включённых common.demo/gateway)
 helm template deploy/tenant -f live/tenant/values.local.yaml | kubectl apply -f -
 ```
 
@@ -286,6 +413,8 @@ kubectl -n <name> get ingress <name>-jupyterhub   # при ingress.enabled
 # при common.gateway.enabled:
 kubectl -n <name> get svc <name>-oauth2-proxy <name>-gateway-demo
 kubectl -n <name> get ingress <name>-oauth2-proxy <name>-gateway-demo
+# при common.starrocks.enabled:
+kubectl -n <name> get starrockscluster,pods,svc,pvc | grep starrocks
 argocd app list | grep <name>
 ```
 
@@ -424,6 +553,8 @@ ArgoCD сам применяет чарт из git и синкает дочер�
 ```bash
 # публичный helm-репозиторий JupyterHub
 argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
+# публичный helm-репозиторий StarRocks (нужен при common.starrocks.enabled)
+argocd repo add https://starrocks.github.io/starrocks-kubernetes-operator --type helm --name starrocks
 # git-репозиторий, где лежит umbrella (публичный — креды не нужны)
 argocd repo add https://github.com/kmor76/platform.git --name platform
 ```
@@ -483,6 +614,19 @@ argocd app list | grep -E 'tenant|jupyter'
    ```
    Перенесите значимые изменения, сохранив пометки `LOCAL:`.
 3. `helm lint` + `helm template` → коммит → sync.
+
+## Обновление версии StarRocks
+
+1. Поднимите `targetRevision` в `templates/starrocks-app.yaml` и
+   `deploy/core/templates/starrocks-operator-app.yaml` (версии чартов
+   `starrocks` и `operator` должны совпадать).
+2. Сверьте values с upstream:
+   ```bash
+   deploy/tenant/scripts/sync-child-values.sh starrocks <version>
+   deploy/core/scripts/sync-child-values.sh starrocks-operator <version>
+   ```
+   Перенесите значимые изменения, сохранив пометки `LOCAL:`.
+3. `helm lint` + `helm template` (оба режима) → коммит → sync.
 
 ## Переход на 0.5.0 (multi-instance)
 
