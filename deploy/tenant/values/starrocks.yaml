@@ -521,7 +521,8 @@ starrocksFESpec:
   {{- if .Values.common.starrocks.ssl.enabled }}
   secrets:
     - name: {{ include "tenant.prefixed" (list . "starrocks-ssl") }}
-      mountPath: /etc/starrocks/fe/ssl
+      mountPath: /etc/starrocks/fe/ssl/keystore.jks
+      subPath: keystore.jks
   {{- else }}
   secrets: []
   {{- end }}
