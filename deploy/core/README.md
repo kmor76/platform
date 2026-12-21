@@ -700,7 +700,7 @@ production лучше создать service account с ролью `manage-clien
 ```text
 tenant.platform/onboarding-status: ready|failed|in-progress
 tenant.platform/onboarding-message: "<шаг>: <ошибка>"
-tenant.platform/onboarding-ldap|s3|iam|iceberg|oidc|starrocks-ldap|starrocks-iceberg: ready|failed|disabled
+tenant.platform/onboarding-ldap|s3|iam|starrocks-s3|iceberg|oidc|starrocks-ldap|starrocks-iceberg: ready|failed|disabled
 tenant.platform/onboarding-spec-hash: <sha256 шаблонов policy>
 tenant.platform/onboarding-updated-at: <RFC3339>
 ```

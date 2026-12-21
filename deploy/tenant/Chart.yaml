@@ -55,8 +55,9 @@ type: application
 # keycloak-ensure-tenant-client.sh остаётся fallback'ом.
 # 0.9.0 — feature: опциональный StarRocks (Application <name>-starrocks, чарт
 # starrocks 1.11.8, opt-in common.starrocks.enabled). Режимы common.starrocks.mode:
-# shared-nothing (FE+BE) и shared-data (FE+CN + S3 SeaweedFS, Secret
-# <name>-starrocks-s3 и scripts/init-starrocks-shared-data.sh). Требует
+# shared-nothing (FE+BE) и shared-data (FE+CN + S3 SeaweedFS; Secret
+# <name>-starrocks-s3 создаёт tenant-onboarding-manager, storage volume —
+# scripts/init-starrocks-shared-data.sh). Требует
 # cluster-wide оператор StarRocks в core (common.starrocksOperator.enabled).
 # 0.10.0 — feature: LDAP-аутентификация StarRocks (common.starrocks.ldap.*):
 # LDAP-вход против OpenLDAP core (DN в CREATE/ALTER USER), синхронизация пользователей и грантов по

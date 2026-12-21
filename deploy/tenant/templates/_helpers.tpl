@@ -336,6 +336,16 @@ clientId read-only сервисного клиента StarRocks Iceberg.
 {{- end }}
 
 {{/*
+Используют ли Iceberg-каталоги StarRocks технический S3-ключ shared-data
+(Secret <tenant>-starrocks-s3, создаётся tenant-onboarding-manager).
+*/}}
+{{- define "tenant.starrocksIcebergUsesTechnicalS3" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $s3 := $iceberg.s3 | default dict -}}
+{{- if and (eq (include "tenant.starrocksMode" .) "shared-data") (not $s3.accessKey) (not $s3.secretKey) -}}true{{- end -}}
+{{- end }}
+
+{{/*
 REST endpoint Iceberg-каталога core (APISIX gateway).
 Пусто -> http://<platformCore>-apisix-gateway.<platformCore>.svc.cluster.local.
 */}}

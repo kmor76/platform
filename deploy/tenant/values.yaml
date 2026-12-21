@@ -211,8 +211,8 @@ common:
         accessKey: ""
         secretKey: ""
     # Настройки общего S3-хранилища для mode=shared-data. Бакет/префикс —
-    # для внутренних таблиц StarRocks (не для Iceberg); ключи должны давать
-    # RW только на выбранный префикс.
+    # для внутренних таблиц StarRocks; S3-креды создаёт
+    # tenant-onboarding-manager (технический IAM-пользователь <name>-starrocks).
     sharedData:
       s3:
         # Пусто -> http://<platformCore>-seaweedfs-s3.<platformCore>.svc.cluster.local:8333
@@ -221,9 +221,8 @@ common:
         # Пусто -> <name>-private.
         bucket: ""
         path: starrocks
-        # Реальные значения — live/<cluster>/<name>/values.local.yaml, в git — плейсхолдеры.
-        accessKey: CHANGE_ME
-        secretKey: CHANGE_ME
+        # S3 access/secret key не задаются: tenant-onboarding-manager создаёт
+        # технического IAM-пользователя <name>-starrocks и Secret <name>-starrocks-s3.
     # LDAP-аутентификация StarRocks против OpenLDAP core + синхронизация
     # пользователей по LDAP-группам тенанта (<name>-admin/-member/-consumer).
     # Пользователи создаются PostSync hook'ом и периодическим CronJob'ом из

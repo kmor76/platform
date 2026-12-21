@@ -96,12 +96,13 @@ common:
         clientSecret: REPLACE_WITH_STARROCKS_ICEBERG_READONLY_CLIENT_SECRET
         groups:
           - tenant-consumer
-      # S3-креды для чтения Iceberg: пусто -> берутся из sharedData.s3.
+      # S3-креды для чтения Iceberg. Для shared-data пусто -> используется
+      # технический S3-пользователь StarRocks; для shared-nothing задайте явно.
       s3:
         endpoint: ""
         region: ""
-        accessKey: ""
-        secretKey: ""
+        accessKey: REPLACE_WITH_ICEBERG_S3_ACCESS_KEY
+        secretKey: REPLACE_WITH_ICEBERG_S3_SECRET_KEY
     # TLS MySQL-протокола FE (нужен JDBC/CloudBeaver для LDAP mysql_clear_password).
     # keystoreBase64 — base64 JKS-файла, сгенерированного keytool.
     ssl:
@@ -121,8 +122,8 @@ common:
         # Пусто -> <name>-private.
         bucket: ""
         path: starrocks
-        accessKey: REPLACE_WITH_S3_ACCESS_KEY
-        secretKey: REPLACE_WITH_S3_SECRET_KEY
+        # S3-креды создаёт tenant-onboarding-manager (технический IAM-пользователь
+        # <name>-starrocks), в values их задавать не нужно.
     # LDAP-аутентификация StarRocks против OpenLDAP core. Пользователи
     # создаются и получают гранты по LDAP-группам <name>-admin/-member/-consumer.
     ldap:

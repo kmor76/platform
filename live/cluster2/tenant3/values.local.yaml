@@ -55,9 +55,6 @@ common:
         region: us-east-1
         bucket: ""            # пусто -> tenant3-private
         path: starrocks
-        # Dev-стенд: S3-креды пользователя tenant3user (tenant3-member, RW на tenant3-private/public).
-        accessKey: tenant3user
-        secretKey: tenant3user
     # LDAP-аутентификация StarRocks против OpenLDAP core.
     ldap:
       enabled: true

@@ -8,6 +8,8 @@
 {{- $starrocksLdapEnabled := and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled -}}
 {{- $starrocksIcebergEnabled := eq (include "tenant.starrocksIcebergEnabled" .) "true" -}}
 {{- $starrocksIcebergReadOnlyEnabled := eq (include "tenant.starrocksIcebergReadOnlyEnabled" .) "true" -}}
+{{- $starrocksS3Enabled := and .Values.common.starrocks.enabled (eq (include "tenant.starrocksMode" .) "shared-data") -}}
+{{- $starrocksS3 := ((.Values.common.starrocks | default dict).sharedData | default dict).s3 | default dict -}}
 {{- $oidcRedirects := list -}}
 {{- if .Values.common.jupyterhub.oauth.enabled -}}
 {{- $jupyterHost := required "common.domain (or common.hosts.jupyterHost) is required when common.jupyterhub.oauth.enabled=true" (include "tenant.jupyterHost" .) -}}
@@ -49,6 +51,15 @@ metadata:
     tenant.platform/starrocks-iceberg-readonly-client-id: {{ include "tenant.starrocksIcebergReadOnlyClientId" . | quote }}
     tenant.platform/starrocks-iceberg-readonly-secret-name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") | quote }}
     tenant.platform/starrocks-iceberg-readonly-groups: {{ include "tenant.starrocksIcebergReadOnlyGroups" . | quote }}
+    {{- end }}
+    # Желаемое состояние технического S3-пользователя StarRocks shared-data.
+    tenant.platform/starrocks-s3-enabled: {{ $starrocksS3Enabled | quote }}
+    {{- if $starrocksS3Enabled }}
+    tenant.platform/starrocks-s3-secret-name: {{ include "tenant.prefixed" (list . "starrocks-s3") | quote }}
+    tenant.platform/starrocks-s3-endpoint: {{ include "tenant.starrocksS3Endpoint" . | quote }}
+    tenant.platform/starrocks-s3-region: {{ $starrocksS3.region | default "us-east-1" | quote }}
+    tenant.platform/starrocks-s3-bucket: {{ $starrocksS3.bucket | default (printf "%s-private" (include "tenant.name" .)) | quote }}
+    tenant.platform/starrocks-s3-path: {{ $starrocksS3.path | default "starrocks" | quote }}
     {{- end }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}

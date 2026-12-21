@@ -104,7 +104,19 @@ data:
       echo "Storage volume $VOLUME_NAME already exists; skipping CREATE."
     else
       echo "Creating storage volume $VOLUME_NAME at $LOCATION ..."
-      mysql_exec "CREATE STORAGE VOLUME ${VOLUME_NAME} TYPE = S3 LOCATIONS = (\"$(sql_escape "$LOCATION")\") PROPERTIES (\"aws.s3.endpoint\" = \"$(sql_escape "$ENDPOINT")\", \"aws.s3.region\" = \"$(sql_escape "$REGION")\", \"aws.s3.access_key\" = \"$(sql_escape "$ACCESS_KEY")\", \"aws.s3.secret_key\" = \"$(sql_escape "$SECRET_KEY")\", \"aws.s3.enable_path_style_access\" = \"true\")"
+      CREATED=0
+      for _ in $(seq 1 60); do
+        if err="$(mysql_exec "CREATE STORAGE VOLUME ${VOLUME_NAME} TYPE = S3 LOCATIONS = (\"$(sql_escape "$LOCATION")\") PROPERTIES (\"aws.s3.endpoint\" = \"$(sql_escape "$ENDPOINT")\", \"aws.s3.region\" = \"$(sql_escape "$REGION")\", \"aws.s3.access_key\" = \"$(sql_escape "$ACCESS_KEY")\", \"aws.s3.secret_key\" = \"$(sql_escape "$SECRET_KEY")\", \"aws.s3.enable_path_style_access\" = \"true\")" 2>&1)"; then
+          CREATED=1
+          break
+        fi
+        echo "waiting for storage volume creation: ${err}"
+        sleep 10
+      done
+      if [[ "$CREATED" != "1" ]]; then
+        echo "error: failed to create storage volume ${VOLUME_NAME} at ${LOCATION}" >&2
+        exit 1
+      fi
     fi
 
     echo "Setting $VOLUME_NAME as DEFAULT STORAGE VOLUME ..."
