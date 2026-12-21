@@ -59,6 +59,8 @@ kubectl annotate namespace "$TENANT" \
   tenant.platform/onboarding-s3- \
   tenant.platform/onboarding-iam- \
   tenant.platform/onboarding-iceberg- \
+  tenant.platform/onboarding-oidc- \
+  tenant.platform/onboarding-starrocks-ldap- \
   --overwrite >/dev/null 2>&1 || true
 
 JOB_NAME="${CRONJOB}-manual-$(date +%s)"

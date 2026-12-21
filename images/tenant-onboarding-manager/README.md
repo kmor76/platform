@@ -10,7 +10,33 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
    managed policy из шаблонов `deploy/core/files/s3-policies/`;
 4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
    на соответствующие S3-бакеты;
-5. OIDC-клиент тенанта в Keycloak (если тенант его запросил).
+5. OIDC-клиент тенанта в Keycloak (если тенант его запросил);
+6. SQL для StarRocks LDAP-синхронизации: по LDAP-группам
+   `<tenant>-admin/-member/-consumer` и политике
+   `<tenant>-starrocks-ldap-policy` обновляет ConfigMap
+   `<tenant>-starrocks-ldap-sync` (`sync.sql` + `state.json`). SQL создаёт
+   LDAP-пользователей StarRocks, выдаёт/отзывает гранты и удаляет ушедших из
+   групп пользователей; применяется PostSync hook'ом и CronJob'ом в tenant'е.
+
+### StarRocks LDAP-синхронизация
+
+Контракт с tenant-чартом:
+
+- Namespace-аннотации:
+  - `tenant.platform/starrocks-ldap-enabled` — `"true"`/`"false"`;
+  - `tenant.platform/starrocks-ldap-policy-name` — ConfigMap с `policy.json`;
+  - `tenant.platform/starrocks-ldap-sync-name` — ConfigMap с результатом.
+- ConfigMap политики в namespace тенанта с ключом `policy.json`:
+  `{"roleGrants": {"admin": [...], "member": [...], "consumer": [...]}, "userDnPattern": "uid=${USER},ou=users,..."}`.
+  `userDnPattern` подставляется в `CREATE/ALTER USER ... AS '<dn>'`.
+- ConfigMap синхронизации обновляется менеджером: `sync.sql` (готовый для
+  построчного применения через `mysql`) и `state.json` (накопительная история
+  управляемых пользователей и когда-либо выданных им грантов). SQL
+  декларативный и самодостаточный: повторное применение гарантирует LDAP-auth
+  и гранты, отзывает снятые гранты и удаляет ушедших из групп пользователей.
+
+Шаг сверяется при каждом запуске, даже если тенант уже `ready`; статус —
+`tenant.platform/onboarding-starrocks-ldap: ready|failed|disabled`.
 
 ### OIDC-клиент тенанта
 
@@ -84,9 +110,9 @@ OIDC-клиент сверяется даже у уже готового tenant'
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.2.0 .
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.1 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.2.0
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.1
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

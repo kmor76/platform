@@ -46,16 +46,26 @@ rules:
       - watch
       - patch
       - update
-  # OIDC-шаг читает client-secret из Secret в namespace тенанта. RBAC не умеет
-  # ограничивать get по имени динамических объектов, поэтому доступ выдаётся
-  # на чтение Secret'ов во всех namespace'ах; селектор tenant.platform/* сужает
-  # круг обрабатываемых тенантов.
+  # OIDC-шаг читает client-secret из Secret в namespace тенанта, а шаг
+  # StarRocks LDAP читает policy-ConfigMap и обновляет sync-ConfigMap. RBAC не
+  # умеет ограничивать доступ по имени динамических объектов, поэтому доступ
+  # выдаётся на все namespace'ы; селектор tenant.platform/* сужает круг
+  # обрабатываемых тенантов.
   - apiGroups:
       - ""
     resources:
       - secrets
     verbs:
       - get
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - create
+      - update
+      - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

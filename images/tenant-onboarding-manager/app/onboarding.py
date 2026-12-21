@@ -13,6 +13,12 @@ from .keycloak_client import KeycloakClient
 from .ldap_client import LdapClient
 from .policy import PolicyRenderer
 from .s3_client import S3Client
+from .starrocks_ldap import (
+    desired_grants,
+    parse_policy,
+    parse_state,
+    render_sync_sql,
+)
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +39,16 @@ OIDC_REDIRECT_URIS = "tenant.platform/oidc-redirect-uris"
 OIDC_SECRET_NAME = "tenant.platform/oidc-secret-name"
 OIDC_WEB_ORIGINS = "tenant.platform/oidc-web-origins"
 DEFAULT_OIDC_SECRET_SUFFIX = "oidc-client"
+
+# Контракт с tenant-чартом для StarRocks LDAP-синхронизации:
+#   tenant.platform/starrocks-ldap-enabled    — "true"/"false";
+#   tenant.platform/starrocks-ldap-policy-name — ConfigMap с policy.json;
+#   tenant.platform/starrocks-ldap-sync-name   — ConfigMap с sync.sql/state.json.
+STARROCKS_LDAP_ENABLED = "tenant.platform/starrocks-ldap-enabled"
+STARROCKS_LDAP_POLICY_NAME = "tenant.platform/starrocks-ldap-policy-name"
+STARROCKS_LDAP_SYNC_NAME = "tenant.platform/starrocks-ldap-sync-name"
+DEFAULT_STARROCKS_LDAP_POLICY_SUFFIX = "starrocks-ldap-policy"
+DEFAULT_STARROCKS_LDAP_SYNC_SUFFIX = "starrocks-ldap-sync"
 
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
@@ -126,26 +142,35 @@ class Onboarder:
             and annotations.get(status.STATUS) == "ready"
             and annotations.get(status.SPEC_HASH) == self._spec_hash
         ):
-            # OIDC-клиент сверяем даже для готового tenant'а: он мог быть
-            # удалён/изменён в Keycloak вручную. Остальные шаги дорогие и
-            # остаются под skip-логикой.
-            try:
-                oidc_status = self._ensure_oidc(name, annotations)
-            except Exception as exc:  # noqa: BLE001 - per-tenant isolation
-                log.exception("tenant=%s step=oidc failed", name)
-                self._patch(
-                    name,
-                    {
-                        status.STEP_ANNOTATIONS["oidc"]: "failed",
-                        **status.failed_annotations("oidc", str(exc)),
-                    },
-                )
-                return OnboardingResult(name, "failed", f"oidc: {exc}")
-            current = annotations.get(status.STEP_ANNOTATIONS["oidc"])
-            if current != oidc_status and (
-                current is not None or oidc_status != "disabled"
+            # OIDC-клиент и SQL для StarRocks LDAP сверяем даже для готового
+            # tenant'а: они могли измениться без смены spec-hash. Остальные
+            # шаги дорогие и остаются под skip-логикой.
+            for step, action in (
+                ("oidc", lambda: self._ensure_oidc(name, annotations)),
+                (
+                    "starrocks-ldap",
+                    lambda: self._ensure_starrocks_ldap(name, annotations),
+                ),
             ):
-                self._patch(name, {status.STEP_ANNOTATIONS["oidc"]: oidc_status})
+                try:
+                    step_status = action()
+                except Exception as exc:  # noqa: BLE001 - per-tenant isolation
+                    log.exception("tenant=%s step=%s failed", name, step)
+                    self._patch(
+                        name,
+                        {
+                            status.STEP_ANNOTATIONS[step]: "failed",
+                            **status.failed_annotations(step, str(exc)),
+                        },
+                    )
+                    return OnboardingResult(name, "failed", f"{step}: {exc}")
+                current = annotations.get(status.STEP_ANNOTATIONS[step])
+                if current != step_status and (
+                    current is not None or step_status != "disabled"
+                ):
+                    self._patch(
+                        name, {status.STEP_ANNOTATIONS[step]: step_status}
+                    )
             log.info("tenant=%s skipped: already ready", name)
             return OnboardingResult(name, "skipped")
 
@@ -164,7 +189,8 @@ class Onboarder:
 
         if self._config.dry_run:
             log.info(
-                "tenant=%s dry-run: would ensure LDAP/S3/IAM/Iceberg/OIDC", name
+                "tenant=%s dry-run: would ensure LDAP/S3/IAM/Iceberg/OIDC/StarRocks LDAP",
+                name,
             )
             return OnboardingResult(name, "dry-run")
 
@@ -182,6 +208,10 @@ class Onboarder:
             ("iam", lambda: self._s3.ensure_iam(name)),
             ("iceberg", lambda: self._iceberg.ensure_tenant_namespaces(name)),
             ("oidc", lambda: self._ensure_oidc(name, annotations)),
+            (
+                "starrocks-ldap",
+                lambda: self._ensure_starrocks_ldap(name, annotations),
+            ),
         ]
 
         for step, action in steps:
@@ -243,6 +273,86 @@ class Onboarder:
             web_origins=web_origins,
         )
         log.info("tenant=%s step=oidc ready (client=%s)", name, client_id)
+        return "ready"
+
+    def _ensure_starrocks_ldap(
+        self, name: str, annotations: dict[str, str]
+    ) -> str:
+        enabled = (
+            str(annotations.get(STARROCKS_LDAP_ENABLED, "")).strip().lower()
+            in TRUE_VALUES
+        )
+        if not enabled:
+            log.info("tenant=%s step=starrocks-ldap disabled", name)
+            return "disabled"
+
+        policy_name = (
+            annotations.get(STARROCKS_LDAP_POLICY_NAME)
+            or f"{name}-{DEFAULT_STARROCKS_LDAP_POLICY_SUFFIX}"
+        ).strip()
+        sync_name = (
+            annotations.get(STARROCKS_LDAP_SYNC_NAME)
+            or f"{name}-{DEFAULT_STARROCKS_LDAP_SYNC_SUFFIX}"
+        ).strip()
+
+        policy_data = self._k8s.get_configmap_data(name, policy_name)
+        if policy_data is None:
+            raise RuntimeError(f"configmap {name}/{policy_name} not found")
+        if "policy.json" not in policy_data:
+            raise RuntimeError(
+                f"configmap {name}/{policy_name} has no key 'policy.json'"
+            )
+        policy = parse_policy(policy_data["policy.json"])
+
+        roles_by_uid = self._ldap.list_tenant_roles(name)
+        desired = desired_grants(roles_by_uid, policy.role_grants)
+
+        existing = self._k8s.get_configmap_data(name, sync_name) or {}
+        previous = parse_state(existing.get("state.json"))
+        sql, state_json = render_sync_sql(
+            desired, previous, policy.user_dn_pattern
+        )
+
+        if self._config.dry_run:
+            log.info(
+                "tenant=%s dry-run: would update configmap %s/%s "
+                "(users=%d sql_bytes=%d)",
+                name,
+                name,
+                sync_name,
+                len(desired),
+                len(sql.encode("utf-8")),
+            )
+            return "ready"
+
+        if (
+            existing.get("sync.sql") == sql
+            and existing.get("state.json") == state_json
+        ):
+            log.info(
+                "tenant=%s step=starrocks-ldap up to date (users=%d)",
+                name,
+                len(desired),
+            )
+            return "ready"
+
+        self._k8s.upsert_configmap(
+            name,
+            sync_name,
+            {"sync.sql": sql, "state.json": state_json},
+            labels={
+                "app.kubernetes.io/managed-by": "tenant-onboarding-manager",
+                "app.kubernetes.io/part-of": "tenant-umbrella",
+                "tenant.platform/instance": name,
+                "tenant.platform/component": "starrocks-ldap-sync",
+            },
+        )
+        log.info(
+            "tenant=%s step=starrocks-ldap ready (users=%d sql_bytes=%d)",
+            name,
+            len(desired),
+            len(sql.encode("utf-8")),
+        )
         return "ready"
 
     def _patch(self, name: str, annotations: dict[str, str | None]) -> None:

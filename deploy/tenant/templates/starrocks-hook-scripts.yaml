@@ -112,4 +112,68 @@ data:
 
     echo "Storage volumes:"
     mysql_exec "SHOW STORAGE VOLUMES"
+
+  sync-ldap-users.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    HOST="${STARROCKS_HOST:?}"
+    PORT="${STARROCKS_PORT:-9030}"
+    SQL_FILE="${STARROCKS_LDAP_SQL_FILE:-/ldap-sync/sync.sql}"
+
+    if [[ ! -s "$SQL_FILE" ]]; then
+      echo "error: SQL file $SQL_FILE is missing or empty" >&2
+      exit 1
+    fi
+
+    mysql_exec() {
+      mysql --connect-timeout=5 \
+        -h "$HOST" -P "$PORT" -u root --skip-column-names --batch -e "$1"
+    }
+
+    SQL_READY=0
+    for _ in $(seq 1 120); do
+      if mysql_exec "SELECT 1" >/dev/null 2>&1; then
+        SQL_READY=1
+        break
+      fi
+      sleep 5
+    done
+
+    if [[ "$SQL_READY" != "1" ]]; then
+      echo "error: StarRocks FE $HOST:$PORT is not ready for SQL" >&2
+      exit 1
+    fi
+
+    apply_statement() {
+      local stmt="$1"
+      local err
+      if err="$(mysql --connect-timeout=5 -h "$HOST" -P "$PORT" -u root --batch -e "$stmt" 2>&1)"; then
+        return 0
+      fi
+      # REVOKE в StarRocks падает, если грант уже отсутствует; для
+      # периодического декларативного синка это эквивалентно успеху.
+      if [[ "$stmt" == REVOKE\ * && "$err" == *"There is no such grant defined"* ]]; then
+        echo "note: grant already absent, skipping: $stmt"
+        return 0
+      fi
+      # DROP USER (в StarRocks 4.1 нет IF EXISTS) падает, если пользователь
+      # уже удалён; повторный DROP также считаем успехом.
+      local err_lc="${err,,}"
+      if [[ "$stmt" == DROP\ USER\ * && ( "$err_lc" == *"not exist"* || "$err_lc" == *"not found"* ) ]]; then
+        echo "note: user already absent, skipping: $stmt"
+        return 0
+      fi
+      echo "error: failed to apply SQL statement: $stmt" >&2
+      echo "$err" >&2
+      return 1
+    }
+
+    echo "Applying StarRocks LDAP sync SQL from $SQL_FILE ..."
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      [[ -z "$line" || "$line" == --* ]] && continue
+      apply_statement "$line"
+    done < "$SQL_FILE"
+    echo "StarRocks LDAP sync SQL applied."
 {{- end }}

@@ -1,0 +1,19 @@
+{{- if and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled }}
+{{- $roleGrants := .Values.common.starrocks.ldap.roleGrants | default dict }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-ldap-policy") }}
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+data:
+  # tenant-onboarding-manager в core читает эту политику и генерирует
+  # ConfigMap <name>-starrocks-ldap-sync с готовым sync.sql. DN-паттерн
+  # подставляется в CREATE/ALTER USER AS '<dn>' (в FE-конфиг его класть
+  # нельзя: StarRocks раскрывает ${...} как env-переменные).
+  policy.json: |
+{{ dict "roleGrants" $roleGrants "userDnPattern" (include "tenant.starrocksLdapBindDnPattern" .) | toPrettyJson | indent 4 }}
+{{- end }}

@@ -655,7 +655,13 @@ CronJob `core-tenant-onboarding-manager` (raw-манифесты
    `tenant.platform/oidc-enabled: "true"` в аннотациях Namespace. Клиент
    создаётся из `tenant.platform/oidc-client-id`,
    `tenant.platform/oidc-redirect-uris` и Secret'а
-   `tenant.platform/oidc-secret-name` (ключ `client-secret`).
+   `tenant.platform/oidc-secret-name` (ключ `client-secret`);
+6. SQL `sync.sql` для StarRocks LDAP-синхронизации, если tenant-чарт
+   опубликовал `tenant.platform/starrocks-ldap-enabled: "true"`. Менеджер
+   читает LDAP-группы `<tenant>-admin/-member/-consumer` и ConfigMap политики
+   `<tenant>-starrocks-ldap-policy` (`roleGrants`), и обновляет ConfigMap
+   `<tenant>-starrocks-ldap-sync` (`sync.sql` + `state.json`). Шаг также
+   сверяется у уже готовых tenant'ов, как и OIDC.
 
 LDAP-группы создаются через LDAP API, поэтому пересоздавать PVC OpenLDAP
 (как для `customLdifFiles`) не нужно. `groupOfNames` не допускает пустую
@@ -688,7 +694,7 @@ production лучше создать service account с ролью `manage-clien
 ```text
 tenant.platform/onboarding-status: ready|failed|in-progress
 tenant.platform/onboarding-message: "<шаг>: <ошибка>"
-tenant.platform/onboarding-ldap|s3|iam|iceberg|oidc: ready|failed|disabled
+tenant.platform/onboarding-ldap|s3|iam|iceberg|oidc|starrocks-ldap: ready|failed|disabled
 tenant.platform/onboarding-spec-hash: <sha256 шаблонов policy>
 tenant.platform/onboarding-updated-at: <RFC3339>
 ```
@@ -746,8 +752,8 @@ kubectl -n <name> exec <name>-openldap-0 -- \
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.2.0 .
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.2.0
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.1 .
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.1
 
 cd ../user-onboarding-manager
 docker build -t ghcr.io/kmor76/user-onboarding-manager:0.4.0 .

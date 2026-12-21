@@ -46,6 +46,11 @@ common:
         # Dev-стенд: S3-креды пользователя kmorkmor (tenant-member, RW на tenant-private/public).
         accessKey: kmorkmor
         secretKey: kmorkmor
+    # LDAP-аутентификация StarRocks против core OpenLDAP; пользователи и
+    # гранты синхронизируются по группам tenant-admin/member/consumer.
+    ldap:
+      enabled: true
+      baseDn: dc=platform,dc=local
   demo:
     enabled: true
     image:

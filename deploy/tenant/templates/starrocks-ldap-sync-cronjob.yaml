@@ -1,0 +1,75 @@
+{{- if and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-ldap-sync") }}-cron
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+spec:
+  # Периодически применяет sync.sql, который готовит tenant-onboarding-manager
+  # по актуальному членству в LDAP-группах тенанта.
+  schedule: {{ .Values.common.starrocks.ldap.syncSchedule | default "*/1 * * * *" | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/managed-by: {{ .Release.Name }}
+            app.kubernetes.io/part-of: tenant-umbrella
+            tenant.platform/instance: {{ include "tenant.name" . }}
+            tenant.platform/component: starrocks-ldap-sync
+        spec:
+          restartPolicy: Never
+          {{- with .Values.common.imagePullSecret }}
+          imagePullSecrets:
+            - name: {{ . }}
+          {{- end }}
+          containers:
+            - name: sync-ldap-users
+              # Тот же образ, что у FE: содержит mysql-клиент.
+              image: starrocks/fe-ubuntu:4.1-latest
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "/scripts/sync-ldap-users.sh"]
+              env:
+                - name: STARROCKS_HOST
+                  value: "{{ include "tenant.prefixed" (list . "starrocks-fe-service") }}.{{ include "tenant.name" . }}.svc.cluster.local"
+                - name: STARROCKS_PORT
+                  value: "9030"
+                - name: STARROCKS_LDAP_SQL_FILE
+                  value: "/ldap-sync/sync.sql"
+                - name: MYSQL_PWD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "tenant.prefixed" (list . "starrocks-root-password") }}
+                      key: password
+                      optional: true
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: ldap-sync
+                  mountPath: /ldap-sync
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: {{ include "tenant.prefixed" (list . "starrocks-hook-scripts") }}
+                defaultMode: 0755
+                items:
+                  - key: sync-ldap-users.sh
+                    path: sync-ldap-users.sh
+            - name: ldap-sync
+              configMap:
+                name: {{ include "tenant.prefixed" (list . "starrocks-ldap-sync") }}
+                items:
+                  - key: sync.sql
+                    path: sync.sql
+{{- end }}

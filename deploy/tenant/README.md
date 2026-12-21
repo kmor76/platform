@@ -65,6 +65,7 @@ deploy/tenant/
     gen-cookie-secret.sh         # cookie-secret для oauth2-proxy (32 байта base64url)
     keycloak-ensure-tenant-client.sh  # OIDC-клиент тенанта (JupyterHub + oauth2-proxy)
     init-starrocks-shared-data.sh     # storage volume для StarRocks shared-data
+    sync-starrocks-ldap-users.sh      # ручное применение StarRocks LDAP sync SQL
   templates/
     _helpers.tpl                 # tenant.name/tenant.host/oidcIssuer + childValues
     jupyterhub-app.yaml          # Application: источник/версия/releaseName/syncPolicy
@@ -72,9 +73,12 @@ deploy/tenant/
     starrocks-app.yaml           # Application StarRocks-кластера тенанта
     starrocks-shared-data.yaml   # Secret S3 для StarRocks shared-data
     starrocks-root-password.yaml # Secret root-пароля StarRocks
-    starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов
+    starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов и CronJob'а
     starrocks-root-password-hook.yaml  # PostSync Job: установка root-пароля
     starrocks-shared-data-hook.yaml    # PostSync Job: init storage volume
+    starrocks-ldap-policy.yaml         # ConfigMap roleGrants для LDAP-синхронизации
+    starrocks-ldap-sync-hook.yaml      # PostSync Job: применение sync.sql
+    starrocks-ldap-sync-cronjob.yaml   # CronJob: периодическое применение sync.sql
     demo/gateway-demo.yaml       # демо-сервис за forward-auth (raw-манифесты)
     project.yaml                 # AppProject
     namespace.yaml               # Namespace + аннотации tenant.platform/oidc-*
@@ -108,6 +112,10 @@ deploy/tenant/
 | `common.starrocks.enabled` | включить Application `<name>-starrocks` (opt-in) |
 | `common.starrocks.mode` | `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3) |
 | `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path/ключи S3 для shared-data |
+| `common.starrocks.ldap.enabled` | включить LDAP-аутентификацию StarRocks и синхронизацию пользователей/грантов |
+| `common.starrocks.ldap.serverHost` / `serverPort` / `baseDn` / `bindDnPattern` | параметры LDAP (host вычисляется из `platformCore`, DN-паттерн — из `baseDn`) |
+| `common.starrocks.ldap.roleGrants` | гранты StarRocks для ролей `admin`/`member`/`consumer` из LDAP-групп |
+| `common.starrocks.ldap.syncSchedule` | расписание CronJob синхронизации (по умолчанию раз в минуту) |
 | `common.storageClass` | `singleuser.storage.dynamic.storageClass` (пусто → `null`, т.е. дефолтная) |
 | `common.imagePullSecret` | top-level `imagePullSecrets` (пусто → `[]`) |
 | `common.jupyterhub.proxySecretToken` | `proxy.secretToken` (обязателен) |
@@ -285,14 +293,16 @@ common:
 ```
 
 При `mode: shared-data` tenant-чарт создаёт Secret `<name>-starrocks-s3`.
-Инициализация storage volume и установка root-пароля автоматизированы
-ArgoCD PostSync hook Job'ами в umbrella-чарте:
+Инициализация storage volume, установка root-пароля и LDAP-синхронизация
+автоматизированы ArgoCD PostSync hook Job'ами в umbrella-чарте:
 
 - `<name>-starrocks-root-password` (wave 5) — ждёт FE, идемпотентно
   устанавливает пароль root из Secret `<name>-starrocks-root-password`
   (`SET PASSWORD`), если root ещё без пароля / уже с нужным паролем;
 - `<name>-starrocks-init-shared-data` (wave 6, только `shared-data`) — ждёт FE,
-  идемпотентно создаёт `starrocks_shared` и делает его DEFAULT.
+  идемпотентно создаёт `starrocks_shared` и делает его DEFAULT;
+- `<name>-starrocks-ldap-sync` (wave 7, при `common.starrocks.ldap.enabled`) —
+  применяет `sync.sql` из ConfigMap `<name>-starrocks-ldap-sync`.
 
 Скрипты остаются ручным fallback'ом (например, для смены уже
 установленного пароля или если hooks отключены/не выполнялись):
@@ -305,6 +315,9 @@ deploy/tenant/scripts/set-starrocks-root-password.sh <name>
 deploy/tenant/scripts/init-starrocks-shared-data.sh <name>
 # пароль root берётся из Secret <name>-starrocks-root-password;
 # переопределить можно через STARROCKS_ROOT_PASSWORD='...'
+
+deploy/tenant/scripts/sync-starrocks-ldap-users.sh <name>
+# применяет sync.sql из ConfigMap <name>-starrocks-ldap-sync
 ```
 
 Пароль root задаётся в `common.starrocks.rootPassword` (в
@@ -329,8 +342,69 @@ Service проверьте `kubectl -n <name> get svc | grep starrocks`). Нар
 MySQL-порт не публикуется; для внешнего доступа нужен отдельный
 NodePort/LoadBalancer или TCP-прокси.
 
-Создание Iceberg external catalog (`CREATE EXTERNAL CATALOG ...`) и
-настройка аутентификации StarRocks — отдельные шаги, в чарт не входят.
+### LDAP-аутентификация и синхронизация пользователей
+
+Включается в `live/<name>/values.local.yaml`:
+
+```yaml
+common:
+  starrocks:
+    enabled: true
+    ldap:
+      enabled: true
+      baseDn: dc=platform,dc=local
+      # serverHost по умолчанию:
+      # <platformCore>-openldap.<platformCore>.svc.cluster.local
+      # roleGrants можно переопределить под конкретные базы/каталоги:
+      # roleGrants:
+      #   admin: ["ALL ON ALL DATABASES"]
+      #   member: ["SELECT ON ALL TABLES IN ALL DATABASES"]
+      #   consumer: ["SELECT ON ALL TABLES IN ALL DATABASES"]
+```
+
+Что происходит:
+
+1. FE StarRocks получает `authentication_ldap_simple_server_host/port` к
+   OpenLDAP core (без пароля admin в tenant-конфиге). DN пользователя
+   `uid=<uid>,ou=users,<baseDn>` передаётся в `CREATE/ALTER USER ... AS '<dn>'`
+   из политики тенанта — в `fe.conf` его класть нельзя, потому что StarRocks
+   раскрывает `${...}` как переменные окружения.
+2. Tenant-чарт публикует в namespace аннотации
+   `tenant.platform/starrocks-ldap-enabled/-policy-name/-sync-name` и
+   ConfigMap `<name>-starrocks-ldap-policy` с `roleGrants`.
+3. `tenant-onboarding-manager` в core читает LDAP-группы
+   `<name>-admin/-member/-consumer`, объединяет гранты ролей и пишет
+   ConfigMap `<name>-starrocks-ldap-sync` с `sync.sql` и `state.json`.
+   SQL декларативный и самодостаточный: создаёт/переводит пользователей на
+   LDAP-аутентификацию, выдаёт нужные гранты, отзывает снятые и удаляет
+   пользователей, ушедших из групп тенанта. Служебные
+   `root`/`admin`/`platform-admin` не трогаются.
+4. PostSync hook (wave 7) и CronJob `<name>-starrocks-ldap-sync-cron`
+   применяют `sync.sql` к FE построчно через `mysql` с root-паролем из Secret
+   `<name>-starrocks-root-password` (повторный `REVOKE` уже отсутствующего
+   гранта считается успехом). Периодичность —
+   `common.starrocks.ldap.syncSchedule` (по умолчанию раз в минуту).
+
+Проверка:
+
+```bash
+kubectl -n <name> get configmap <name>-starrocks-ldap-sync -o yaml
+kubectl -n <name> get cronjob <name>-starrocks-ldap-sync-cron
+kubectl -n <name> exec <name>-starrocks-fe-0 -- \
+  mysql -h 127.0.0.1 -P 9030 -u root -p -e 'SHOW USERS'
+# вход LDAP-пользователем (пароль — его LDAP-пароль):
+kubectl -n <name> exec -it <name>-starrocks-fe-0 -- \
+  mysql -h 127.0.0.1 -P 9030 -u <uid> -p \
+  --default-auth mysql_clear_password --enable-cleartext-plugin
+```
+
+Пользователь StarRocks создаётся по `uid` из LDAP; для входа клиент должен
+передавать пароль в clear-text (`mysql_clear_password`). Группы LDAP сами
+по себе не дают прав в StarRocks — права выдаются сгенерированными `GRANT`
+по ролям `admin`/`member`/`consumer`.
+
+Создание Iceberg external catalog (`CREATE EXTERNAL CATALOG ...`) —
+отдельный шаг, в чарт не входит.
 Пример работы с StarRocks из ноутбука (CREATE TABLE / INSERT / SELECT) —
 `images/singleuser-pyspark-iceberg/examples/starrocks-crud.ipynb`.
 

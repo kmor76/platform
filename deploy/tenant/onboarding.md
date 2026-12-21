@@ -160,13 +160,29 @@ common:
 (endpoint/region/bucket/path/accessKey/secretKey; ключи — с RW на
 `<bucket>/<path>/*`, по умолчанию `<tenant>-private/starrocks`). После синка
 ArgoCD PostSync hook'и автоматически установят root-пароль (если задан
-`common.starrocks.rootPassword`) и создадут/сделают DEFAULT storage volume.
-Ручные скрипты остаются fallback'ом:
+`common.starrocks.rootPassword`), создадут/сделают DEFAULT storage volume и
+(при включённом LDAP) применят синхронизацию пользователей.
+LDAP-аутентификация StarRocks включается так:
+
+```yaml
+common:
+  starrocks:
+    ldap:
+      enabled: true
+      baseDn: dc=platform,dc=local
+```
+
+`tenant-onboarding-manager` в core периодически формирует SQL по членству в
+LDAP-группах `<tenant>-admin/-member/-consumer`, а PostSync hook и CronJob
+тенанта применяют его к FE: создают LDAP-пользователей StarRocks, выдают
+гранты по `common.starrocks.ldap.roleGrants` и удаляют пользователей, ушедших
+из групп. Ручные скрипты остаются fallback'ом:
 
 ```bash
 # только если hook не выполнялся / нужно сменить уже заданный пароль:
 STARROCKS_CURRENT_PASSWORD='...' deploy/tenant/scripts/set-starrocks-root-password.sh <tenant>
 deploy/tenant/scripts/init-starrocks-shared-data.sh <tenant>
+deploy/tenant/scripts/sync-starrocks-ldap-users.sh <tenant>
 ```
 
 Подробности и проверка — `deploy/tenant/README.md`, раздел «StarRocks».

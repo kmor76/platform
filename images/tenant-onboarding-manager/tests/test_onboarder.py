@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,9 +13,11 @@ POLICY_DIR = (
 
 
 class FakeK8s:
-    def __init__(self, secrets=None):
+    def __init__(self, secrets=None, configmaps=None):
         self.patches = []
         self.secrets = secrets or {}
+        self.configmaps = configmaps or {}
+        self.configmap_writes = []
 
     def patch_annotations(self, namespace, annotations):
         self.patches.append((namespace, annotations))
@@ -25,13 +28,25 @@ class FakeK8s:
         except KeyError as exc:
             raise RuntimeError(f"secret {namespace}/{name} has no key {key}") from exc
 
+    def get_configmap_data(self, namespace, name):
+        data = self.configmaps.get((namespace, name))
+        return dict(data) if data is not None else None
+
+    def upsert_configmap(self, namespace, name, data, labels=None):
+        self.configmaps[(namespace, name)] = dict(data)
+        self.configmap_writes.append((namespace, name, dict(data), labels or {}))
+
 
 class FakeLdap:
-    def __init__(self):
+    def __init__(self, roles_by_uid=None):
         self.tenants = []
+        self.roles_by_uid = roles_by_uid or {}
 
     def ensure_groups(self, tenant):
         self.tenants.append(tenant)
+
+    def list_tenant_roles(self, tenant):
+        return {uid: set(roles) for uid, roles in self.roles_by_uid.items()}
 
 
 class FakeS3:
@@ -287,3 +302,99 @@ def test_oidc_disabled_does_not_call_keycloak():
 
     assert result.outcome == "ready"
     assert keycloak.calls == []
+
+
+def _starrocks_ldap_annotations():
+    return {
+        "tenant.platform/starrocks-ldap-enabled": "true",
+        "tenant.platform/starrocks-ldap-policy-name": "acme-starrocks-ldap-policy",
+        "tenant.platform/starrocks-ldap-sync-name": "acme-starrocks-ldap-sync",
+    }
+
+
+def test_starrocks_ldap_sync_configmap_is_generated():
+    policy = {
+        "roleGrants": {
+            "admin": ["ALL ON ALL DATABASES"],
+            "member": ["SELECT ON ALL TABLES IN ALL DATABASES"],
+            "consumer": [],
+        },
+        "userDnPattern": "uid=${USER},ou=users,dc=platform,dc=local",
+    }
+    k8s = FakeK8s(
+        configmaps={
+            ("acme", "acme-starrocks-ldap-policy"): {
+                "policy.json": json.dumps(policy)
+            }
+        }
+    )
+    ldap = FakeLdap(roles_by_uid={"alice": {"member"}, "bob": {"admin"}})
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=ldap,
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+    )
+
+    result = onboarder.process(
+        _namespace(annotations=_starrocks_ldap_annotations())
+    )
+
+    assert result.outcome == "ready"
+    assert len(k8s.configmap_writes) == 1
+    namespace, name, data, labels = k8s.configmap_writes[0]
+    assert (namespace, name) == ("acme", "acme-starrocks-ldap-sync")
+    assert "CREATE USER IF NOT EXISTS 'alice'@'%'" in data["sync.sql"]
+    assert "GRANT ALL ON ALL DATABASES TO 'bob'@'%';" in data["sync.sql"]
+    assert labels["tenant.platform/component"] == "starrocks-ldap-sync"
+
+    # Повторный reconcile без изменений не перезаписывает ConfigMap.
+    for _ in range(2):
+        result = onboarder.process(
+            _namespace(annotations=_starrocks_ldap_annotations())
+        )
+        assert result.outcome == "ready"
+    assert len(k8s.configmap_writes) == 1
+
+
+def test_starrocks_ldap_sync_updates_ready_tenant_and_drops_removed_user():
+    policy = {
+        "roleGrants": {"member": ["SELECT ON ALL TABLES IN ALL DATABASES"]},
+        "userDnPattern": "uid=${USER},ou=users,dc=platform,dc=local",
+    }
+    sync_cm = {
+        "policy.json": json.dumps(policy),
+    }
+    k8s = FakeK8s(
+        configmaps={
+            ("acme", "acme-starrocks-ldap-policy"): sync_cm,
+            ("acme", "acme-starrocks-ldap-sync"): {
+                "sync.sql": "old",
+                "state.json": json.dumps(
+                    {"version": 1, "users": {"bob": ["SELECT ON ALL TABLES IN ALL DATABASES"]}}
+                ),
+            },
+        }
+    )
+    ldap = FakeLdap(roles_by_uid={"alice": {"member"}})
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=ldap,
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+    )
+    annotations = {
+        status.STATUS: "ready",
+        status.SPEC_HASH: PolicyRenderer(str(POLICY_DIR)).spec_hash(),
+        **_starrocks_ldap_annotations(),
+    }
+
+    result = onboarder.process(_namespace(annotations=annotations))
+
+    assert result.outcome == "skipped"
+    assert len(k8s.configmap_writes) == 1
+    sql = k8s.configmap_writes[0][2]["sync.sql"]
+    assert "CREATE USER IF NOT EXISTS 'alice'@'%'" in sql
+    assert "DROP USER 'bob'@'%';" in sql

@@ -59,3 +59,35 @@ class K8sClient:
             raise RuntimeError(
                 f"secret {namespace}/{name} key {key!r} is not valid base64/utf-8"
             ) from exc
+
+    def get_configmap_data(self, namespace: str, name: str) -> dict[str, str] | None:
+        try:
+            configmap = self._api.read_namespaced_config_map(name, namespace)
+        except ApiException as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return {str(k): str(v) for k, v in (configmap.data or {}).items()}
+
+    def upsert_configmap(
+        self,
+        namespace: str,
+        name: str,
+        data: dict[str, str],
+        labels: dict[str, str] | None = None,
+    ) -> None:
+        metadata = client.V1ObjectMeta(
+            name=name, namespace=namespace, labels=labels or {}
+        )
+        configmap = client.V1ConfigMap(metadata=metadata, data=data)
+        try:
+            existing = self._api.read_namespaced_config_map(name, namespace)
+        except ApiException as exc:
+            if exc.status != 404:
+                raise
+            self._api.create_namespaced_config_map(namespace, configmap)
+            log.info("configmap created: %s/%s", namespace, name)
+            return
+        configmap.metadata.resource_version = existing.metadata.resource_version
+        self._api.replace_namespaced_config_map(name, namespace, configmap)
+        log.info("configmap updated: %s/%s", namespace, name)

@@ -1,0 +1,75 @@
+{{- if and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-ldap-sync") }}
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+  annotations:
+    # PostSync hook: первичное применение SQL после синка umbrella. ConfigMap
+    # <name>-starrocks-ldap-sync готовит tenant-onboarding-manager в core;
+    # пока его нет, под hook'а ждёт появления тома.
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: {{ .Release.Name }}
+        app.kubernetes.io/part-of: tenant-umbrella
+        tenant.platform/instance: {{ include "tenant.name" . }}
+        tenant.platform/component: starrocks-ldap-sync-hook
+    spec:
+      restartPolicy: Never
+      {{- with .Values.common.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      containers:
+        - name: sync-ldap-users
+          # Тот же образ, что у FE: содержит mysql-клиент.
+          image: starrocks/fe-ubuntu:4.1-latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/scripts/sync-ldap-users.sh"]
+          env:
+            - name: STARROCKS_HOST
+              value: "{{ include "tenant.prefixed" (list . "starrocks-fe-service") }}.{{ include "tenant.name" . }}.svc.cluster.local"
+            - name: STARROCKS_PORT
+              value: "9030"
+            - name: STARROCKS_LDAP_SQL_FILE
+              value: "/ldap-sync/sync.sql"
+            # MYSQL_PWD читается mysql-клиентом автоматически. Secret
+            # опционален: если rootPassword не задан, входа без пароля достаточно.
+            - name: MYSQL_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-root-password") }}
+                  key: password
+                  optional: true
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: ldap-sync
+              mountPath: /ldap-sync
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "tenant.prefixed" (list . "starrocks-hook-scripts") }}
+            defaultMode: 0755
+            items:
+              - key: sync-ldap-users.sh
+                path: sync-ldap-users.sh
+        - name: ldap-sync
+          configMap:
+            name: {{ include "tenant.prefixed" (list . "starrocks-ldap-sync") }}
+            items:
+              - key: sync.sql
+                path: sync.sql
+{{- end }}

@@ -58,7 +58,12 @@ type: application
 # shared-nothing (FE+BE) и shared-data (FE+CN + S3 SeaweedFS, Secret
 # <name>-starrocks-s3 и scripts/init-starrocks-shared-data.sh). Требует
 # cluster-wide оператор StarRocks в core (common.starrocksOperator.enabled).
-version: 0.9.0
+# 0.10.0 — feature: LDAP-аутентификация StarRocks (common.starrocks.ldap.*):
+# LDAP-вход против OpenLDAP core (DN в CREATE/ALTER USER), синхронизация пользователей и грантов по
+# LDAP-группам тенанта через PostSync hook и периодический CronJob. SQL
+# генерирует tenant-onboarding-manager в ConfigMap <name>-starrocks-ldap-sync
+# по политике <name>-starrocks-ldap-policy; scripts/sync-starrocks-ldap-users.sh.
+version: 0.10.0
 
 keywords:
   - argocd

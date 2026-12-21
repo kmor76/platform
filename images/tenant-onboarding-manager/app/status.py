@@ -14,6 +14,7 @@ STEP_ANNOTATIONS = {
     "iam": "tenant.platform/onboarding-iam",
     "iceberg": "tenant.platform/onboarding-iceberg",
     "oidc": "tenant.platform/onboarding-oidc",
+    "starrocks-ldap": "tenant.platform/onboarding-starrocks-ldap",
 }
 
 
