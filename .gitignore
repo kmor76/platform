@@ -1,4 +1,4 @@
-# Оверлеи инстансов лежат в live/<name>/values.local.yaml и коммитятся в git
+# Оверлеи инстансов лежат в live/<cluster>/<name>/values.local.yaml и коммитятся в git
 # вместе с секретами dev-стенда (см. live/README.md).
 # Для реального контура секреты держите вне git: Sealed Secrets,
 # External Secrets или отдельный приватный репозиторий.

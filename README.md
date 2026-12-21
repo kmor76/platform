@@ -45,7 +45,7 @@ Lakehouse в k8s namespace `core` содержит коммунальные се
 
 ### Онбординг пользователей через GitOps
 
-Пользователь описывается ресурсом `PlatformUser` в `live/<core>/users/`:
+Пользователь описывается ресурсом `PlatformUser` в `live/<cluster>/<core>/users/`:
 
 ```yaml
 apiVersion: platform.openlh.dev/v1alpha1
@@ -63,7 +63,7 @@ spec:
     mode: generated
 ```
 
-ArgoCD Application `<core>-users` синкает `live/<core>/users` в namespace
+ArgoCD Application `<core>-users` синкает `live/<cluster>/<core>/users` в namespace
 `<core>-users`. Контроллер `user-onboarding-manager`:
 
 1. создаёт `uid=<uid>,ou=users` в OpenLDAP;

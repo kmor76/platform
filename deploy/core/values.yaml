@@ -52,7 +52,7 @@
 #
 # Секретные значения (s3 ключи, пароли PostgreSQL/OpenLDAP/Keycloak) в общих
 # values чарта не хранятся: здесь плейсхолдеры CHANGE_ME. Реальные значения
-# задавайте оверлеем live/<name>/values.local.yaml (dev-стенд коммитится в git;
+# задавайте оверлеем live/<cluster>/<name>/values.local.yaml (dev-стенд коммитится в git;
 # см. values.example.yaml).
 # =============================================================================
 
@@ -68,6 +68,10 @@ common:
   # git — по одному root-Application на ветку, см. DEPLOYMENT.md).
   # Допустимо: DNS-label ([a-z0-9-], начинается с буквы), максимум 24 символа.
   name: core
+  # Группа инстансов в live/ (например, cluster1 или cluster2). Используется
+  # для вычисления пути к пользователям: live/<cluster>/<name>/users.
+  # Пусто -> live/<cluster>/<name>/users (плоская структура).
+  cluster: ""
   # Домен для публичных Ingress-хостов: <name>-<service>.<domain>.
   # Для доступа по IP без DNS удобно nip.io: 89.169.130.142.nip.io.
   # Пусто -> хосты не собираются, публикация (keycloak.ingress/apisix.ingress)
@@ -120,7 +124,7 @@ common:
     serviceName: ""
     # Пароль администратора каталога (cn=admin,<root>) и пароль config-админа
     # (cn=admin,cn=config). В git — плейсхолдеры, реальные значения — оверлей
-    # live/<name>/values.local.yaml
+    # live/<cluster>/<name>/values.local.yaml
     # (common.openldap.adminPassword / configPassword).
     # adminPassword также используется как bindCredential LDAP-провайдера
     # Keycloak (realm <common.keycloak.realm>).
@@ -180,7 +184,7 @@ common:
     path: /v1
     # Публикация через существующий ingress-nginx. По умолчанию выключена:
     # без реального host Ingress бессмысленен. Включается в
-    # live/<name>/values.local.yaml.
+    # live/<cluster>/<name>/values.local.yaml.
     ingress:
       enabled: false
     # OPA-сервер, который проверяет каждый запрос APISIX (плагин opa).
@@ -215,7 +219,7 @@ common:
         # Включена по умолчанию: REST API каталога за APISIX требует
         # JWT Keycloak. Это осознанное breaking change для клиентов без
         # токена — им нужно получить токен (см. README, раздел JWT).
-        # Выключить можно в live/<name>/values.local.yaml:
+        # Выключить можно в live/<cluster>/<name>/values.local.yaml:
         # common.apisix.opa.auth.enabled: false
         enabled: true
         # Issuer токена. Пусто -> собирается из common.domain,
@@ -235,7 +239,7 @@ common:
   # --- StarRocks Kubernetes Operator (cluster-wide, один на кластер) --------
   # Создаёт CRD StarRocksCluster и оператор, который раскатывает кластеры
   # StarRocks в namespace'ах тенантов. Включается opt-in и только в ОДНОМ
-  # экземпляре core на кластере (например, live/core/values.local.yaml):
+  # экземпляре core на кластере (например, live/cluster1/core/values.local.yaml):
   # несколько операторов, смотрящих все namespace'ы, будут конфликтовать.
   # В multi-core (core/core1/core2) остальные core оставляют false; общий
   # оператор из core обслуживает StarRocksCluster всех namespace'ов.
@@ -306,7 +310,7 @@ common:
   #   * пользователя OpenLDAP и членства в <tenant>-{admin,member,consumer};
   #   * IAM-пользователя SeaweedFS, членства в IAM-группах и access key;
   #   * Secret platform-user-<uid> с LDAP- и S3-кредами.
-  # Сами PlatformUser лежат в оверлее инстанса live/<name>/users и синкаются
+  # Сами PlatformUser лежат в оверлее инстанса live/<cluster>/<name>/users и синкаются
   # Application <name>-users.
   userOnboardingManager:
     enabled: true
@@ -338,7 +342,8 @@ common:
     # Источник Application <name>-users. По умолчанию — этот же репозиторий.
     users:
       repoURL: "https://github.com/kmor76/platform.git"
-      # Пусто -> live/<common.name>/users (папка пользователей этого инстанса).
+      # Пусто -> live/<cluster>/<common.name>/users (папка пользователей этого
+      # инстанса; без common.cluster — live/<cluster>/<common.name>/users).
       # Задавайте явно, только если несколько core смотрят в один общий каталог.
       path: ""
       revision: "master"

@@ -22,7 +22,7 @@
 #
 # Общие значения (пароли, БД) подставляются из блока `common.*` umbrella-чарта,
 # секреты — оверлеем `keycloak.values` в
-# live/<name>/values.local.yaml
+# live/<cluster>/<name>/values.local.yaml
 # (см. templates/_helpers.tpl).
 #
 # Обновление до новой версии чарта:
@@ -187,7 +187,7 @@ priorityClassName: ""
 # umbrella-чарт вычислять не должен (файл рендерится через tpl).
 # Без этого ключа дочерний чарт берёт свой default и рендерит его сам.
 # Задавайте affinity оверлеем keycloak.values в
-# live/<name>/values.local.yaml.
+# live/<cluster>/<name>/values.local.yaml.
 
 # Topology spread constraints template
 topologySpreadConstraints:

@@ -1,0 +1,77 @@
+# -----------------------------------------------------------------------------
+# Оверлей экземпляра tenant4 (тестовый стенд). Коммитится в git вместе с
+# секретами.
+#
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
+# tenant4 привязан к core2.
+#
+#   helm template deploy/tenant -f live/cluster2/tenant4/values.local.yaml
+#
+# См. live/README.md.
+# -----------------------------------------------------------------------------
+common:
+  name: tenant4
+  platformCore: core2
+  domain: 89.169.137.103.nip.io
+  hosts: {}
+  ingress:
+    enabled: true
+    className: nginx
+    httpPort: 30080
+  storageClass: ""
+  imagePullSecret: ""
+  oidc:
+    clientId: tenant4
+    clientSecret: da41fc844c8d539b205a867eb0017ddbaf6bb36d6bcdd0521db09a19bd3ca898
+    issuerUrl: ""
+    realm: platform
+    allowedGroups:
+      - tenant4-member
+      - tenant4-admin
+  gateway:
+    enabled: true
+    cookieSecret: iu_q1AG9cLyNDZcsAZwdSLz7nyvnPlwEGTL_N2GNxAo
+  cloudbeaver:
+    enabled: true
+  # StarRocks для тенанта: shared-data, данные в S3 SeaweedFS core.
+  starrocks:
+    enabled: true
+    mode: shared-data
+    rootPassword: tenant4
+    sharedData:
+      s3:
+        endpoint: ""          # пусто -> http://core2-seaweedfs-s3.core2.svc.cluster.local:8333
+        region: us-east-1
+        bucket: ""            # пусто -> tenant4-private
+        path: starrocks
+        # Dev-стенд: S3-креды пользователя tenant4user (tenant4-member, RW на tenant4-private/public).
+        accessKey: tenant4user
+        secretKey: tenant4user
+    # LDAP-аутентификация StarRocks против OpenLDAP core.
+    ldap:
+      enabled: true
+      baseDn: dc=platform,dc=local
+    # TLS MySQL-протокола FE для JDBC/CloudBeaver (mysql_clear_password требует SSL).
+    ssl:
+      enabled: true
+      keystorePassword: c9ccb0f395e5f0c904567aa6ffe9ee77
+      keyPassword: c9ccb0f395e5f0c904567aa6ffe9ee77
+      keystoreBase64: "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"
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
+  jupyterhub:
+    proxySecretToken: 0890de80321dfc9a1a0c88ee84582d89ad59543ab366b6049b2a058391304a4a
+    oauth:
+      enabled: true
+      scopes: ["openid", "profile", "email", "groups"]
+      usernameClaim: preferred_username
+      loginService: Keycloak
+      adminGroups:
+        - tenant4-admin
+
+# Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
+jupyterHub:
+  values: {}

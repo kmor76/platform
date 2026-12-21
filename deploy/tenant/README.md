@@ -136,7 +136,7 @@ deploy/tenant/
 | `common.jupyterhub.oauth.enabled` | прямой OAuth JupyterHub в Keycloak (`generic-oauth`) |
 | `common.jupyterhub.oauth.adminGroups` | группы realm с admin в JupyterHub |
 
-Оверлеи конкретных инстансов лежат вне чарта — `live/<name>/values.local.yaml`
+Оверлеи конкретных инстансов лежат вне чарта — `live/<cluster>/<name>/values.local.yaml`
 (папка = `common.name`, см. `live/README.md`); dev-стенд коммитится в git.
 Секреты (`proxySecretToken`, `oidc.clientSecret`, `gateway.cookieSecret`)
 задаются там же. `proxySecretToken` обязателен: без него чарт генерирует новый
@@ -148,7 +148,7 @@ deploy/tenant/
 путях самого чарта, oauth2-proxy — в `values/oauth2-proxy.yaml`. Места,
 отличающиеся от upstream, помечены комментарием `LOCAL:`. Разовые/секретные
 правки — оверлеи `jupyterHub.values` / `gateway.values` в
-`live/<name>/values.local.yaml`.
+`live/<cluster>/<name>/values.local.yaml`.
 
 ## Именование экземпляра
 
@@ -290,7 +290,7 @@ common:
 ```
 
 Для `shared-data` дополнительно задайте S3-доступ в
-`live/<name>/values.local.yaml` (ключи с RW на `<bucket>/<path>/*`,
+`live/<cluster>/<name>/values.local.yaml` (ключи с RW на `<bucket>/<path>/*`,
 по умолчанию `<name>-private/starrocks`):
 
 ```yaml
@@ -337,7 +337,7 @@ deploy/tenant/scripts/sync-starrocks-ldap-users.sh <name>
 ```
 
 Пароль root задаётся в `common.starrocks.rootPassword` (в
-`live/<name>/values.local.yaml`). Tenant-чарт создаёт Secret
+`live/<cluster>/<name>/values.local.yaml`). Tenant-чарт создаёт Secret
 `<name>-starrocks-root-password`.
 
 Проверка:
@@ -360,7 +360,7 @@ NodePort/LoadBalancer или TCP-прокси.
 
 ### LDAP-аутентификация и синхронизация пользователей
 
-Включается в `live/<name>/values.local.yaml`:
+Включается в `live/<cluster>/<name>/values.local.yaml`:
 
 ```yaml
 common:
@@ -576,19 +576,19 @@ curl -sI http://cloudbeaver.<name>-demo.<common.domain>:30080/
 
 ```bash
 # 1. Оверлей инстанса (папка = common.name; dev-стенд коммитится в git)
-cp deploy/tenant/values.example.yaml live/tenant/values.local.yaml
-$EDITOR live/tenant/values.local.yaml  # common.name/domain/platformCore,
+cp deploy/tenant/values.example.yaml live/cluster1/tenant/values.local.yaml
+$EDITOR live/cluster1/tenant/values.local.yaml  # common.name/domain/platformCore,
                                       # oidc.clientSecret, gateway.cookieSecret,
                                       # proxySecretToken, common.cloudbeaver.enabled
 
 # 2. Проверка
 helm lint deploy/tenant
-helm template deploy/tenant -f live/tenant/values.local.yaml
+helm template deploy/tenant -f live/cluster1/tenant/values.local.yaml
 
 # 3. Применить (создаст Namespace, AppProject, Application'ы jupyterhub,
 #    oauth2-proxy, starrocks при common.starrocks.enabled, cloudbeaver при
 #    common.cloudbeaver.enabled, демо-сервис при включённых common.demo/gateway)
-helm template deploy/tenant -f live/tenant/values.local.yaml | kubectl apply -f -
+helm template deploy/tenant -f live/cluster1/tenant/values.local.yaml | kubectl apply -f -
 ```
 
 Публичные URL при включённых ingress/gateway:
@@ -719,7 +719,7 @@ deploy/tenant/scripts/gen-cookie-secret.sh
 ## Несколько экземпляров
 
 Каждый экземпляр — отдельный root-Application со своим `common.name` и своей
-папкой `live/<name>/values.local.yaml`:
+папкой `live/<cluster>/<name>/values.local.yaml`:
 
 ```
 root app tenant-umbrella  (revision master)   -> common.name=tenant  -> ns tenant
@@ -733,9 +733,9 @@ AppProject и префикс cluster-scoped ресурсов. Root-прилож�
 первым экземпляром.
 
 ```bash
-mkdir live/tenant2
-cp live/tenant/values.local.yaml live/tenant2/values.local.yaml
-$EDITOR live/tenant2/values.local.yaml   # common.name: tenant2 (+ свои секреты)
+mkdir live/cluster2/tenant2
+cp live/cluster1/tenant/values.local.yaml live/cluster2/tenant2/values.local.yaml
+$EDITOR live/cluster2/tenant2/values.local.yaml   # common.name: tenant2 (+ свои секреты)
 
 argocd app create tenant2-umbrella \
   --repo https://github.com/kmor76/platform.git \
@@ -746,7 +746,7 @@ argocd app create tenant2-umbrella \
   --dest-namespace argocd \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file /work/live/tenant2/values.local.yaml
+  --values-literal-file /work/live/cluster2/tenant2/values.local.yaml
 ```
 
 ## Развёртывание через root-приложение (ArgoCD CLI в Docker)
@@ -771,7 +771,7 @@ argocd repo add https://github.com/kmor76/platform.git --name platform
 ```
 
 **2. Создать root-приложение** (путь `deploy/tenant`, тип helm определяется
-автоматически). Секреты (`live/<name>/values.local.yaml`) передаём через
+автоматически). Секреты (`live/<cluster>/<name>/values.local.yaml`) передаём через
 `--values-literal-file`:
 
 ```bash
@@ -784,11 +784,11 @@ argocd app create tenant-umbrella \
   --revision master \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file /work/live/tenant/values.local.yaml
+  --values-literal-file /work/live/cluster1/tenant/values.local.yaml
 ```
 
 > Флаг `--type` в CLI v3.x не нужен — тип helm определяется автоматически.
-> `--values-literal-file` кладёт весь `live/<name>/values.local.yaml` в
+> `--values-literal-file` кладёт весь `live/<cluster>/<name>/values.local.yaml` в
 > `spec.source.helm.valuesObject` (секреты попадают в приложение). Альтернатива —
 > `--helm-set common.jupyterhub.proxySecretToken=...`, если не хотите передавать
 > весь файл.
@@ -872,8 +872,8 @@ kubectl get ns tenant          # должен исчезнуть
 
 # 2. Обновить оверлей инстанса под новую схему:
 #    common.namespace/common.project -> common.name (+ common.domain,
-#    common.ingress.*). Файл — live/<name>/values.local.yaml.
-$EDITOR live/tenant/values.local.yaml
+#    common.ingress.*). Файл — live/<cluster>/<name>/values.local.yaml.
+$EDITOR live/cluster1/tenant/values.local.yaml
 
 # 3. Пересоздать root-app на новой версии чарта (см. раздел выше)
 argocd app create tenant-umbrella ... --revision master
@@ -890,11 +890,11 @@ Application с `--cascade=orphan`, затем пересоздать StatefulSet
 `deploy/core` в tenant. JupyterHub переведён с dummy-аутентификации на прямой
 OAuth в Keycloak.
 
-1. В `live/core/values.local.yaml` удалите `common.gateway.*` и
+1. В `live/cluster1/core/values.local.yaml` удалите `common.gateway.*` и
    `common.demo.*`, добавьте `common.ingress.httpPort` и
    `common.keycloak.ingress.enabled: true` (см. `deploy/core/DEPLOYMENT.md`,
    «Переход на 0.23.0»).
-2. В `live/<tenant>/values.local.yaml` добавьте `common.platformCore`,
+2. В `live/<cluster>/<tenant>/values.local.yaml` добавьте `common.platformCore`,
    `common.ingress.httpPort`, `common.oidc.*`, `common.gateway.*`,
    `common.demo.*` и `common.jupyterhub.oauth.enabled: true`.
 3. OIDC-клиент создаётся автоматически: после синка tenant-чарт публикует
@@ -906,7 +906,7 @@ OAuth в Keycloak.
    JupyterHub переключится на вход через Keycloak.
 5. Обновите снимок root-приложения:
    ```bash
-   argocd app set tenant-umbrella --values-literal-file /work/live/<tenant>/values.local.yaml
+   argocd app set tenant-umbrella --values-literal-file /work/live/<cluster>/<tenant>/values.local.yaml
    ```
 
 ## Удаление экземпляра

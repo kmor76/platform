@@ -1,15 +1,16 @@
 # -----------------------------------------------------------------------------
 # Оверлей экземпляра core1 (тестовый стенд). Коммитится в git вместе с секретами.
 #
-# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
 # Стенд: core1 (tenant1, tenant2) + core2 (tenant3, tenant4).
 #
-#   helm template deploy/core -f live/core1/values.local.yaml
+#   helm template deploy/core -f live/cluster2/core1/values.local.yaml
 #
 # См. live/README.md.
 # -----------------------------------------------------------------------------
 common:
   name: core1
+  cluster: cluster2
   domain: 89.169.137.103.nip.io
   hosts: {}
   ingress:

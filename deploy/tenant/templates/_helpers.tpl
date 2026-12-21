@@ -139,7 +139,7 @@ Issuer Keycloak (core) для OIDC-клиента тенанта.
 без дублирования и без кода-маппинга по путям дочернего чарта.
 
 Поверх отрендеренного файла накладывается оверлей <app>.values
-(mergeOverwrite): секреты и точечные правки из live/<name>/values.local.yaml.
+(mergeOverwrite): секреты и точечные правки из live/<cluster>/<name>/values.local.yaml.
 Внимание: списки mergeOverwrite заменяет целиком, не поэлементно.
 */}}
 {{- define "argocd.childValues" -}}

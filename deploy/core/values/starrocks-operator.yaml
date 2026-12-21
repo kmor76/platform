@@ -15,7 +15,7 @@
 # StarRocksCluster, ClusterRole/ClusterRoleBinding и Deployment оператора,
 # который затем раскатывает StarRocksCluster'ы во всех namespace'ах (включая
 # тенантов). Ставится только в одном экземпляре core (opt-in через
-# common.starrocksOperator.enabled + оверлей live/core/values.local.yaml),
+# common.starrocksOperator.enabled + оверлей live/cluster1/core/values.local.yaml),
 # чтобы несколько core/tenant не создавали конкурирующие операторы.
 #
 # Обновление до новой версии чарта:

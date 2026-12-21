@@ -75,11 +75,11 @@ LDAP/S3/Iceberg. Поэтому:
 Скопируйте пример:
 
 ```bash
-mkdir -p live/<tenant>
-cp deploy/tenant/values.example.yaml live/<tenant>/values.local.yaml
+mkdir -p live/<cluster>/<tenant>
+cp deploy/tenant/values.example.yaml live/<cluster>/<tenant>/values.local.yaml
 ```
 
-Папка `live/<tenant>/` — это инстанс (папка = `common.name`), см.
+Папка `live/<cluster>/<tenant>/` — это инстанс (папка = `common.name`), см.
 `live/README.md`.
 
 Отредактируйте:
@@ -152,7 +152,7 @@ common:
 
 ### StarRocks (опционально)
 
-По умолчанию выключен. Чтобы включить, добавьте в `live/<tenant>/values.local.yaml`:
+По умолчанию выключен. Чтобы включить, добавьте в `live/<cluster>/<tenant>/values.local.yaml`:
 
 ```yaml
 common:
@@ -195,7 +195,7 @@ deploy/tenant/scripts/sync-starrocks-ldap-users.sh <tenant>
 
 ### CloudBeaver (опционально)
 
-По умолчанию выключен. Чтобы включить, добавьте в `live/<tenant>/values.local.yaml`:
+По умолчанию выключен. Чтобы включить, добавьте в `live/<cluster>/<tenant>/values.local.yaml`:
 
 ```yaml
 common:
@@ -212,9 +212,9 @@ CloudBeaver локальный. Подробности — `deploy/tenant/README
 Проверка без кластера:
 
 ```bash
-helm lint deploy/tenant -f live/<tenant>/values.local.yaml
+helm lint deploy/tenant -f live/<cluster>/<tenant>/values.local.yaml
 helm template <tenant> deploy/tenant \
-  -f live/<tenant>/values.local.yaml > /tmp/<tenant>.yaml
+  -f live/<cluster>/<tenant>/values.local.yaml > /tmp/<tenant>.yaml
 ```
 
 ### Шаг 1.1. OIDC-клиент тенанта в Keycloak
@@ -282,7 +282,7 @@ argocd app create <tenant>-umbrella \
   --project default \
   --sync-policy automated --auto-prune --self-heal \
   --set-finalizer \
-  --values-literal-file live/<tenant>/values.local.yaml
+  --values-literal-file live/<cluster>/<tenant>/values.local.yaml
 ```
 
 Если `tenant-onboarding-manager` ещё не влит в `master`, укажите в
@@ -294,14 +294,14 @@ argocd app create <tenant>-umbrella \
 
 ```bash
 argocd app set <tenant>-umbrella \
-  --values-literal-file live/<tenant>/values.local.yaml
+  --values-literal-file live/<cluster>/<tenant>/values.local.yaml
 ```
 
 ### Вариант B. Напрямую Helm'ом
 
 ```bash
 helm template <tenant> deploy/tenant \
-  -f live/<tenant>/values.local.yaml | kubectl apply -f -
+  -f live/<cluster>/<tenant>/values.local.yaml | kubectl apply -f -
 ```
 
 Чарт создаст:
@@ -478,7 +478,7 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
 Пользователи заводятся не вручную, а через `PlatformUser` в git. Подробная
 инструкция — [`../users/README.md`](../users/README.md).
 
-1. Добавьте файл `live/<core>/users/<uid>.yaml`:
+1. Добавьте файл `live/<cluster>/<core>/users/<uid>.yaml`:
 
    ```yaml
    apiVersion: platform.openlh.dev/v1alpha1
@@ -496,7 +496,7 @@ curl -s http://localhost:8181/v1/namespaces/<tenant>-public | jq .
        mode: generated
    ```
 
-2. Подключите файл в `live/<core>/users/kustomization.yaml` и откройте PR.
+2. Подключите файл в `live/<cluster>/<core>/users/kustomization.yaml` и откройте PR.
    Для заранее известного пароля есть `spec.credentials.password`, но он
    предназначен только для тестовых сценариев (plaintext в git). В остальных
    случаях используйте `mode: external` с SealedSecret/SOPS. Для тестового

@@ -1,18 +1,19 @@
 # -----------------------------------------------------------------------------
 # Оверлей экземпляра core (dev-стенд). Коммитится в git вместе с секретами.
 #
-# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
-# Второй экземпляр — новая папка (например live/core2/values.local.yaml)
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Второй экземпляр — новая папка (например live/cluster2/core2/values.local.yaml)
 # с другим common.name и своими секретами/hosts.
 #
-#   helm template deploy/core -f live/core/values.local.yaml
+#   helm template deploy/core -f live/cluster1/core/values.local.yaml
 #   argocd app create core-umbrella ... --path deploy/core \
-#     --values-literal-file live/core/values.local.yaml
+#     --values-literal-file live/cluster1/core/values.local.yaml
 #
 # См. live/README.md.
 # -----------------------------------------------------------------------------
 common:
   name: core
+  cluster: cluster1
   domain: 89.169.137.103.nip.io
   hosts: {}
   ingress:
@@ -44,8 +45,8 @@ common:
   # tenant.platform/core=core.
   tenantOnboardingManager:
     additionalLabelSelector: "tenant.platform/core=core"
-  # Единственный cluster-wide оператор StarRocks на кластер (opt-in).
-  # В core1/core2 оставляем false, чтобы не запускать второй оператор.
+  # Cluster-wide оператор StarRocks на кластер cluster1 (opt-in).
+  # В кластере cluster2 оператор включён в core2, в core1 оставляем false.
   starrocksOperator:
     enabled: true
 icebergMetastore:

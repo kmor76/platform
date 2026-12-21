@@ -94,8 +94,8 @@ type: application
 # Tenant-группы создаёт tenant-onboarding-manager, пользователей —
 # user-onboarding-manager из PlatformUser.
 # 0.21.0 — breaking: PlatformUser переехали из общего deploy/users в оверлей
-# инстанса live/<name>/users. Application <name>-users по умолчанию синкает
-# live/<common.name>/users (common.userOnboardingManager.users.path можно
+# инстанса live/<cluster>/<name>/users. Application <name>-users по умолчанию синкает
+# live/<cluster>/<common.name>/users (common.userOnboardingManager.users.path можно
 # задать явно, например для общего каталога на несколько core).
 # 0.22.0 — feature: PlatformUser.spec.credentials.password — фиксированный
 # LDAP-пароль прямо в CR (только для тестовых сценариев, plaintext в git).

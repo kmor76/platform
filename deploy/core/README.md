@@ -57,7 +57,7 @@ Values каждого дочернего чарта лежат в **отдель
   sync-wave 1/2/4) и Application `<name>-users` (sync-wave 5) — raw-манифесты
   в `templates/platform-user-crd.yaml`, `templates/user-onboarding-manager.yaml`
   и `templates/users-app.yaml`; GitOps-онбординг пользователей из
-  `live/<name>/users`.
+  `live/<cluster>/<name>/users`.
 
 Внутри `openldap` (chart `openldap-stack-ha`) дополнительно поднимаются:
 
@@ -121,7 +121,7 @@ deploy/core/
         └── opa.yaml               # OPA-сервер + политика (raw-манифесты)
 ```
 
-Оверлеи конкретных инстансов лежат **вне чарта** — `live/<name>/values.local.yaml`
+Оверлеи конкретных инстансов лежат **вне чарта** — `live/<cluster>/<name>/values.local.yaml`
 (папка = `common.name`), см. `live/README.md`.
 
 Служебные скрипты (в `scripts/`): `sync-child-values.sh` сверяет наш values-файл
@@ -175,7 +175,7 @@ deploy/core/
 - **starrocksOperator.enabled** — включить Application
   `<name>-starrocks-operator` с cluster-wide оператором StarRocks (CRD
   `StarRocksCluster` + watches все namespace'ы). Должен быть включён ровно в
-  одном экземпляре core на кластер (например, `live/core/values.local.yaml`);
+  одном экземпляре core на кластер (например, `live/cluster1/core/values.local.yaml`);
   в остальных (core1/core2) остаётся `false`.
 
 OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не входят: они
@@ -188,7 +188,7 @@ OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не �
 
 В общих файлах чарта (`values.yaml`, `values/*.yaml`) секретов нет: там стоят
 плейсхолдеры `CHANGE_ME`. Реальные значения задаются в
-`live/<name>/values.local.yaml` (dev-стенд коммитится в git) через оверлеи
+`live/<cluster>/<name>/values.local.yaml` (dev-стенд коммитится в git) через оверлеи
 `icebergMetastore.values`, `seaweedfs.values`, `openldap.values`,
 `keycloakPostgresql.values`, `keycloak.values`, `apisix.values` и
 `starrocksOperator.values` (структура —
@@ -236,16 +236,16 @@ OIDC-gateway (oauth2-proxy) и демо-сервис в core больше не �
 
 ```bash
 # 1. Оверлей инстанса (папка = common.name; dev-стенд коммитится в git)
-cp deploy/core/values.example.yaml live/core/values.local.yaml
-$EDITOR live/core/values.local.yaml   # common.name/domain, s3 ключи, pg-пароль
+cp deploy/core/values.example.yaml live/cluster1/core/values.local.yaml
+$EDITOR live/cluster1/core/values.local.yaml   # common.name/domain, s3 ключи, pg-пароль
 
 # 2. Проверка
 helm lint deploy/core
-helm template deploy/core -f live/core/values.local.yaml
+helm template deploy/core -f live/cluster1/core/values.local.yaml
 
 # 3. Применить (создаст Namespace, AppProject, Application'ы и OPA
 #    при включённом common.apisix.enabled)
-helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/cluster1/core/values.local.yaml | kubectl apply -f -
 ```
 
 Либо использовать как root-приложение ArgoCD: `repoURL` = git-репозиторий,
@@ -264,7 +264,7 @@ argocd app create core-umbrella \
   --path deploy/core --revision master \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
-  --values-literal-file live/core/values.local.yaml
+  --values-literal-file live/cluster1/core/values.local.yaml
 
 # core2-umbrella из ветки feat/... -> namespace core2   (common.name: core2)
 argocd app create core2-umbrella \
@@ -272,15 +272,16 @@ argocd app create core2-umbrella \
   --path deploy/core --revision feat/my-branch \
   --dest-server https://kubernetes.default.svc \
   --dest-namespace argocd --project default --sync-policy automated --set-finalizer \
-  --values-literal-file live/core2/values.local.yaml
+  --values-literal-file live/cluster2/core2/values.local.yaml
 ```
 
-`common.name` задаётся **в файле** values (`live/core2/values.local.yaml`), а не
+`common.name` задаётся **в файле** values (`live/cluster2/core2/values.local.yaml`), а не
 флагом `--helm-set`: root-приложение получает его через `valuesObject`, и
 значения файла и флага не расходятся.
 
-`live/<name>/values.local.yaml` — тот же формат, что
-`live/core/values.local.yaml`, но с другим `common.name`. **Требование:**
+`live/<cluster>/<name>/values.local.yaml` — тот же формат, что
+`live/cluster1/core/values.local.yaml`, но с другим `common.name` и
+`common.cluster`, соответствующим папке кластера. **Требование:**
 ветка, указанная в `--revision`, должна содержать уже переработанный чарт
 (`common.name`); иначе она отрендерит старые жёсткие имена и столкнётся с
 первым экземпляром.
@@ -288,8 +289,8 @@ argocd app create core2-umbrella \
 Проверка изоляции двух экземпляров без кластера:
 
 ```bash
-helm template a deploy/core -f live/core/values.local.yaml  > /tmp/a.yaml
-helm template b deploy/core -f live/core2/values.local.yaml > /tmp/b.yaml
+helm template a deploy/core -f live/cluster1/core/values.local.yaml  > /tmp/a.yaml
+helm template b deploy/core -f live/cluster2/core2/values.local.yaml > /tmp/b.yaml
 # имена Application/Namespace/хостов не должны пересекаться
 grep -E '^  (name|namespace): ' /tmp/a.yaml | sort -u
 grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
@@ -297,7 +298,7 @@ grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
 
 > **`valuesObject` root-приложения — снимок.** ArgoCD хранит переданные при
 > создании значения в `spec.source.helm.valuesObject`; правки
-> `live/<name>/values.local.yaml` на диске туда не попадают. После изменения
+> `live/<cluster>/<name>/values.local.yaml` на диске туда не попадают. После изменения
 > файла (например при включении `common.keycloak.ingress.enabled`) обновите
 > root-приложение:
 > `argocd app set core-umbrella --values-literal-file ...` — см. `DEPLOYMENT.md`,
@@ -317,13 +318,13 @@ grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
 > PostgreSQL теперь задаётся как `icebergMetastore.values.catalog.jdbc.password`,
 > размеры PVC SeaweedFS — в `values/seaweedfs.yaml`, образ — в
 > `values/iceberg-metastore.yaml`. Старые ключи в
-> `live/<name>/values.local.yaml` игнорируются, их нужно перенести.
+> `live/<cluster>/<name>/values.local.yaml` игнорируются, их нужно перенести.
 >
 > **Миграция 0.2.0 → 0.3.0.** Ключи `icebergMetastore.{repoURL,chart,
 > targetRevision,releaseName}`, `seaweedfs.{...}` и блок `syncPolicy` удалены
 > из `values.yaml` — они перенесены в `templates/*-app.yaml`. Если вы
 > переопределяли версию чарта или syncPolicy через
-> `live/<name>/values.local.yaml`, правьте теперь манифесты соответствующих
+> `live/<cluster>/<name>/values.local.yaml`, правьте теперь манифесты соответствующих
 > `Application`.
 >
 > **Миграция 0.12.0 → 0.13.0 (breaking, multi-instance).**
@@ -349,7 +350,7 @@ grep -E '^  (name|namespace): ' /tmp/b.yaml | sort -u
 >
 > **Миграция 0.22.0 → 0.23.0 (breaking, OIDC-gateway в tenant).**
 > `oauth2-proxy`, демо-сервис и OIDC-клиент `gateway` перенесены в
-> `deploy/tenant`. Из `live/<name>/values.local.yaml` удалите
+> `deploy/tenant`. Из `live/<cluster>/<name>/values.local.yaml` удалите
 > `common.gateway.*` и `common.demo.*`; публичный порт ingress-nginx теперь
 > `common.ingress.httpPort`, а Ingress Keycloak включается
 > `common.keycloak.ingress.enabled` (по умолчанию `true`). ArgoCD с `prune`
@@ -457,7 +458,7 @@ LDAP-провайдер `openldap`:
 Tenant-учётки (`<tenant>-admin`/`-member`/`-consumer`) деплой не создаёт:
 LDAP-группы заводит `tenant-onboarding-manager` по namespace тенанта, а
 пользователей и членства — `user-onboarding-manager` из `PlatformUser`
-(`live/<name>/users`).
+(`live/<cluster>/<name>/users`).
 
 ### OIDC-gateway и Keycloak как IdP
 
@@ -500,7 +501,7 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | `common.apisix.path` | префикс, который публикует ingress-nginx и проксирует APISIX (`/v1`) |
 | `common.apisix.ingress.enabled` | создать Ingress через ingress-nginx |
 | `common.apisix.opa.image.*` | образ OPA-сервера |
-| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `true`; выключить — `false` в `live/<name>/values.local.yaml`) |
+| `common.apisix.opa.auth.enabled` | включить JWT-проверку в OPA (по умолчанию `true`; выключить — `false` в `live/<cluster>/<name>/values.local.yaml`) |
 | `common.apisix.opa.auth.issuer` | issuer Keycloak; пусто — собирается из `common.domain` и `common.keycloak.realm` |
 | `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний Service `<name>-keycloak-http` |
 | `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |
@@ -782,7 +783,7 @@ CORE_NAMESPACE=core TENANT=onboardtest \
 4. один S3 access key;
 5. Secret `platform-user-<uid>` с LDAP- и S3-кредами.
 
-Ресурсы `PlatformUser` лежат в оверлее инстанса — `live/<name>/users`
+Ресурсы `PlatformUser` лежат в оверлее инстанса — `live/<cluster>/<name>/users`
 (kustomization + `<uid>.yaml`) — и синкаются Application `<name>-users`
 (sync-wave 5). По умолчанию секреты в git не хранятся: `mode: generated`
 генерирует их контроллер, `mode: external` читает `LDAP_PASSWORD` из
@@ -796,7 +797,7 @@ SealedSecret/SOPS. `credentials.password` — только для тестовы
 `common.userOnboardingManager.image.tag`. Namespace с пользователями —
 `<name>-users`; источник Application задаётся в
 `common.userOnboardingManager.users.{repoURL,path,revision}`. Пустой `path`
-означает `live/<common.name>/users`; явный путь нужен только если несколько
+означает `live/<cluster>/<common.name>/users`; явный путь нужен только если несколько
 core синкают один общий каталог.
 
 Если несколько core смотрят в общий каталог, задайте

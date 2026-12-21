@@ -1,15 +1,16 @@
 # -----------------------------------------------------------------------------
 # Оверлей экземпляра core2 (тестовый стенд). Коммитится в git вместе с секретами.
 #
-# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
 # Стенд: core1 (tenant1, tenant2) + core2 (tenant3, tenant4).
 #
-#   helm template deploy/core -f live/core2/values.local.yaml
+#   helm template deploy/core -f live/cluster2/core2/values.local.yaml
 #
 # См. live/README.md.
 # -----------------------------------------------------------------------------
 common:
   name: core2
+  cluster: cluster2
   domain: 89.169.137.103.nip.io
   hosts: {}
   ingress:
@@ -41,6 +42,10 @@ common:
   # tenant.platform/core=core2 (tenant3, tenant4).
   tenantOnboardingManager:
     additionalLabelSelector: "tenant.platform/core=core2"
+  # Cluster-wide оператор StarRocks на кластер cluster2 (opt-in).
+  # В core1 оставляем false, чтобы не запускать второй оператор.
+  starrocksOperator:
+    enabled: true
 icebergMetastore:
   values:
     catalog:

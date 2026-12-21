@@ -1,14 +1,14 @@
 # -----------------------------------------------------------------------------
-# Шаблон оверлея инстанса. Скопируйте в live/<name>/values.local.yaml (папка =
+# Шаблон оверлея инстанса. Скопируйте в live/<cluster>/<name>/values.local.yaml (папка =
 # common.name; dev-стенд коммитится в git) и передайте при рендере/установке:
 #
-#   helm template deploy/tenant -f live/tenant/values.local.yaml \
+#   helm template deploy/tenant -f live/cluster1/tenant/values.local.yaml \
 #     | kubectl apply -f -
 #
 # Второй экземпляр — своя папка с другим common.name:
 #
-#   live/tenant/values.local.yaml   # common.name: tenant
-#   live/tenant2/values.local.yaml  # common.name: tenant2
+#   live/cluster1/tenant/values.local.yaml   # common.name: tenant
+#   live/cluster2/tenant2/values.local.yaml  # common.name: tenant2
 #
 # См. live/README.md.
 #
