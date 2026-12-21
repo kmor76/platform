@@ -4,5 +4,5 @@ kind: Kustomization
 # PlatformUser-манифесты инстанса core2. Application core2-users синкает
 # live/cluster2/core2/users в namespace core2-users.
 resources:
-  - tenant3-user.yaml
-  - tenant4-user.yaml
+  - tenant3user.yaml
+  - tenant4user.yaml

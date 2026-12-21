@@ -44,10 +44,9 @@ common:
         region: us-east-1
         bucket: ""            # пусто -> tenant4-private
         path: starrocks
-        # Dev-стенд: S3-креды администратора core2 (uid tenant4-user содержит
-        # дефис и не подходит для s3ReuseLdapCredentials).
-        accessKey: 4b4f3c13b3c017fc609d
-        secretKey: 4651b78fb103b3192bc2f04b6de7f38d
+        # Dev-стенд: S3-креды пользователя tenant4user (tenant4-member, RW на tenant4-private/public).
+        accessKey: tenant4user
+        secretKey: tenant4user
     # LDAP-аутентификация StarRocks против OpenLDAP core.
     ldap:
       enabled: true
