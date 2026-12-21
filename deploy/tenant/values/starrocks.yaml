@@ -522,7 +522,6 @@ starrocksFESpec:
   secrets:
     - name: {{ include "tenant.prefixed" (list . "starrocks-ssl") }}
       mountPath: /etc/starrocks/fe/ssl
-      subPath: ""
   {{- else }}
   secrets: []
   {{- end }}
