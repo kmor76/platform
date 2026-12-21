@@ -688,12 +688,15 @@ dev-проверок через `grant_type=password`. Для production исп�
 authorization code + PKCE или confidential client с client credentials.
 
 Для доступа StarRocks к Iceberg REST каталогу `tenant-onboarding-manager`
-создаёт отдельный confidential-клиент `<tenant>-starrocks` с
-`serviceAccountsEnabled=true`, audience mapper `aud=iceberg` и hardcoded
-claim `groups` (группы тенанта из аннотации
-`tenant.platform/starrocks-iceberg-groups`). OPA пропускает такие токены по
+создаёт confidential-клиенты `<tenant>-starrocks` (группы member) и
+`<tenant>-starrocks-consumer` (группы consumer для read-only каталога
+`lakehouse_public`) с `serviceAccountsEnabled=true`, audience mapper
+`aud=iceberg` и hardcoded claim `groups` (аннотации
+`tenant.platform/starrocks-iceberg-*` и
+`tenant.platform/starrocks-iceberg-readonly-*`). OPA пропускает такие токены по
 `common.apisix.opa.auth.clientIdPatterns` (по умолчанию
-`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?-starrocks$`). Проверить клиент можно так:
+`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?-starrocks(?:-consumer)?$`). Проверить
+клиент можно так:
 
 ```bash
 curl -s -X POST "$KC_URL/realms/$REALM/protocol/openid-connect/token" \

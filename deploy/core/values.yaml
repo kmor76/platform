@@ -239,10 +239,13 @@ common:
         additionalClientIds: []
         # Регулярные выражения для azp сервисных клиентов, создаваемых
         # динамически при онбординге тенантов. По умолчанию разрешены
-        # per-tenant клиенты StarRocks вида <tenant>-starrocks: их создаёт
-        # tenant-onboarding-manager в Keycloak с aud=iceberg и claim groups.
+        # per-tenant клиенты StarRocks:
+        #   <tenant>-starrocks          — member-каталог lakehouse;
+        #   <tenant>-starrocks-consumer — read-only каталог lakehouse_public.
+        # Их создаёт tenant-onboarding-manager в Keycloak с aud=iceberg и
+        # claim groups.
         clientIdPatterns:
-          - "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?-starrocks$"
+          - "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?-starrocks(?:-consumer)?$"
         # TTL кэша JWKS в OPA, секунды.
         jwksCacheSeconds: 300
 
@@ -268,7 +271,7 @@ common:
     schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.4.0"
+      tag: "0.4.2"
       pullPolicy: IfNotPresent
     # Селектор namespace'ов тенантов.
     labelSelector: "tenant.platform/tenant=true"

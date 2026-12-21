@@ -542,3 +542,91 @@ def test_starrocks_iceberg_disabled_does_not_call_keycloak():
 
     assert result.outcome == "ready"
     assert keycloak.service_calls == []
+
+def test_starrocks_iceberg_readonly_service_client_is_created():
+    annotations = {
+        **_starrocks_iceberg_annotations(),
+        "tenant.platform/starrocks-iceberg-readonly-enabled": "true",
+        "tenant.platform/starrocks-iceberg-readonly-client-id": (
+            "acme-starrocks-consumer"
+        ),
+        "tenant.platform/starrocks-iceberg-readonly-secret-name": (
+            "acme-starrocks-iceberg-ro"
+        ),
+        "tenant.platform/starrocks-iceberg-readonly-groups": "acme-consumer",
+    }
+    k8s = FakeK8s(
+        secrets={
+            ("acme", "acme-starrocks-iceberg"): {
+                "client-secret": "rocket-secret"
+            },
+            ("acme", "acme-starrocks-iceberg-ro"): {
+                "client-secret": "readonly-secret"
+            },
+        }
+    )
+    keycloak = FakeKeycloak()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+        keycloak=keycloak,
+    )
+
+    result = onboarder.process(_namespace(annotations=annotations))
+
+    assert result.outcome == "ready"
+    assert keycloak.service_calls == [
+        {
+            "client_id": "acme-starrocks",
+            "secret": "rocket-secret",
+            "audience": "iceberg",
+            "groups": ["acme-member"],
+        },
+        {
+            "client_id": "acme-starrocks-consumer",
+            "secret": "readonly-secret",
+            "audience": "iceberg",
+            "groups": ["acme-consumer"],
+        },
+    ]
+
+
+def test_starrocks_iceberg_readonly_missing_secret_fails_step():
+    annotations = {
+        **_starrocks_iceberg_annotations(),
+        "tenant.platform/starrocks-iceberg-readonly-enabled": "true",
+        "tenant.platform/starrocks-iceberg-readonly-client-id": (
+            "acme-starrocks-consumer"
+        ),
+        "tenant.platform/starrocks-iceberg-readonly-secret-name": (
+            "acme-starrocks-iceberg-ro"
+        ),
+        "tenant.platform/starrocks-iceberg-readonly-groups": "acme-consumer",
+    }
+    k8s = FakeK8s(
+        secrets={
+            ("acme", "acme-starrocks-iceberg"): {
+                "client-secret": "rocket-secret"
+            }
+        }
+    )
+    keycloak = FakeKeycloak()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=FakeS3(),
+        iceberg=FakeIceberg(),
+        keycloak=keycloak,
+    )
+
+    result = onboarder.process(_namespace(annotations=annotations))
+
+    assert result.outcome == "failed"
+    assert "starrocks-iceberg:" in result.message
+    assert len(keycloak.service_calls) == 1
+    failed = k8s.patches[-1][1]
+    assert failed[status.STEP_ANNOTATIONS["starrocks-iceberg"]] == "failed"

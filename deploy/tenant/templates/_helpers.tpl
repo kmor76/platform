@@ -266,12 +266,47 @@ starrocks.iceberg.enabled. Возвращает "true" или пустую ст�
 {{- end }}
 
 {{/*
+Включён ли read-only Iceberg-каталог StarRocks (public namespace).
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyEnabled" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $ro := $iceberg.readOnly | default dict -}}
+{{- if and (eq (include "tenant.starrocksIcebergEnabled" .) "true") $ro.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Имя основного Iceberg-каталога StarRocks (member).
+*/}}
+{{- define "tenant.starrocksIcebergCatalogName" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $iceberg.catalogName | default "lakehouse" -}}
+{{- end }}
+
+{{/*
+Имя read-only Iceberg-каталога StarRocks (consumer).
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyCatalogName" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $ro := $iceberg.readOnly | default dict -}}
+{{- $ro.catalogName | default "lakehouse_public" -}}
+{{- end }}
+
+{{/*
 clientId сервисного клиента Keycloak для StarRocks Iceberg.
 Пусто -> <tenant>-starrocks.
 */}}
 {{- define "tenant.starrocksIcebergClientId" -}}
 {{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
 {{- $iceberg.clientId | default (printf "%s-starrocks" (include "tenant.name" .)) -}}
+{{- end }}
+
+{{/*
+clientId read-only сервисного клиента StarRocks Iceberg.
+Пусто -> <tenant>-starrocks-consumer.
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyClientId" -}}
+{{- $ro := (((.Values.common.starrocks | default dict).iceberg | default dict).readOnly | default dict) -}}
+{{- $ro.clientId | default (printf "%s-starrocks-consumer" (include "tenant.name" .)) -}}
 {{- end }}
 
 {{/*
@@ -283,6 +318,19 @@ clientId сервисного клиента Keycloak для StarRocks Iceberg.
 {{- $groups := $iceberg.groups | default list -}}
 {{- if not $groups -}}
 {{- $groups = list (printf "%s-member" (include "tenant.name" .)) -}}
+{{- end -}}
+{{- join "," $groups -}}
+{{- end }}
+
+{{/*
+Группы claim groups read-only сервисного клиента StarRocks (через запятую).
+Пусто -> [<tenant>-consumer].
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyGroups" -}}
+{{- $ro := (((.Values.common.starrocks | default dict).iceberg | default dict).readOnly | default dict) -}}
+{{- $groups := $ro.groups | default list -}}
+{{- if not $groups -}}
+{{- $groups = list (printf "%s-consumer" (include "tenant.name" .)) -}}
 {{- end -}}
 {{- join "," $groups -}}
 {{- end }}

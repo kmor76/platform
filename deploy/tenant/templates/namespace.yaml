@@ -7,6 +7,7 @@
 {{- $oidcEnabled := or .Values.common.jupyterhub.oauth.enabled .Values.common.gateway.enabled -}}
 {{- $starrocksLdapEnabled := and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled -}}
 {{- $starrocksIcebergEnabled := eq (include "tenant.starrocksIcebergEnabled" .) "true" -}}
+{{- $starrocksIcebergReadOnlyEnabled := eq (include "tenant.starrocksIcebergReadOnlyEnabled" .) "true" -}}
 {{- $oidcRedirects := list -}}
 {{- if .Values.common.jupyterhub.oauth.enabled -}}
 {{- $jupyterHost := required "common.domain (or common.hosts.jupyterHost) is required when common.jupyterhub.oauth.enabled=true" (include "tenant.jupyterHost" .) -}}
@@ -41,6 +42,13 @@ metadata:
     tenant.platform/starrocks-iceberg-client-id: {{ include "tenant.starrocksIcebergClientId" . | quote }}
     tenant.platform/starrocks-iceberg-secret-name: {{ include "tenant.prefixed" (list . "starrocks-iceberg") | quote }}
     tenant.platform/starrocks-iceberg-groups: {{ include "tenant.starrocksIcebergGroups" . | quote }}
+    {{- end }}
+    # Желаемое состояние read-only сервисного клиента StarRocks -> Iceberg REST.
+    tenant.platform/starrocks-iceberg-readonly-enabled: {{ $starrocksIcebergReadOnlyEnabled | quote }}
+    {{- if $starrocksIcebergReadOnlyEnabled }}
+    tenant.platform/starrocks-iceberg-readonly-client-id: {{ include "tenant.starrocksIcebergReadOnlyClientId" . | quote }}
+    tenant.platform/starrocks-iceberg-readonly-secret-name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") | quote }}
+    tenant.platform/starrocks-iceberg-readonly-groups: {{ include "tenant.starrocksIcebergReadOnlyGroups" . | quote }}
     {{- end }}
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Name }}

@@ -1,5 +1,4 @@
 {{- if eq (include "tenant.starrocksIcebergEnabled" .) "true" }}
-{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -10,13 +9,15 @@ metadata:
     app.kubernetes.io/part-of: tenant-umbrella
     tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
-    # PostSync hook: после синка umbrella, shared-data (wave 6) и LDAP-синка
-    # (wave 7) идемпотентно создаёт/обновляет внешний Iceberg REST catalog.
-    # Keycloak-клиент создаёт tenant-onboarding-manager асинхронно, поэтому
-    # скрипт ретраит CREATE/ALTER, пока OAuth2-токен не начнёт работать.
+    # PostSync hook: после shared-data (wave 6) идемпотентно создаёт/обновляет
+    # внешний Iceberg REST catalog. Keycloak-клиент создаёт
+    # tenant-onboarding-manager асинхронно, поэтому скрипт ретраит CREATE/ALTER,
+    # пока OAuth2-токен не начнёт работать. Wave 7 — до LDAP-синка (wave 8),
+    # чтобы гранты consumer на lakehouse_public применялись уже к
+    # существующему каталогу.
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    argocd.argoproj.io/sync-wave: "8"
+    argocd.argoproj.io/sync-wave: "7"
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 900
@@ -51,7 +52,7 @@ spec:
                   key: password
                   optional: true
             - name: CATALOG_NAME
-              value: {{ $iceberg.catalogName | default "lakehouse" | quote }}
+              value: {{ include "tenant.starrocksIcebergCatalogName" . | quote }}
             - name: ICEBERG_REST_URI
               value: {{ include "tenant.starrocksIcebergRestUri" . | quote }}
             - name: KEYCLOAK_TOKEN_URI
@@ -90,6 +91,107 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ include "tenant.prefixed" (list . "starrocks-iceberg") }}
+                  key: s3-enable-ssl
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "tenant.prefixed" (list . "starrocks-hook-scripts") }}
+            defaultMode: 0755
+            items:
+              - key: init-iceberg-catalog.sh
+                path: init-iceberg-catalog.sh
+{{- end }}
+{{- if eq (include "tenant.starrocksIcebergReadOnlyEnabled" .) "true" }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-init-iceberg-catalog-ro") }}
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+  annotations:
+    # PostSync hook: read-only каталог для LDAP-роли consumer (lakehouse_public).
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: {{ .Release.Name }}
+        app.kubernetes.io/part-of: tenant-umbrella
+        tenant.platform/instance: {{ include "tenant.name" . }}
+        tenant.platform/component: starrocks-iceberg-catalog-ro-hook
+    spec:
+      restartPolicy: Never
+      {{- with .Values.common.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      containers:
+        - name: init-iceberg-catalog-ro
+          image: starrocks/fe-ubuntu:4.1-latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/scripts/init-iceberg-catalog.sh"]
+          env:
+            - name: STARROCKS_HOST
+              value: "{{ include "tenant.prefixed" (list . "starrocks-fe-service") }}.{{ include "tenant.name" . }}.svc.cluster.local"
+            - name: STARROCKS_PORT
+              value: "9030"
+            - name: MYSQL_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-root-password") }}
+                  key: password
+                  optional: true
+            - name: CATALOG_NAME
+              value: {{ include "tenant.starrocksIcebergReadOnlyCatalogName" . | quote }}
+            - name: ICEBERG_REST_URI
+              value: {{ include "tenant.starrocksIcebergRestUri" . | quote }}
+            - name: KEYCLOAK_TOKEN_URI
+              value: {{ include "tenant.starrocksIcebergTokenUri" . | quote }}
+            - name: ICEBERG_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
+                  key: client-id
+            - name: ICEBERG_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
+                  key: client-secret
+            - name: S3_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
+                  key: s3-endpoint
+            - name: S3_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
+                  key: s3-region
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
+                  key: s3-access-key
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
+                  key: s3-secret-key
+            - name: S3_ENABLE_SSL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "tenant.prefixed" (list . "starrocks-iceberg-ro") }}
                   key: s3-enable-ssl
           volumeMounts:
             - name: scripts

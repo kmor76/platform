@@ -89,6 +89,13 @@ common:
       clientSecret: REPLACE_WITH_STARROCKS_ICEBERG_CLIENT_SECRET
       groups:
         - tenant-member         # замените на <name>-member или <name>-consumer
+      readOnly:
+        enabled: true
+        catalogName: lakehouse_public
+        clientId: ""            # пусто -> <name>-starrocks-consumer
+        clientSecret: REPLACE_WITH_STARROCKS_ICEBERG_READONLY_CLIENT_SECRET
+        groups:
+          - tenant-consumer
       # S3-креды для чтения Iceberg: пусто -> берутся из sharedData.s3.
       s3:
         endpoint: ""

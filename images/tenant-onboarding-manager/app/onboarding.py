@@ -59,6 +59,18 @@ STARROCKS_ICEBERG_ENABLED = "tenant.platform/starrocks-iceberg-enabled"
 STARROCKS_ICEBERG_CLIENT_ID = "tenant.platform/starrocks-iceberg-client-id"
 STARROCKS_ICEBERG_SECRET_NAME = "tenant.platform/starrocks-iceberg-secret-name"
 STARROCKS_ICEBERG_GROUPS = "tenant.platform/starrocks-iceberg-groups"
+STARROCKS_ICEBERG_READONLY_ENABLED = (
+    "tenant.platform/starrocks-iceberg-readonly-enabled"
+)
+STARROCKS_ICEBERG_READONLY_CLIENT_ID = (
+    "tenant.platform/starrocks-iceberg-readonly-client-id"
+)
+STARROCKS_ICEBERG_READONLY_SECRET_NAME = (
+    "tenant.platform/starrocks-iceberg-readonly-secret-name"
+)
+STARROCKS_ICEBERG_READONLY_GROUPS = (
+    "tenant.platform/starrocks-iceberg-readonly-groups"
+)
 
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
@@ -376,46 +388,86 @@ class Onboarder:
     def _ensure_starrocks_iceberg(
         self, name: str, annotations: dict[str, str]
     ) -> str:
-        enabled = (
+        main_enabled = (
             str(annotations.get(STARROCKS_ICEBERG_ENABLED, "")).strip().lower()
             in TRUE_VALUES
         )
-        if not enabled:
+        readonly_enabled = (
+            str(annotations.get(STARROCKS_ICEBERG_READONLY_ENABLED, ""))
+            .strip()
+            .lower()
+            in TRUE_VALUES
+        )
+        if not main_enabled and not readonly_enabled:
             log.info("tenant=%s step=starrocks-iceberg disabled", name)
             return "disabled"
 
         if self._keycloak is None:
             raise RuntimeError("KEYCLOAK_URL is not configured")
 
-        client_id = (
-            annotations.get(STARROCKS_ICEBERG_CLIENT_ID) or f"{name}-starrocks"
-        ).strip()
-        secret_name = (
-            annotations.get(STARROCKS_ICEBERG_SECRET_NAME)
-            or f"{name}-starrocks-iceberg"
-        ).strip()
-        raw_groups = annotations.get(STARROCKS_ICEBERG_GROUPS) or ""
-        groups = [
-            item for item in re.split(r"[\s,]+", raw_groups.strip()) if item
-        ]
-        if not groups:
-            raise RuntimeError(f"{STARROCKS_ICEBERG_GROUPS} is empty")
+        specs = []
+        if main_enabled:
+            specs.append(
+                (
+                    "main",
+                    STARROCKS_ICEBERG_CLIENT_ID,
+                    STARROCKS_ICEBERG_SECRET_NAME,
+                    STARROCKS_ICEBERG_GROUPS,
+                    f"{name}-starrocks",
+                    f"{name}-starrocks-iceberg",
+                )
+            )
+        if readonly_enabled:
+            specs.append(
+                (
+                    "readonly",
+                    STARROCKS_ICEBERG_READONLY_CLIENT_ID,
+                    STARROCKS_ICEBERG_READONLY_SECRET_NAME,
+                    STARROCKS_ICEBERG_READONLY_GROUPS,
+                    f"{name}-starrocks-consumer",
+                    f"{name}-starrocks-iceberg-ro",
+                )
+            )
 
-        secret = self._k8s.get_secret(name, secret_name, "client-secret").strip()
-        if not secret:
-            raise RuntimeError(f"secret {name}/{secret_name} has empty client-secret")
+        for (
+            label,
+            client_key,
+            secret_key,
+            groups_key,
+            default_client_id,
+            default_secret_name,
+        ) in specs:
+            client_id = (annotations.get(client_key) or default_client_id).strip()
+            secret_name = (
+                annotations.get(secret_key) or default_secret_name
+            ).strip()
+            raw_groups = annotations.get(groups_key) or ""
+            groups = [
+                item for item in re.split(r"[\s,]+", raw_groups.strip()) if item
+            ]
+            if not groups:
+                raise RuntimeError(f"{groups_key} is empty")
 
-        self._keycloak.ensure_service_client(
-            client_id=client_id,
-            secret=secret,
-            audience=self._config.iceberg_oauth_audience,
-            groups=groups,
-        )
-        log.info(
-            "tenant=%s step=starrocks-iceberg ready (client=%s)",
-            name,
-            client_id,
-        )
+            secret = self._k8s.get_secret(
+                name, secret_name, "client-secret"
+            ).strip()
+            if not secret:
+                raise RuntimeError(
+                    f"secret {name}/{secret_name} has empty client-secret"
+                )
+
+            self._keycloak.ensure_service_client(
+                client_id=client_id,
+                secret=secret,
+                audience=self._config.iceberg_oauth_audience,
+                groups=groups,
+            )
+            log.info(
+                "tenant=%s step=starrocks-iceberg %s ready (client=%s)",
+                name,
+                label,
+                client_id,
+            )
         return "ready"
 
     def _patch(self, name: str, annotations: dict[str, str | None]) -> None:

@@ -320,11 +320,14 @@ common:
   (`SET PASSWORD`), если root ещё без пароля / уже с нужным паролем;
 - `<name>-starrocks-init-shared-data` (wave 6, только `shared-data`) — ждёт FE,
   идемпотентно создаёт `starrocks_shared` и делает его DEFAULT;
-- `<name>-starrocks-ldap-sync` (wave 7, при `common.starrocks.ldap.enabled`) —
-  применяет `sync.sql` из ConfigMap `<name>-starrocks-ldap-sync`;
-- `<name>-starrocks-init-iceberg-catalog` (wave 8, при
+- `<name>-starrocks-init-iceberg-catalog` (wave 7, при
   `common.starrocks.iceberg.enabled`) — создаёт/обновляет external catalog
-  `lakehouse` (Iceberg REST catalog core через APISIX/OPA).
+  `lakehouse` (Iceberg REST catalog core через APISIX/OPA);
+- `<name>-starrocks-init-iceberg-catalog-ro` (wave 7, при
+  `common.starrocks.iceberg.readOnly.enabled`) — создаёт/обновляет
+  read-only каталог `lakehouse_public` для LDAP-роли `consumer`;
+- `<name>-starrocks-ldap-sync` (wave 8, при `common.starrocks.ldap.enabled`) —
+  применяет `sync.sql` из ConfigMap `<name>-starrocks-ldap-sync`.
 
 Скрипты остаются ручным fallback'ом (например, для смены уже
 установленного пароля или если hooks отключены/не выполнялись):
@@ -401,7 +404,7 @@ common:
    LDAP-аутентификацию, выдаёт нужные гранты, отзывает снятые и удаляет
    пользователей, ушедших из групп тенанта. Служебные
    `root`/`admin`/`platform-admin` не трогаются.
-4. PostSync hook (wave 7) и CronJob `<name>-starrocks-ldap-sync-cron`
+4. PostSync hook (wave 8) и CronJob `<name>-starrocks-ldap-sync-cron`
    применяют `sync.sql` к FE построчно через `mysql` с root-паролем из Secret
    `<name>-starrocks-root-password` (повторный `REVOKE` уже отсутствующего
    гранта считается успехом). Периодичность —
@@ -490,22 +493,41 @@ common:
       clientId: ""              # пусто -> <name>-starrocks
       clientSecret: <openssl rand -hex 32>
       groups:
-        - <name>-member         # RW; для read-only — <name>-consumer
+        - <name>-member         # RW в private и public
+      readOnly:
+        enabled: true
+        catalogName: lakehouse_public
+        clientId: ""            # пусто -> <name>-starrocks-consumer
+        clientSecret: <openssl rand -hex 32>
+        groups:
+          - <name>-consumer     # только чтение <name>-public
       # s3.* пусто -> берутся из sharedData.s3 (mode=shared-data)
 ```
 
 Что создаётся:
 
-- Secret `<name>-starrocks-iceberg` (`client-id`, `client-secret`,
+- основной Secret `<name>-starrocks-iceberg` и read-only Secret
+  `<name>-starrocks-iceberg-ro` (`client-id`, `client-secret`,
   `s3-endpoint`, `s3-region`, `s3-access-key`, `s3-secret-key`,
   `s3-enable-ssl`);
+- для LDAP-роли `consumer` шаблон политики StarRocks заменяет
+  `USAGE ON ALL CATALOGS` на `USAGE ON CATALOG lakehouse_public`, поэтому
+  `consumer` не получает доступ к member-каталогу `lakehouse`, а OPA для
+  сервисного клиента `*-starrocks-consumer` разрешает только чтение
+  `<name>-public`;
 - аннотации Namespace `tenant.platform/starrocks-iceberg-*` — по ним
   `tenant-onboarding-manager` в core идемпотентно создаёт/обновляет
   confidential-клиента Keycloak `<name>-starrocks` с `serviceAccountsEnabled`,
   `aud=iceberg` и hardcoded claim `groups`;
-- PostSync hook `<name>-starrocks-init-iceberg-catalog` (wave 8), который
+- PostSync hook `<name>-starrocks-init-iceberg-catalog` (wave 7), который
   получает OAuth2-токен через `client_credentials` и выполняет
-  `CREATE EXTERNAL CATALOG lakehouse ...` / `ALTER CATALOG ... SET PROPERTIES`.
+  `CREATE EXTERNAL CATALOG lakehouse ...` / `ALTER CATALOG ... SET PROPERTIES`;
+- PostSync hook `<name>-starrocks-init-iceberg-catalog-ro` (wave 7) — то же
+  для read-only каталога `lakehouse_public` с клиентом
+  `<name>-starrocks-consumer`;
+- для внешнего каталога гранты в `sync.sql` выполняются в контексте каталога:
+  `IN CATALOG lakehouse ...` / `IN CATALOG lakehouse_public ...`
+  превращается в `SET CATALOG <catalog>; GRANT ...` в одной MySQL-сессии.
 
 Пример запроса из StarRocks (имена с дефисом квотируйте):
 
@@ -514,6 +536,10 @@ SHOW CATALOGS;
 SET CATALOG lakehouse;
 SHOW DATABASES;
 SELECT * FROM lakehouse.`<name>-public`.orders LIMIT 10;
+
+-- read-only каталог для пользователей с LDAP-группой <name>-consumer:
+SET CATALOG lakehouse_public;
+SELECT * FROM lakehouse_public.`<name>-public`.orders LIMIT 10;
 ```
 
 Особенности:

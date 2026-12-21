@@ -44,7 +44,7 @@ jobs:
         #   singleuser-pyspark-iceberg -> deploy/tenant/values/jupyterhub.yaml
         include:
           - name: tenant-onboarding-manager
-            version: "0.4.0"
+            version: "0.4.2"
           - name: user-onboarding-manager
             version: "0.4.0"
           - name: singleuser-pyspark-iceberg

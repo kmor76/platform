@@ -159,3 +159,29 @@ def test_ldap_lists_tenant_roles(mock_server, mock_connection):
     ).list_tenant_roles("acme")
 
     assert roles == {"alice": {"admin", "member"}, "bob": {"member"}}
+
+def test_render_sync_sql_supports_catalog_scoped_grants():
+    grant = (
+        "IN CATALOG lakehouse_public "
+        "SELECT ON ALL TABLES IN DATABASE `tenant-public`"
+    )
+    sql, state_json = render_sync_sql(
+        {"alice": [grant]},
+        SyncState(
+            desired={"alice": ["USAGE ON ALL CATALOGS"]},
+            managed={"alice"},
+            grant_history={"alice": ["USAGE ON ALL CATALOGS"]},
+        ),
+        DN_PATTERN,
+    )
+    assert (
+        "REVOKE USAGE ON ALL CATALOGS FROM 'alice'@'%';" in sql
+    )
+    assert (
+        "SET CATALOG lakehouse_public; "
+        "GRANT SELECT ON ALL TABLES IN DATABASE `tenant-public` "
+        "TO 'alice'@'%';" in sql
+    )
+    state = parse_state(state_json)
+    assert state.desired == {"alice": [grant]}
+    assert grant in state.grant_history["alice"]

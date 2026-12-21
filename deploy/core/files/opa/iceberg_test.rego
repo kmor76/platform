@@ -24,7 +24,7 @@ consumer := {"iss": issuer, "azp": client_id, "groups": ["tenant-consumer"]}
 admin := {"iss": issuer, "azp": client_id, "groups": ["tenant-admin"]}
 platform_admin := {"iss": issuer, "azp": client_id, "groups": ["platform-admin"]}
 starrocks_member := {"iss": issuer, "azp": "tenant-starrocks", "groups": ["tenant-member"]}
-starrocks_consumer := {"iss": issuer, "azp": "tenant-starrocks", "groups": ["tenant-consumer"]}
+starrocks_consumer := {"iss": issuer, "azp": "tenant-starrocks-consumer", "groups": ["tenant-consumer"]}
 unknown_client := {"iss": issuer, "azp": "evil-client", "groups": ["tenant-member"]}
 
 # --- member: read/write в оба namespace своего тенанта ----------------------
@@ -304,6 +304,12 @@ test_starrocks_service_client_can_write_own_private if {
 	allow with input.request.method as "POST"
 		with input.request.path as "/v1/namespaces/tenant-private/tables"
 		with verified_claims as starrocks_member
+}
+
+test_starrocks_consumer_service_client_can_read_public if {
+	allow with input.request.method as "GET"
+		with input.request.path as "/v1/namespaces/tenant-public/tables"
+		with verified_claims as starrocks_consumer
 }
 
 test_starrocks_consumer_service_client_cannot_write if {

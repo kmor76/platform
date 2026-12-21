@@ -153,14 +153,15 @@ data:
       fi
       # REVOKE в StarRocks падает, если грант уже отсутствует; для
       # периодического декларативного синка это эквивалентно успеху.
-      if [[ "$stmt" == REVOKE\ * && "$err" == *"There is no such grant defined"* ]]; then
+      # Строка может начинаться с "SET CATALOG <catalog>; ".
+      if [[ "$stmt" == *REVOKE\ * && "$err" == *"There is no such grant defined"* ]]; then
         echo "note: grant already absent, skipping: $stmt"
         return 0
       fi
       # DROP USER (в StarRocks 4.1 нет IF EXISTS) падает, если пользователь
       # уже удалён; повторный DROP также считаем успехом.
       local err_lc="${err,,}"
-      if [[ "$stmt" == DROP\ USER\ * && ( "$err_lc" == *"not exist"* || "$err_lc" == *"not found"* ) ]]; then
+      if [[ "$stmt" == DROP\ USER\ * && ( "$err_lc" == *"not exist"* || "$err_lc" == *"not found"* || "$err_lc" == *"cannot find user"* ) ]]; then
         echo "note: user already absent, skipping: $stmt"
         return 0
       fi

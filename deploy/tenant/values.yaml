@@ -187,6 +187,18 @@ common:
       #   [<name>-consumer] — только read <name>-public.
       # Пусто -> [<name>-member].
       groups: []
+      # Read-only каталог для LDAP-роли consumer: отдельный сервисный клиент
+      # Keycloak с группами <tenant>-consumer и каталог lakehouse_public.
+      # OPA разрешает такому токену только чтение <tenant>-public.
+      readOnly:
+        enabled: false
+        catalogName: lakehouse_public
+        # clientId сервисного клиента. Пусто -> <name>-starrocks-consumer.
+        clientId: ""
+        # Отдельный секрет (openssl rand -hex 32).
+        clientSecret: CHANGE_ME
+        # Группы claim groups. Пусто -> [<name>-consumer].
+        groups: []
       # REST endpoint APISIX. Пусто ->
       # http://<platformCore>-apisix-gateway.<platformCore>.svc.cluster.local
       restUri: ""
