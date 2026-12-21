@@ -1,0 +1,16 @@
+{{- if and .Values.common.starrocks.enabled .Values.common.starrocks.ssl.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "tenant.prefixed" (list . "starrocks-ssl") }}
+  namespace: {{ include "tenant.name" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+type: Opaque
+data:
+  keystore.jks: {{ .Values.common.starrocks.ssl.keystoreBase64 | quote }}
+  keystore-password: {{ .Values.common.starrocks.ssl.keystorePassword | b64enc | quote }}
+  key-password: {{ .Values.common.starrocks.ssl.keyPassword | b64enc | quote }}
+{{- end }}

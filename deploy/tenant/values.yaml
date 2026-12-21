@@ -160,6 +160,16 @@ common:
     # <name>-starrocks-root-password читают PostSync hook и скрипты
     # deploy/tenant/scripts/.
     rootPassword: ""
+    # TLS для MySQL-протокола FE. Нужен JDBC-клиентам (CloudBeaver/StarRocks
+    # Connector/J) при LDAP-аутентификации: плагин mysql_clear_password
+    # требует SSL. Secret <name>-starrocks-ssl монтируется в FE, а пароли
+    # keystore/key передаются через env. keystoreBase64 — содержимое JKS
+    # (keytool -genkeypair ... -storetype JKS), закодированное в base64.
+    ssl:
+      enabled: false
+      keystoreBase64: ""
+      keystorePassword: ""
+      keyPassword: ""
     # Настройки общего S3-хранилища для mode=shared-data. Бакет/префикс —
     # для внутренних таблиц StarRocks (не для Iceberg); ключи должны давать
     # RW только на выбранный префикс.

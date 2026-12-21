@@ -84,6 +84,7 @@ deploy/tenant/
     cloudbeaver-app.yaml         # Application CloudBeaver CE тенанта
     starrocks-shared-data.yaml   # Secret S3 для StarRocks shared-data
     starrocks-root-password.yaml # Secret root-пароля StarRocks
+    starrocks-ssl.yaml         # Secret JKS-keystore для TLS MySQL-протокола FE
     starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов и CronJob'а
     starrocks-root-password-hook.yaml  # PostSync Job: установка root-пароля
     starrocks-shared-data-hook.yaml    # PostSync Job: init storage volume
@@ -127,6 +128,7 @@ deploy/tenant/
 | `common.starrocks.ldap.enabled` | включить LDAP-аутентификацию StarRocks и синхронизацию пользователей/грантов |
 | `common.starrocks.ldap.serverHost` / `serverPort` / `baseDn` / `bindDnPattern` | параметры LDAP (host вычисляется из `platformCore`, DN-паттерн — из `baseDn`) |
 | `common.starrocks.ldap.roleGrants` | гранты StarRocks для ролей `admin`/`member`/`consumer` из LDAP-групп |
+| `common.starrocks.ssl.enabled` | TLS MySQL-протокола FE (JKS-keystore в Secret `<name>-starrocks-ssl`) |
 | `common.starrocks.ldap.syncSchedule` | расписание CronJob синхронизации (по умолчанию раз в минуту) |
 | `common.storageClass` | `singleuser.storage.dynamic.storageClass` (пусто → `null`, т.е. дефолтная) |
 | `common.imagePullSecret` | top-level `imagePullSecrets` (пусто → `[]`) |
@@ -416,6 +418,57 @@ kubectl -n <name> exec -it <name>-starrocks-fe-0 -- \
 передавать пароль в clear-text (`mysql_clear_password`). Группы LDAP сами
 по себе не дают прав в StarRocks — права выдаются сгенерированными `GRANT`
 по ролям `admin`/`member`/`consumer`.
+
+### TLS для JDBC/CloudBeaver и LDAP
+
+JDBC-коннекторы (StarRocks Connector/J в CloudBeaver, MySQL Connector/J,
+MariaDB Connector/J) отказываются выполнять плагин `mysql_clear_password`
+без SSL:
+
+```
+SSL connection required for plugin "mysql_clear_password".
+Check if 'sslMode' is enabled.
+```
+
+Поэтому для LDAP-пользователей из CloudBeaver нужно включить TLS на
+MySQL-протоколе FE:
+
+```yaml
+common:
+  starrocks:
+    ssl:
+      enabled: true
+      keystorePassword: <пароль keystore>
+      keyPassword: <пароль ключа>
+      keystoreBase64: <base64 JKS-файла>
+```
+
+JKS-keystore генерируется, например, в поде FE (есть `keytool`):
+
+```bash
+PW='<пароль>'
+kubectl -n <name> exec <name>-starrocks-fe-0 -- \
+  keytool -genkeypair -alias starrocks -keyalg RSA -keysize 2048 -validity 3650 \
+    -dname "CN=<name>-starrocks-fe-service.<name>.svc.cluster.local" \
+    -keystore /tmp/starrocks-keystore.jks -storetype JKS \
+    -storepass "$PW" -keypass "$PW"
+kubectl -n <name> exec <name>-starrocks-fe-0 -- base64 -w0 /tmp/starrocks-keystore.jks
+```
+
+Tenant-чарт создаёт Secret `<name>-starrocks-ssl`, монтирует `keystore.jks` в
+`/etc/starrocks/fe/ssl` и передаёт пароли в FE через env
+(`STARROCKS_SSL_KEYSTORE_PASSWORD`/`STARROCKS_SSL_KEY_PASSWORD`); в `fe.conf`
+прописываются `ssl_keystore_*` и `ssl_key_password`. Сертификат self-signed,
+поэтому в настройках подключения CloudBeaver/StarRocks Connector/J добавьте
+driver property:
+
+```
+sslMode=REQUIRED
+```
+
+(или `useSSL=true;verifyServerCertificate=false` для старых JDBC-драйверов).
+`ssl_force_secure_transport` не включается — хуки и root-подключения без SSL
+продолжают работать.
 
 Создание Iceberg external catalog (`CREATE EXTERNAL CATALOG ...`) —
 отдельный шаг, в чарт не входит.

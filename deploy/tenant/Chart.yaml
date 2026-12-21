@@ -67,7 +67,11 @@ type: application
 # чарт cloudbeaver 1.1.8, opt-in common.cloudbeaver.enabled). Публикация через
 # OIDC-gateway на cloudbeaver.<name>-demo.<domain> с общей cookie oauth2-proxy;
 # локальный вход CloudBeaver, один PVC workspace.
-version: 0.11.0
+# 0.11.1 — feature: TLS MySQL-протокола FE StarRocks (common.starrocks.ssl.*):
+# Secret <name>-starrocks-ssl с JKS-keystore, монтируется в FE; нужен
+# JDBC-клиентам (CloudBeaver/StarRocks Connector/J) для LDAP-плагина
+# mysql_clear_password.
+version: 0.11.1
 
 keywords:
   - argocd

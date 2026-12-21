@@ -79,6 +79,13 @@ common:
     # <name>-starrocks-root-password; применяется скриптом
     # deploy/tenant/scripts/set-starrocks-root-password.sh <name>.
     rootPassword: tenant
+    # TLS MySQL-протокола FE (нужен JDBC/CloudBeaver для LDAP mysql_clear_password).
+    # keystoreBase64 — base64 JKS-файла, сгенерированного keytool.
+    ssl:
+      enabled: false
+      keystorePassword: ""
+      keyPassword: ""
+      keystoreBase64: ""
     # shared-nothing — FE+BE (PVC BE); shared-data — FE+CN + S3 SeaweedFS.
     mode: shared-nothing
     # Только для mode=shared-data. Ключи — с RW на <bucket>/<path>/*
