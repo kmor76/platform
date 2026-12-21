@@ -12,12 +12,13 @@
 #   deploy/tenant/scripts/sync-child-values.sh jupyterhub 4.4.0
 #   deploy/tenant/scripts/sync-child-values.sh oauth2-proxy 10.7.4
 #   deploy/tenant/scripts/sync-child-values.sh starrocks 1.11.8
+#   deploy/tenant/scripts/sync-child-values.sh cloudbeaver 1.1.8
 #
 # Требуется: helm в PATH (или запуск через docker-образ alpine/helm).
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <jupyterhub|oauth2-proxy|starrocks> <version>" >&2
+  echo "usage: $0 <jupyterhub|oauth2-proxy|starrocks|cloudbeaver> <version>" >&2
   exit 2
 fi
 
@@ -45,6 +46,9 @@ case "${CHART}" in
     ;;
   starrocks)
     UPSTREAM_REPO="https://starrocks.github.io/starrocks-kubernetes-operator"
+    ;;
+  cloudbeaver)
+    UPSTREAM_REPO="https://avistotelecom.github.io/charts/"
     ;;
   *)
     echo "error: unknown chart '${CHART}'" >&2

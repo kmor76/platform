@@ -63,7 +63,11 @@ type: application
 # LDAP-группам тенанта через PostSync hook и периодический CronJob. SQL
 # генерирует tenant-onboarding-manager в ConfigMap <name>-starrocks-ldap-sync
 # по политике <name>-starrocks-ldap-policy; scripts/sync-starrocks-ldap-users.sh.
-version: 0.10.0
+# 0.11.0 — feature: опциональный CloudBeaver CE (Application <name>-cloudbeaver,
+# чарт cloudbeaver 1.1.8, opt-in common.cloudbeaver.enabled). Публикация через
+# OIDC-gateway на cloudbeaver.<name>-demo.<domain> с общей cookie oauth2-proxy;
+# локальный вход CloudBeaver, один PVC workspace.
+version: 0.11.0
 
 keywords:
   - argocd
@@ -78,6 +82,7 @@ keywords:
   - forward-auth
   - starrocks
   - shared-data
+  - cloudbeaver
 
 maintainers:
   - name: kmor76

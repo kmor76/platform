@@ -22,7 +22,7 @@ JupyterHub, LDAP-группы, S3-бакеты, IAM-группы/policy и Icebe
      `s3://<tenant>-private` и `s3://<tenant>-public`.
 4. `deploy/tenant` разворачивает в namespace JupyterHub (вход через Keycloak
    напрямую), Spark RBAC, OIDC-gateway (`oauth2-proxy`) и (опционально)
-   демо-сервис и Ingress'ы.
+   демо-сервис, CloudBeaver CE и Ingress'ы.
 5. `tenant-onboarding-manager` в Keycloak создаёт/обновляет OIDC-клиент
    тенанта — один на JupyterHub и oauth2-proxy (по аннотациям Namespace,
    см. шаг 1.1).
@@ -57,14 +57,16 @@ LDAP/S3/Iceberg. Поэтому:
    kubectl -n core get pods
    ```
 2. В ArgoCD зарегистрированы репозиторий платформы и публичные Helm-репозитории
-   JupyterHub, oauth2-proxy и (если нужен StarRocks)
-   `https://starrocks.github.io/starrocks-kubernetes-operator`.
+   JupyterHub, oauth2-proxy, `https://starrocks.github.io/starrocks-kubernetes-operator`
+   (если нужен StarRocks) и `https://avistotelecom.github.io/charts/`
+   (если нужен CloudBeaver).
    Для StarRocks также должен быть включён cluster-wide оператор в одном
    экземпляре core (`common.starrocksOperator.enabled: true`).
 3. В namespace тенанта есть `imagePullSecret`, если образы приватные. Имя
    задаётся в `common.imagePullSecret` (обычно `regcred`).
-4. Для публикации JupyterHub/demo снаружи установлен `ingress-nginx` и задан
-   `common.domain` (или `common.hosts.jupyterHost` / `demoHost`).
+4. Для публикации JupyterHub/demo/CloudBeaver снаружи установлен
+   `ingress-nginx` и задан `common.domain` (или `common.hosts.jupyterHost` /
+   `demoHost` / `cloudbeaverHost`).
 5. Keycloak в core опубликован (`common.keycloak.ingress.enabled: true`) и
    доступен администратор realm для создания OIDC-клиента.
 
@@ -126,6 +128,10 @@ common:
       repository: mendhak/http-https-echo
       tag: "43"
 
+  # CloudBeaver CE за forward-auth (опционально; требует ingress+gateway).
+  cloudbeaver:
+    enabled: true
+
   jupyterhub:
     # Обязателен: иначе чарт генерирует новый токен при каждом рендере.
     # Сгенерируйте: openssl rand -hex 32
@@ -186,6 +192,22 @@ deploy/tenant/scripts/sync-starrocks-ldap-users.sh <tenant>
 ```
 
 Подробности и проверка — `deploy/tenant/README.md`, раздел «StarRocks».
+
+### CloudBeaver (опционально)
+
+По умолчанию выключен. Чтобы включить, добавьте в `live/<tenant>/values.local.yaml`:
+
+```yaml
+common:
+  cloudbeaver:
+    enabled: true
+```
+
+Нужны `common.ingress.enabled: true` и `common.gateway.enabled: true`.
+CloudBeaver CE публикуется за forward-auth на
+`http://cloudbeaver.<tenant>-demo.<common.domain>:<httpPort>/`; вход внутри
+CloudBeaver локальный. Подробности — `deploy/tenant/README.md`, раздел
+«CloudBeaver».
 
 Проверка без кластера:
 
@@ -290,6 +312,7 @@ helm template <tenant> deploy/tenant \
 - `Application <tenant>-oauth2-proxy` при `common.gateway.enabled: true`;
 - демо-сервис `<tenant>-gateway-demo` и его Ingress при
   `common.demo.enabled` + `common.gateway.enabled`;
+- `Application <tenant>-cloudbeaver` при `common.cloudbeaver.enabled: true`;
 - `ServiceAccount <tenant>-spark`, `Role`/`RoleBinding`
   `<tenant>-spark-driver`;
 - `Ingress <tenant>-jupyterhub` при `common.ingress.enabled: true`.
@@ -555,6 +578,9 @@ OPA в APISIX проверяет JWT Keycloak и группы:
    # при common.starrocks.enabled:
    argocd app get <tenant>-starrocks
    kubectl -n <tenant> get starrockscluster,pods,pvc | grep starrocks
+   # при common.cloudbeaver.enabled:
+   argocd app get <tenant>-cloudbeaver
+   kubectl -n <tenant> get deploy,svc,pvc,ingress | grep cloudbeaver
    ```
 
 3. Вход в JupyterHub через Keycloak пользователем из LDAP-группы тенанта
@@ -563,6 +589,10 @@ OPA в APISIX проверяет JWT Keycloak и группы:
 
 4. Demo: без сессии редиректит на Keycloak, после входа показывает заголовки
    `X-Auth-Request-*` (`User`, `Preferred-Username`, `Email`, `Groups`).
+
+5. CloudBeaver (при включении): без сессии редиректит на Keycloak, после входа
+   открывается локальный логин CloudBeaver по адресу
+   `http://cloudbeaver.<tenant>-demo.<common.domain>:30080/`.
 
 5. Проверка Iceberg/S3 из ноутбука — см. примеры в
    `images/singleuser-pyspark-iceberg/examples/`.

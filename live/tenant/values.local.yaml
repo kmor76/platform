@@ -56,6 +56,9 @@ common:
     image:
       repository: mendhak/http-https-echo
       tag: "43"
+  # CloudBeaver CE за OIDC-gateway: cloudbeaver.tenant-demo.89.169.137.103.nip.io.
+  cloudbeaver:
+    enabled: true
   jupyterhub:
     proxySecretToken: 6177696a5739af550ca3574ede3682e6a60e7e3e20c58fc7e8f4065a8fff36d7
     oauth:

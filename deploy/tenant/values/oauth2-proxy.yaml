@@ -299,6 +299,13 @@ extraArgs:
   # портом (http://<host>:30080/...), а при allowedPort="" валидатор
   # oauth2-proxy принимает только адреса без порта и отверг бы такой rd.
   - "--whitelist-domain=.{{ include "tenant.demoHost" . }}:*"
+  {{- if .Values.common.cloudbeaver.enabled }}
+  # LOCAL: CloudBeaver публикуется на поддомене demo-хоста; общая cookie на
+  # .<demoHost> нужна, чтобы после OIDC-callback на demo-хосте браузер
+  # отправлял сессию и на cloudbeaver.<demoHost>. Whitelist выше уже разрешает
+  # поддомены demo-хоста.
+  - "--cookie-domain=.{{ include "tenant.demoHost" . }}"
+  {{- end }}
   # Ограничение по группам realm (claim groups из LDAP). Пусто — пускаем всех
   # аутентифицированных пользователей realm.
   {{- range .Values.common.oidc.allowedGroups }}

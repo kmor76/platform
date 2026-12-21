@@ -2,8 +2,9 @@
 
 Umbrella-чарт (app-of-apps) для **ArgoCD**: разворачивает в namespace тенанта
 **JupyterHub** (интерактивные ноутбуки), **OIDC-gateway** (`oauth2-proxy`)
-для демо-сервиса и будущих tenant-приложений и опционально **StarRocks**
-(SQL-движок по Iceberg/данным тенанта).
+для демо-сервиса и будущих tenant-приложений, опционально **StarRocks**
+(SQL-движок по Iceberg/данным тенанта) и опционально **CloudBeaver CE**
+(веб-SQL-клиент за forward-auth).
 
 JupyterHub ходит в Keycloak (core) **напрямую** через
 `GenericOAuthenticator` — oauth2-proxy его не проксирует. oauth2-proxy
@@ -27,6 +28,7 @@ default `values.yaml` этих чартов. В общем `values.yaml` ост�
 | `jupyterhub` | `https://hub.jupyter.org/helm-chart` (chart `jupyterhub`) | `4.3.5` | `values/jupyterhub.yaml` | `templates/jupyterhub-app.yaml` |
 | `oauth2-proxy` | `https://oauth2-proxy.github.io/manifests` (chart `oauth2-proxy`) | `10.7.4` | `values/oauth2-proxy.yaml` | `templates/oauth2-proxy-app.yaml` |
 | `starrocks` | `https://starrocks.github.io/starrocks-kubernetes-operator` (chart `starrocks`) | `1.11.8` | `values/starrocks.yaml` | `templates/starrocks-app.yaml` |
+| `cloudbeaver` | `https://avistotelecom.github.io/charts/` (chart `cloudbeaver`) | `1.1.8` | `values/cloudbeaver.yaml` | `templates/cloudbeaver-app.yaml` |
 
 Что рендерит чарт:
 
@@ -39,6 +41,9 @@ default `values.yaml` этих чартов. В общем `values.yaml` ост�
 - `Application <name>-starrocks` (sync-wave 3, при
   `common.starrocks.enabled: true`) — `StarRocksCluster` в namespace тенанта;
   оператор StarRocks и CRD ставит core (`<core>-starrocks-operator`);
+- `Application <name>-cloudbeaver` (sync-wave 3, при
+  `common.cloudbeaver.enabled: true`) — CloudBeaver CE, namespace тенанта;
+  публикуется через oauth2-proxy на `cloudbeaver.<name>-demo.<domain>`;
 - `Secret <name>-starrocks-s3` (при `common.starrocks.mode: shared-data`) —
   параметры S3 SeaweedFS для `scripts/init-starrocks-shared-data.sh`;
 - `ServiceAccount <name>-spark`, `Role`/`RoleBinding` `<name>-spark-driver` —
@@ -50,6 +55,10 @@ default `values.yaml` этих чартов. В общем `values.yaml` ост�
 > StarRocks — opt-in: по умолчанию `common.starrocks.enabled: false`.
 > Поддерживаются режимы `shared-nothing` (FE+BE) и `shared-data` (FE+CN +
 > S3 SeaweedFS). Подробности — раздел «StarRocks» ниже.
+>
+> CloudBeaver — opt-in: по умолчанию `common.cloudbeaver.enabled: false`.
+> Community Edition, вход внутри приложения локальный, снаружи закрыт
+> forward-auth oauth2-proxy. Подробности — раздел «CloudBeaver» ниже.
 
 ## Структура
 
@@ -59,6 +68,7 @@ deploy/tenant/
   values/jupyterhub.yaml         # копия default values.yaml чарта jupyterhub 4.3.5
   values/oauth2-proxy.yaml       # копия default values.yaml чарта oauth2-proxy 10.7.4
   values/starrocks.yaml          # копия default values.yaml чарта starrocks 1.11.8
+  values/cloudbeaver.yaml        # копия default values.yaml чарта cloudbeaver 1.1.8
   values.example.yaml            # шаблон оверлея инстанса (см. live/)
   scripts/
     sync-child-values.sh         # сверка values/<chart>.yaml с upstream
@@ -71,6 +81,7 @@ deploy/tenant/
     jupyterhub-app.yaml          # Application: источник/версия/releaseName/syncPolicy
     oauth2-proxy-app.yaml        # Application OIDC-gateway тенанта
     starrocks-app.yaml           # Application StarRocks-кластера тенанта
+    cloudbeaver-app.yaml         # Application CloudBeaver CE тенанта
     starrocks-shared-data.yaml   # Secret S3 для StarRocks shared-data
     starrocks-root-password.yaml # Secret root-пароля StarRocks
     starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов и CronJob'а
@@ -109,6 +120,7 @@ deploy/tenant/
 | `common.gateway.enabled` | Application `<name>-oauth2-proxy` и Ingress демо-сервиса |
 | `common.gateway.cookieSecret` | `--cookie-secret` oauth2-proxy |
 | `common.demo.enabled` / `image.*` | демо-сервис `<name>-gateway-demo` |
+| `common.cloudbeaver.enabled` | включить Application `<name>-cloudbeaver` (opt-in) |
 | `common.starrocks.enabled` | включить Application `<name>-starrocks` (opt-in) |
 | `common.starrocks.mode` | `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3) |
 | `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path/ключи S3 для shared-data |
@@ -145,8 +157,8 @@ deploy/tenant/
 |---|---|
 | Namespace | `<name>` |
 | AppProject | `<name>` |
-| Application | `<name>-jupyterhub`, `<name>-oauth2-proxy`, `<name>-starrocks` |
-| Helm release | `<name>-jupyterhub`, `<name>-oauth2-proxy`, `<name>-starrocks` |
+| Application | `<name>-jupyterhub`, `<name>-oauth2-proxy`, `<name>-starrocks`, `<name>-cloudbeaver` |
+| Helm release | `<name>-jupyterhub`, `<name>-oauth2-proxy`, `<name>-starrocks`, `<name>-cloudbeaver` |
 | Hub Deployment/Service | `<name>-jupyterhub-hub` |
 | Proxy Service | `<name>-jupyterhub-proxy-public` |
 | user-scheduler ClusterRole/CRB | `<name>-jupyterhub-user-scheduler` |
@@ -154,9 +166,11 @@ deploy/tenant/
 | Spark Role/RoleBinding | `<name>-spark-driver` |
 | OIDC-gateway | `<name>-oauth2-proxy` |
 | StarRocks cluster | `<name>-starrocks` (FE `<name>-starrocks-fe-0`, BE/CN `<name>-starrocks-{be,cn}-0`) |
+| CloudBeaver Deployment/Service/PVC/Ingress | `<name>-cloudbeaver` |
 | Демо-сервис | `<name>-gateway-demo` |
 | Публичный хост JupyterHub | `<name>-jupyter.<common.domain>` |
 | Публичный хост demo/gateway | `<name>-demo.<common.domain>` |
+| Публичный хост CloudBeaver | `cloudbeaver.<name>-demo.<common.domain>` |
 | Внутренний DNS | `<name>-jupyterhub-proxy-public.<name>.svc.cluster.local` |
 
 Важно: в `values/jupyterhub.yaml` `fullnameOverride` теперь равен
@@ -408,16 +422,74 @@ kubectl -n <name> exec -it <name>-starrocks-fe-0 -- \
 Пример работы с StarRocks из ноутбука (CREATE TABLE / INSERT / SELECT) —
 `images/singleuser-pyspark-iceberg/examples/starrocks-crud.ipynb`.
 
+## CloudBeaver
+
+CloudBeaver — веб-SQL-клиент (Community Edition, образ
+`dbeaver/cloudbeaver`). Разворачивается опционально
+(`common.cloudbeaver.enabled: true`, по умолчанию `false`), один PVC
+`<name>-cloudbeaver` (5Gi) с H2-базой и workspace в
+`/opt/cloudbeaver/workspace`.
+
+### Включение
+
+```yaml
+common:
+  cloudbeaver:
+    enabled: true
+```
+
+Для публикации нужны одновременно `common.ingress.enabled: true` и
+`common.gateway.enabled: true`. Без них CloudBeaver разворачивается только как
+ClusterIP без Ingress.
+
+Публичный адрес по умолчанию:
+
+```
+http://cloudbeaver.<name>-demo.<common.domain>:<ingress.httpPort>/
+```
+
+Хост вычисляется helper'ом `tenant.cloudbeaverHost` как поддомен demo-хоста
+(override — `common.hosts.cloudbeaverHost`, он тоже должен быть поддоменом
+demo-хоста). Поддомен нужен, чтобы браузер отправлял общую cookie
+`oauth2-proxy` (`--cookie-domain=.<name>-demo.<domain>`) и на demo-хост (где
+происходит OIDC-callback), и на CloudBeaver.
+
+### Аутентификация и ограничения
+
+- Доступ снаружи закрыт forward-auth'ом существующего `oauth2-proxy` тенанта
+  (те же `common.oidc.allowedGroups`, что и у demo).
+- Внутри CloudBeaver CE вход **локальный**: Community Edition не поддерживает
+  OIDC/Keycloak, а reverse-proxy header auth не включён (требует отдельной
+  защиты от подмены заголовков и настройки `.cloudbeaver.runtime.conf`).
+- `values/cloudbeaver.yaml` задаёт `CB_SERVER_URL` и
+  `CLOUDBEAVER_FORCE_HTTPS=false` для HTTP-стенда без TLS, а также
+  forward-auth-аннотации и таймауты ingress под WebSocket `/api/ws`.
+- Пользователи, подключения и сохранённые credentials живут в PVC
+  `<name>-cloudbeaver`. При удалении namespace/PVC данные теряются.
+- Первый вход выполняется учётной записью администратора CloudBeaver; пароль
+  администратора нужно сменить сразу после установки.
+
+Проверка:
+
+```bash
+kubectl -n <name> get deploy,svc,pvc,ingress | grep cloudbeaver
+kubectl -n <name> logs deploy/<name>-cloudbeaver --tail=50
+curl -sI http://cloudbeaver.<name>-demo.<common.domain>:30080/
+# без сессии — редирект на Keycloak; после входа —
+# редирект обратно на cloudbeaver.<name>-demo.<domain>
+```
+
 ## Предпосылки
 
 1. **ArgoCD** установлен в кластере.
 2. В ArgoCD зарегистрированы публичные helm-репозитории JupyterHub,
-   oauth2-proxy и StarRocks (для ArgoCD CLI в Docker — см.
+   oauth2-proxy, StarRocks и CloudBeaver (для ArgoCD CLI в Docker — см.
    `deploy/core/DEPLOYMENT.md`):
    ```bash
    argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
    argocd repo add https://oauth2-proxy.github.io/manifests --type helm --name oauth2-proxy
    argocd repo add https://starrocks.github.io/starrocks-kubernetes-operator --type helm --name starrocks
+   argocd repo add https://avistotelecom.github.io/charts/ --type helm --name cloudbeaver
    ```
 3. **core развёрнут**: Keycloak доступен как issuer, а в realm `platform`
    создан OIDC-клиент тенанта (см. `scripts/keycloak-ensure-tenant-client.sh`).
@@ -441,8 +513,9 @@ kubectl -n <name> exec -it <name>-starrocks-fe-0 -- \
    > (`kubectl -n <name> delete pod -l component=image-puller`), ArgoCD сам
    > повторит hook.
 
-5. Для публикации JupyterHub/demo снаружи — установленный `ingress-nginx` и
-   `common.domain` (или `common.hosts.jupyterHost` / `demoHost`).
+5. Для публикации JupyterHub/demo/CloudBeaver снаружи — установленный
+   `ingress-nginx` и `common.domain` (или `common.hosts.jupyterHost` /
+   `demoHost` / `cloudbeaverHost`).
 6. Для StarRocks — cluster-wide оператор StarRocks в core
    (`common.starrocksOperator.enabled: true` в одном экземпляре core).
 
@@ -453,15 +526,15 @@ kubectl -n <name> exec -it <name>-starrocks-fe-0 -- \
 cp deploy/tenant/values.example.yaml live/tenant/values.local.yaml
 $EDITOR live/tenant/values.local.yaml  # common.name/domain/platformCore,
                                       # oidc.clientSecret, gateway.cookieSecret,
-                                      # proxySecretToken
+                                      # proxySecretToken, common.cloudbeaver.enabled
 
 # 2. Проверка
 helm lint deploy/tenant
 helm template deploy/tenant -f live/tenant/values.local.yaml
 
 # 3. Применить (создаст Namespace, AppProject, Application'ы jupyterhub,
-#    oauth2-proxy, starrocks при common.starrocks.enabled, демо-сервис при
-#    включённых common.demo/gateway)
+#    oauth2-proxy, starrocks при common.starrocks.enabled, cloudbeaver при
+#    common.cloudbeaver.enabled, демо-сервис при включённых common.demo/gateway)
 helm template deploy/tenant -f live/tenant/values.local.yaml | kubectl apply -f -
 ```
 
@@ -470,6 +543,7 @@ helm template deploy/tenant -f live/tenant/values.local.yaml | kubectl apply -f 
 ```
 http://<name>-jupyter.<common.domain>:30080/
 http://<name>-demo.<common.domain>:30080/      # demo за forward-auth
+http://cloudbeaver.<name>-demo.<common.domain>:30080/  # CloudBeaver за forward-auth
 ```
 
 Порт `30080` — NodePort 80 существующего ingress-nginx (в других кластерах
@@ -489,6 +563,8 @@ kubectl -n <name> get svc <name>-oauth2-proxy <name>-gateway-demo
 kubectl -n <name> get ingress <name>-oauth2-proxy <name>-gateway-demo
 # при common.starrocks.enabled:
 kubectl -n <name> get starrockscluster,pods,svc,pvc | grep starrocks
+# при common.cloudbeaver.enabled:
+kubectl -n <name> get deploy,svc,pvc,ingress | grep cloudbeaver
 argocd app list | grep <name>
 ```
 
@@ -500,6 +576,9 @@ curl -I http://<name>-jupyter.<common.domain>:30080/
 
 # demo: без сессии — 302 на Keycloak
 curl -si http://<name>-demo.<common.domain>:30080/ | head -5
+
+# CloudBeaver (при common.cloudbeaver.enabled): без сессии — 302 на Keycloak
+curl -si http://cloudbeaver.<name>-demo.<common.domain>:30080/ | head -5
 ```
 
 Полный сценарий входа (cookie oauth2-proxy и заголовки `X-Auth-Request-*`)
@@ -578,8 +657,11 @@ deploy/tenant/scripts/gen-cookie-secret.sh
 - **auth-url — внутренний Service.** `auth-url` указывает на
   `<name>-oauth2-proxy.<name>.svc.cluster.local` (порт 80 на IP ноды не
   слушается), `auth-signin` — публичный адрес с `ingress.httpPort`.
-- **Cookie привязана к хосту demo.** Будущие сервисы на других хостах
-  потребуют общего cookie-domain (или публикации на том же хосте).
+- **Cookie привязана к demo-хосту.** Сервисы за gateway публикуются на
+  demo-хосте или его поддоменах (`cloudbeaver.<name>-demo.<domain>`) с общей
+  cookie-domain `.<name>-demo.<domain>`. Для сервиса на другом (sibling) хосте
+  понадобится отдельный auth-proxy или cookie-domain на общий родительский
+  домен.
 
 ## Несколько экземпляров
 
@@ -629,6 +711,8 @@ ArgoCD сам применяет чарт из git и синкает дочер�
 argocd repo add https://hub.jupyter.org/helm-chart --type helm --name jupyterhub
 # публичный helm-репозиторий StarRocks (нужен при common.starrocks.enabled)
 argocd repo add https://starrocks.github.io/starrocks-kubernetes-operator --type helm --name starrocks
+# публичный helm-репозиторий CloudBeaver (нужен при common.cloudbeaver.enabled)
+argocd repo add https://avistotelecom.github.io/charts/ --type helm --name cloudbeaver
 # git-репозиторий, где лежит umbrella (публичный — креды не нужны)
 argocd repo add https://github.com/kmor76/platform.git --name platform
 ```
@@ -701,6 +785,19 @@ argocd app list | grep -E 'tenant|jupyter'
    ```
    Перенесите значимые изменения, сохранив пометки `LOCAL:`.
 3. `helm lint` + `helm template` (оба режима) → коммит → sync.
+
+## Обновление версии CloudBeaver
+
+1. Поднимите `targetRevision` в `templates/cloudbeaver-app.yaml`.
+2. Сверьте `values/cloudbeaver.yaml` с upstream:
+   ```bash
+   deploy/tenant/scripts/sync-child-values.sh cloudbeaver <version>
+   ```
+   Перенесите значимые изменения, сохранив пометки `LOCAL:`, и при
+   необходимости обновите `image.tag`.
+3. Проверьте, что в upstream `values.yaml` не появилось Helm-выражений `{{`
+   в комментариях/значениях (файл рендерится через `tpl`).
+4. `helm lint` + `helm template` → коммит → sync.
 
 ## Переход на 0.5.0 (multi-instance)
 
@@ -858,6 +955,15 @@ kubectl -n argocd delete appproject <name>
 - **`common.gateway.cookieSecret` невалиден** — oauth2-proxy принимает только
   16/24/32 байта (base64url без padding). Используйте
   `deploy/tenant/scripts/gen-cookie-secret.sh`, а не `openssl rand -base64 32`.
+- **CloudBeaver показывает логин по кругу / не пускает после Keycloak** —
+  проверьте, что хост CloudBeaver является поддоменом demo-хоста
+  (`cloudbeaver.<name>-demo.<domain>`), в `oauth2-proxy` есть
+  `--cookie-domain=.<name>-demo.<domain>`, а `auth-signin` указывает на demo-хост
+  с `rd=http://cloudbeaver.<name>-demo.<domain>:<httpPort>$escaped_request_uri`.
+- **CloudBeaver: WebSocket не подключается / запросы обрываются** —
+  проверьте аннотации Ingress (`proxy-read-timeout`/`proxy-send-timeout`,
+  `proxy-buffer-size`) и что ingress-nginx пропускает `Upgrade` до Service
+  `<name>-cloudbeaver:8978`.
 
 ## Как добавить ещё один Helm-чарт в umbrella
 

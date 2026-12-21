@@ -28,6 +28,7 @@ common:
   hosts: {}
     # jupyterHost: tenant-jupyter.example.com
     # demoHost: tenant-demo.example.com
+    # cloudbeaverHost: cloudbeaver.tenant-demo.example.com
   # Публикация JupyterHub через ingress-nginx. Требует common.domain
   # (или common.hosts.jupyterHost).
   ingress:
@@ -63,6 +64,12 @@ common:
     image:
       repository: mendhak/http-https-echo
       tag: "43"
+
+  # CloudBeaver CE (веб-SQL-клиент, opt-in). Публикуется через gateway на
+  # поддомене demo-хоста cloudbeaver.<name>-demo.<domain>; вход локальный.
+  # Требует common.ingress.enabled + common.gateway.enabled.
+  cloudbeaver:
+    enabled: true
 
   # StarRocks (opt-in). Требует cluster-wide оператор StarRocks в core
   # (включается в одном экземпляре core: common.starrocksOperator.enabled).
@@ -150,3 +157,8 @@ starrocks:
     #   annotations: {}
     # starrocksFESpec:
     #   replicas: 2
+
+# Доп. значения чарта cloudbeaver (накладываются поверх values/cloudbeaver.yaml).
+# Постоянные настройки — в values/cloudbeaver.yaml; здесь — разовые правки.
+cloudbeaver:
+  values: {}
