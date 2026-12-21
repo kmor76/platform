@@ -231,8 +231,18 @@ common:
         # Проверяемый audience токена (должен совпадать с audience mapper
         # клиента Iceberg в Keycloak).
         audience: iceberg
-        # clientId (azp), которому должен принадлежать токен.
+        # clientId (azp), которому должен принадлежать токен (публичный
+        # клиент iceberg для Spark/ноутбуков и ручных проверок).
         clientId: iceberg
+        # Дополнительные явные azp-клиенты (например, сервисные клиенты
+        # StarRocks, если их имена не попадают под clientIdPatterns).
+        additionalClientIds: []
+        # Регулярные выражения для azp сервисных клиентов, создаваемых
+        # динамически при онбординге тенантов. По умолчанию разрешены
+        # per-tenant клиенты StarRocks вида <tenant>-starrocks: их создаёт
+        # tenant-onboarding-manager в Keycloak с aud=iceberg и claim groups.
+        clientIdPatterns:
+          - "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?-starrocks$"
         # TTL кэша JWKS в OPA, секунды.
         jwksCacheSeconds: 300
 
@@ -258,7 +268,7 @@ common:
     schedule: "* * * * *"
     image:
       repository: ghcr.io/kmor76/tenant-onboarding-manager
-      tag: "0.3.1"
+      tag: "0.4.0"
       pullPolicy: IfNotPresent
     # Селектор namespace'ов тенантов.
     labelSelector: "tenant.platform/tenant=true"

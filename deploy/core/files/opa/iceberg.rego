@@ -12,7 +12,8 @@
 # Аутентификация:
 #   * bearer-токен берётся из Authorization: Bearer <jwt>;
 #   * подпись проверяется через io.jwt.decode_verify по JWKS Keycloak;
-#   * проверяются issuer, audience и clientId (azp);
+#   * проверяются issuer, audience и azp: clientId, additionalClientIds
+#     или один из clientIdPatterns (per-tenant сервисные клиенты StarRocks);
 #   * JWKS кэшируется в OPA на common.apisix.opa.auth.jwksCacheSeconds.
 #
 # Авторизация:
@@ -63,6 +64,8 @@ issuer := {{ $issuer | toJson }}
 jwks_url := {{ $jwksUrl | toJson }}
 audience := {{ $auth.audience | toJson }}
 client_id := {{ $auth.clientId | toJson }}
+additional_client_ids := {{ $auth.additionalClientIds | default list | toJson }}
+client_id_patterns := {{ $auth.clientIdPatterns | default list | toJson }}
 jwks_cache_seconds := {{ $auth.jwksCacheSeconds | int }}
 
 # --- Методы и пути ----------------------------------------------------------
@@ -132,9 +135,26 @@ verified_claims := claims if {
 
 default token_valid := false
 
+client_azp_allowed(azp) if {
+    is_string(azp)
+    azp == client_id
+}
+
+client_azp_allowed(azp) if {
+    is_string(azp)
+    azp in additional_client_ids
+}
+
+client_azp_allowed(azp) if {
+    is_string(azp)
+    some pattern in client_id_patterns
+    is_string(pattern)
+    regex.match(pattern, azp)
+}
+
 token_valid if {
     verified_claims.iss == issuer
-    verified_claims.azp == client_id
+    client_azp_allowed(verified_claims.azp)
 }
 
 # Keycloak обычно отдаёт groups массивом, но допускаем и строку.

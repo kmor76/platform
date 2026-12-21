@@ -50,6 +50,16 @@ STARROCKS_LDAP_SYNC_NAME = "tenant.platform/starrocks-ldap-sync-name"
 DEFAULT_STARROCKS_LDAP_POLICY_SUFFIX = "starrocks-ldap-policy"
 DEFAULT_STARROCKS_LDAP_SYNC_SUFFIX = "starrocks-ldap-sync"
 
+# Контракт с tenant-чартом для сервисного клиента StarRocks -> Iceberg REST:
+#   tenant.platform/starrocks-iceberg-enabled    — "true"/"false";
+#   tenant.platform/starrocks-iceberg-client-id  — clientId в Keycloak;
+#   tenant.platform/starrocks-iceberg-secret-name — Secret с client-secret;
+#   tenant.platform/starrocks-iceberg-groups     — группы через запятую.
+STARROCKS_ICEBERG_ENABLED = "tenant.platform/starrocks-iceberg-enabled"
+STARROCKS_ICEBERG_CLIENT_ID = "tenant.platform/starrocks-iceberg-client-id"
+STARROCKS_ICEBERG_SECRET_NAME = "tenant.platform/starrocks-iceberg-secret-name"
+STARROCKS_ICEBERG_GROUPS = "tenant.platform/starrocks-iceberg-groups"
+
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
@@ -151,6 +161,10 @@ class Onboarder:
                     "starrocks-ldap",
                     lambda: self._ensure_starrocks_ldap(name, annotations),
                 ),
+                (
+                    "starrocks-iceberg",
+                    lambda: self._ensure_starrocks_iceberg(name, annotations),
+                ),
             ):
                 try:
                     step_status = action()
@@ -211,6 +225,10 @@ class Onboarder:
             (
                 "starrocks-ldap",
                 lambda: self._ensure_starrocks_ldap(name, annotations),
+            ),
+            (
+                "starrocks-iceberg",
+                lambda: self._ensure_starrocks_iceberg(name, annotations),
             ),
         ]
 
@@ -352,6 +370,51 @@ class Onboarder:
             name,
             len(desired),
             len(sql.encode("utf-8")),
+        )
+        return "ready"
+
+    def _ensure_starrocks_iceberg(
+        self, name: str, annotations: dict[str, str]
+    ) -> str:
+        enabled = (
+            str(annotations.get(STARROCKS_ICEBERG_ENABLED, "")).strip().lower()
+            in TRUE_VALUES
+        )
+        if not enabled:
+            log.info("tenant=%s step=starrocks-iceberg disabled", name)
+            return "disabled"
+
+        if self._keycloak is None:
+            raise RuntimeError("KEYCLOAK_URL is not configured")
+
+        client_id = (
+            annotations.get(STARROCKS_ICEBERG_CLIENT_ID) or f"{name}-starrocks"
+        ).strip()
+        secret_name = (
+            annotations.get(STARROCKS_ICEBERG_SECRET_NAME)
+            or f"{name}-starrocks-iceberg"
+        ).strip()
+        raw_groups = annotations.get(STARROCKS_ICEBERG_GROUPS) or ""
+        groups = [
+            item for item in re.split(r"[\s,]+", raw_groups.strip()) if item
+        ]
+        if not groups:
+            raise RuntimeError(f"{STARROCKS_ICEBERG_GROUPS} is empty")
+
+        secret = self._k8s.get_secret(name, secret_name, "client-secret").strip()
+        if not secret:
+            raise RuntimeError(f"secret {name}/{secret_name} has empty client-secret")
+
+        self._keycloak.ensure_service_client(
+            client_id=client_id,
+            secret=secret,
+            audience=self._config.iceberg_oauth_audience,
+            groups=groups,
+        )
+        log.info(
+            "tenant=%s step=starrocks-iceberg ready (client=%s)",
+            name,
+            client_id,
         )
         return "ready"
 

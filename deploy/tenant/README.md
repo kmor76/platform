@@ -125,6 +125,9 @@ deploy/tenant/
 | `common.starrocks.enabled` | включить Application `<name>-starrocks` (opt-in) |
 | `common.starrocks.mode` | `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3) |
 | `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path/ключи S3 для shared-data |
+| `common.starrocks.iceberg.enabled` | создать сервисного клиента Keycloak и external catalog Iceberg REST в StarRocks |
+| `common.starrocks.iceberg.clientSecret` | секрет сервисного клиента Keycloak (`<name>-starrocks`) |
+| `common.starrocks.iceberg.groups` | группы claim `groups` сервисного клиента (по умолчанию `[<name>-member]`) |
 | `common.starrocks.ldap.enabled` | включить LDAP-аутентификацию StarRocks и синхронизацию пользователей/грантов |
 | `common.starrocks.ldap.serverHost` / `serverPort` / `baseDn` / `bindDnPattern` | параметры LDAP (host вычисляется из `platformCore`, DN-паттерн — из `baseDn`) |
 | `common.starrocks.ldap.roleGrants` | гранты StarRocks для ролей `admin`/`member`/`consumer` из LDAP-групп |
@@ -318,7 +321,10 @@ common:
 - `<name>-starrocks-init-shared-data` (wave 6, только `shared-data`) — ждёт FE,
   идемпотентно создаёт `starrocks_shared` и делает его DEFAULT;
 - `<name>-starrocks-ldap-sync` (wave 7, при `common.starrocks.ldap.enabled`) —
-  применяет `sync.sql` из ConfigMap `<name>-starrocks-ldap-sync`.
+  применяет `sync.sql` из ConfigMap `<name>-starrocks-ldap-sync`;
+- `<name>-starrocks-init-iceberg-catalog` (wave 8, при
+  `common.starrocks.iceberg.enabled`) — создаёт/обновляет external catalog
+  `lakehouse` (Iceberg REST catalog core через APISIX/OPA).
 
 Скрипты остаются ручным fallback'ом (например, для смены уже
 установленного пароля или если hooks отключены/не выполнялись):
@@ -470,8 +476,60 @@ sslMode=REQUIRED
 `ssl_force_secure_transport` не включается — хуки и root-подключения без SSL
 продолжают работать.
 
-Создание Iceberg external catalog (`CREATE EXTERNAL CATALOG ...`) —
-отдельный шаг, в чарт не входит.
+### Iceberg REST catalog core
+
+При `common.starrocks.iceberg.enabled: true` tenant-чарт автоматизирует
+доступ к Iceberg-таблицам Spark через REST-каталог `core`:
+
+```yaml
+common:
+  starrocks:
+    iceberg:
+      enabled: true
+      catalogName: lakehouse
+      clientId: ""              # пусто -> <name>-starrocks
+      clientSecret: <openssl rand -hex 32>
+      groups:
+        - <name>-member         # RW; для read-only — <name>-consumer
+      # s3.* пусто -> берутся из sharedData.s3 (mode=shared-data)
+```
+
+Что создаётся:
+
+- Secret `<name>-starrocks-iceberg` (`client-id`, `client-secret`,
+  `s3-endpoint`, `s3-region`, `s3-access-key`, `s3-secret-key`,
+  `s3-enable-ssl`);
+- аннотации Namespace `tenant.platform/starrocks-iceberg-*` — по ним
+  `tenant-onboarding-manager` в core идемпотентно создаёт/обновляет
+  confidential-клиента Keycloak `<name>-starrocks` с `serviceAccountsEnabled`,
+  `aud=iceberg` и hardcoded claim `groups`;
+- PostSync hook `<name>-starrocks-init-iceberg-catalog` (wave 8), который
+  получает OAuth2-токен через `client_credentials` и выполняет
+  `CREATE EXTERNAL CATALOG lakehouse ...` / `ALTER CATALOG ... SET PROPERTIES`.
+
+Пример запроса из StarRocks (имена с дефисом квотируйте):
+
+```sql
+SHOW CATALOGS;
+SET CATALOG lakehouse;
+SHOW DATABASES;
+SELECT * FROM lakehouse.`<name>-public`.orders LIMIT 10;
+```
+
+Особенности:
+
+- `catalog.access.control=allowall` не включается: доступ пользователей
+  внутри тенанта разграничивают роли StarRocks (`roleGrants`), а OPA проверяет
+  группы сервисного клиента;
+- Spark-таблицы должны лежать в бакетах тенанта (`<name>-private` /
+  `<name>-public`, явный `LOCATION` в `CREATE TABLE`); текущий `JdbcCatalog`
+  без `LOCATION` кладёт таблицы в общий `s3://lakehouse/warehouse`, куда у
+  тенантного S3-ключа нет доступа;
+- `vended-credentials-enabled=false`: S3-креды передаются в StarRocks
+  явно; `include-credentials` у метастора включать нельзя;
+- OPA запрещает `rename` и `transactions/commit` — чтение таблиц Spark
+  работает, запись/DDL из StarRocks проверяйте отдельно.
+
 Пример работы с StarRocks из ноутбука (CREATE TABLE / INSERT / SELECT) —
 `images/singleuser-pyspark-iceberg/examples/starrocks-crud.ipynb`.
 

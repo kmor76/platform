@@ -170,6 +170,34 @@ common:
       keystoreBase64: ""
       keystorePassword: ""
       keyPassword: ""
+    # Доступ к Iceberg REST-каталогу core (APISIX + OPA + Keycloak).
+    # Создаёт external catalog `lakehouse` и сервисного клиента Keycloak
+    # `<name>-starrocks` (через tenant-onboarding-manager в core).
+    iceberg:
+      enabled: false
+      # Имя external catalog в StarRocks.
+      catalogName: lakehouse
+      # clientId сервисного клиента Keycloak. Пусто -> <name>-starrocks.
+      clientId: ""
+      # Секрет клиента (openssl rand -hex 32); реальное значение — в
+      # live/<cluster>/<name>/values.local.yaml.
+      clientSecret: CHANGE_ME
+      # Группы тенанта, которые попадут в JWT сервисного клиента:
+      #   [<name>-member]  — RW в <name>-private и <name>-public;
+      #   [<name>-consumer] — только read <name>-public.
+      # Пусто -> [<name>-member].
+      groups: []
+      # REST endpoint APISIX. Пусто ->
+      # http://<platformCore>-apisix-gateway.<platformCore>.svc.cluster.local
+      restUri: ""
+      # S3-креды для чтения Iceberg-файлов. Пусто -> берутся из
+      # common.starrocks.sharedData.s3 (для mode=shared-data); для
+      # shared-nothing задайте явно (endpoint/region/accessKey/secretKey).
+      s3:
+        endpoint: ""
+        region: ""
+        accessKey: ""
+        secretKey: ""
     # Настройки общего S3-хранилища для mode=shared-data. Бакет/префикс —
     # для внутренних таблиц StarRocks (не для Iceberg); ключи должны давать
     # RW только на выбранный префикс.

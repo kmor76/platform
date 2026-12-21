@@ -555,8 +555,28 @@ OPA в APISIX проверяет JWT Keycloak и группы:
 | `<tenant>-member` | RW | RW |
 | `<tenant>-consumer` | — | R |
 
-Токен выпускает Keycloak-клиент `iceberg`. Пользователь должен быть в
+Токен выпускает Keycloak-клиент `iceberg` (пользовательский) или сервисный
+клиент `<tenant>-starrocks` (создаёт `tenant-onboarding-manager` при
+`common.starrocks.iceberg.enabled: true`). Пользователь должен быть в
 соответствующей LDAP-группе.
+
+Если у тенанта включён StarRocks с Iceberg-каталогом, после синка проверьте:
+
+```bash
+kubectl -n <tenant> get secret <tenant>-starrocks-iceberg
+kubectl -n <tenant> get job <tenant>-starrocks-init-iceberg-catalog
+kubectl -n <tenant> logs job/<tenant>-starrocks-init-iceberg-catalog
+kubectl get ns <tenant> -o jsonpath='{.metadata.annotations.tenant\.platform/onboarding-starrocks-iceberg}'
+```
+
+В StarRocks:
+
+```sql
+SHOW CATALOGS;
+SET CATALOG lakehouse;
+SHOW DATABASES;
+SELECT * FROM lakehouse.`<tenant>-public`.<table> LIMIT 10;
+```
 
 ## Шаг 8. Проверить tenant
 

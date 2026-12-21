@@ -79,6 +79,22 @@ common:
     # <name>-starrocks-root-password; применяется скриптом
     # deploy/tenant/scripts/set-starrocks-root-password.sh <name>.
     rootPassword: tenant
+    # Доступ к Iceberg REST-каталогу core. Требует выпущенного ingress Keycloak
+    # и client-secret (openssl rand -hex 32), который попадёт в
+    # confidential-клиент Keycloak <name>-starrocks.
+    iceberg:
+      enabled: true
+      catalogName: lakehouse
+      clientId: ""              # пусто -> <name>-starrocks
+      clientSecret: REPLACE_WITH_STARROCKS_ICEBERG_CLIENT_SECRET
+      groups:
+        - tenant-member         # замените на <name>-member или <name>-consumer
+      # S3-креды для чтения Iceberg: пусто -> берутся из sharedData.s3.
+      s3:
+        endpoint: ""
+        region: ""
+        accessKey: ""
+        secretKey: ""
     # TLS MySQL-протокола FE (нужен JDBC/CloudBeaver для LDAP mysql_clear_password).
     # keystoreBase64 — base64 JKS-файла, сгенерированного keytool.
     ssl:

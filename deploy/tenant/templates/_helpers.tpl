@@ -254,3 +254,63 @@ uid=${USER},ou=users,<baseDn>. Не попадает в fe.conf, потому ч
 {{- define "argocd.starrocks.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/starrocks.yaml" "app" "starrocks" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Включён ли StarRocks Iceberg REST catalog: оба флага starrocks.enabled и
+starrocks.iceberg.enabled. Возвращает "true" или пустую строку.
+*/}}
+{{- define "tenant.starrocksIcebergEnabled" -}}
+{{- $sr := .Values.common.starrocks | default dict -}}
+{{- $iceberg := $sr.iceberg | default dict -}}
+{{- if and $sr.enabled $iceberg.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+clientId сервисного клиента Keycloak для StarRocks Iceberg.
+Пусто -> <tenant>-starrocks.
+*/}}
+{{- define "tenant.starrocksIcebergClientId" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $iceberg.clientId | default (printf "%s-starrocks" (include "tenant.name" .)) -}}
+{{- end }}
+
+{{/*
+Группы claim groups сервисного клиента StarRocks (через запятую).
+Пусто -> [<tenant>-member].
+*/}}
+{{- define "tenant.starrocksIcebergGroups" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $groups := $iceberg.groups | default list -}}
+{{- if not $groups -}}
+{{- $groups = list (printf "%s-member" (include "tenant.name" .)) -}}
+{{- end -}}
+{{- join "," $groups -}}
+{{- end }}
+
+{{/*
+REST endpoint Iceberg-каталога core (APISIX gateway).
+Пусто -> http://<platformCore>-apisix-gateway.<platformCore>.svc.cluster.local.
+*/}}
+{{- define "tenant.starrocksIcebergRestUri" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $uri := $iceberg.restUri | default "" -}}
+{{- if not $uri -}}
+{{- $core := .Values.common.platformCore | default "" -}}
+{{- if $core -}}
+{{- $uri = printf "http://%s-apisix-gateway.%s.svc.cluster.local" $core $core -}}
+{{- end -}}
+{{- end -}}
+{{- $uri -}}
+{{- end }}
+
+{{/*
+Token endpoint Keycloak для OAuth2 client_credentials StarRocks.
+Собирается из публичного issuer (tenant.oidcIssuer), чтобы iss в токене
+совпадал с ожидаемым в OPA.
+*/}}
+{{- define "tenant.starrocksIcebergTokenUri" -}}
+{{- $issuer := include "tenant.oidcIssuer" . -}}
+{{- if $issuer -}}
+{{- printf "%s/protocol/openid-connect/token" $issuer -}}
+{{- end -}}
+{{- end }}
