@@ -5,6 +5,17 @@
 {{- fail "common.starrocks.sharedData.s3.endpoint (or common.platformCore) is required when common.starrocks.mode=shared-data" }}
 {{- end }}
 {{- end }}
+{{- if .Values.common.starrocks.ssl.enabled }}
+{{- if not .Values.common.starrocks.ssl.keystoreBase64 }}
+{{- fail "common.starrocks.ssl.keystoreBase64 is required when common.starrocks.ssl.enabled=true" }}
+{{- end }}
+{{- if not .Values.common.starrocks.ssl.keystorePassword }}
+{{- fail "common.starrocks.ssl.keystorePassword is required when common.starrocks.ssl.enabled=true" }}
+{{- end }}
+{{- if not .Values.common.starrocks.ssl.keyPassword }}
+{{- fail "common.starrocks.ssl.keyPassword is required when common.starrocks.ssl.enabled=true" }}
+{{- end }}
+{{- end }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

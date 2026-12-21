@@ -28,6 +28,7 @@ common:
   hosts: {}
     # jupyterHost: tenant-jupyter.example.com
     # demoHost: tenant-demo.example.com
+    # cloudbeaverHost: cloudbeaver.tenant-demo.example.com
   # Публикация JupyterHub через ingress-nginx. Требует common.domain
   # (или common.hosts.jupyterHost).
   ingress:
@@ -64,6 +65,12 @@ common:
       repository: mendhak/http-https-echo
       tag: "43"
 
+  # CloudBeaver CE (веб-SQL-клиент, opt-in). Публикуется через gateway на
+  # поддомене demo-хоста cloudbeaver.<name>-demo.<domain>; вход локальный.
+  # Требует common.ingress.enabled + common.gateway.enabled.
+  cloudbeaver:
+    enabled: true
+
   # StarRocks (opt-in). Требует cluster-wide оператор StarRocks в core
   # (включается в одном экземпляре core: common.starrocksOperator.enabled).
   starrocks:
@@ -72,6 +79,13 @@ common:
     # <name>-starrocks-root-password; применяется скриптом
     # deploy/tenant/scripts/set-starrocks-root-password.sh <name>.
     rootPassword: tenant
+    # TLS MySQL-протокола FE (нужен JDBC/CloudBeaver для LDAP mysql_clear_password).
+    # keystoreBase64 — base64 JKS-файла, сгенерированного keytool.
+    ssl:
+      enabled: false
+      keystorePassword: ""
+      keyPassword: ""
+      keystoreBase64: ""
     # shared-nothing — FE+BE (PVC BE); shared-data — FE+CN + S3 SeaweedFS.
     mode: shared-nothing
     # Только для mode=shared-data. Ключи — с RW на <bucket>/<path>/*
@@ -150,3 +164,8 @@ starrocks:
     #   annotations: {}
     # starrocksFESpec:
     #   replicas: 2
+
+# Доп. значения чарта cloudbeaver (накладываются поверх values/cloudbeaver.yaml).
+# Постоянные настройки — в values/cloudbeaver.yaml; здесь — разовые правки.
+cloudbeaver:
+  values: {}

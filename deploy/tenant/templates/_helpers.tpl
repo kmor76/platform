@@ -60,6 +60,21 @@ common.name=tenant2 не пересекается с первым ни имен�
 {{- define "tenant.demoHost" -}}{{ include "tenant.host" (list . "demo") }}{{- end }}
 
 {{/*
+Публичный хост CloudBeaver: поддомен demo-хоста, чтобы браузер отправлял
+общую cookie oauth2-proxy (cookie-domain .<demoHost>) и на demo, и на
+CloudBeaver. Override — common.hosts.cloudbeaverHost.
+*/}}
+{{- define "tenant.cloudbeaverHost" -}}
+{{- $hosts := .Values.common.hosts | default dict -}}
+{{- $override := index $hosts "cloudbeaverHost" -}}
+{{- if $override -}}
+{{- $override -}}
+{{- else if (include "tenant.demoHost" .) -}}
+{{- printf "cloudbeaver.%s" (include "tenant.demoHost" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 clientId OIDC-клиента тенанта в Keycloak (core). Один клиент используется и
 oauth2-proxy, и JupyterHub; по умолчанию совпадает с common.name.
 */}}
@@ -222,6 +237,14 @@ uid=${USER},ou=users,<baseDn>. Не попадает в fe.conf, потому ч
 {{- $pattern = printf "uid=${USER},ou=users,%s" $base -}}
 {{- end -}}
 {{- $pattern -}}
+{{- end }}
+
+{{/*
+Общие helm.values для приложения cloudbeaver (веб-SQL-клиент тенанта).
+Источник — values/cloudbeaver.yaml, оверлей — cloudbeaver.values.
+*/}}
+{{- define "argocd.cloudbeaver.values" -}}
+{{- include "argocd.childValues" (dict "file" "values/cloudbeaver.yaml" "app" "cloudbeaver" "ctx" .) -}}
 {{- end }}
 
 {{/*

@@ -1,0 +1,64 @@
+{{- if .Values.common.cloudbeaver.enabled }}
+{{- if and .Values.common.ingress.enabled .Values.common.gateway.enabled }}
+{{- $demoHost := include "tenant.demoHost" . }}
+{{- $cloudbeaverHost := include "tenant.cloudbeaverHost" . }}
+{{- if not $cloudbeaverHost }}
+{{- fail "common.domain (or common.hosts.demoHost/cloudbeaverHost) is required when common.cloudbeaver.enabled=true with ingress+gateway" }}
+{{- end }}
+{{- if not (hasSuffix (printf ".%s" $demoHost) $cloudbeaverHost) }}
+{{- fail (printf "common.hosts.cloudbeaverHost %q must be a subdomain of the tenant demo host %q (shared oauth2-proxy cookie-domain)" $cloudbeaverHost $demoHost) }}
+{{- end }}
+{{- end }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ include "tenant.prefixed" (list . "cloudbeaver") }}
+  namespace: {{ include "argocd.tenant.controlNamespace" . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Name }}
+    app.kubernetes.io/part-of: tenant-umbrella
+    tenant.platform/instance: {{ include "tenant.name" . }}
+  annotations:
+    # После JupyterHub (wave 1) и gateway (wave 2): CloudBeaver публикуется
+    # через forward-auth oauth2-proxy тенанта.
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    # Канонический финализатор ArgoCD (см. jupyterhub-app.yaml).
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # Разрешающий проект (templates/project.yaml).
+  project: {{ include "tenant.name" . }}
+
+  # Источник: публичный Helm-репозиторий Avisto (community-чарт CloudBeaver CE,
+  # образ dbeaver/cloudbeaver). Один PVC workspace, без PostgreSQL.
+  source:
+    repoURL: https://avistotelecom.github.io/charts/
+    chart: cloudbeaver
+    # 1.1.8 — CloudBeaver CE 26.2.4. При обновлении сверьте values/cloudbeaver.yaml
+    # скриптом scripts/sync-child-values.sh.
+    targetRevision: 1.1.8
+    helm:
+      releaseName: {{ include "tenant.prefixed" (list . "cloudbeaver") }}
+      # Значения: values/cloudbeaver.yaml (структура чарта) + оверлей
+      # cloudbeaver.values (см. templates/_helpers.tpl).
+      values: |-
+{{ include "argocd.cloudbeaver.values" . | indent 8 }}
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "tenant.name" . }}
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+{{- end }}
