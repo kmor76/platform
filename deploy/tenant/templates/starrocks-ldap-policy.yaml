@@ -1,5 +1,45 @@
 {{- if and .Values.common.starrocks.enabled .Values.common.starrocks.ldap.enabled }}
-{{- $roleGrants := .Values.common.starrocks.ldap.roleGrants | default dict }}
+{{- $roleGrants := .Values.common.starrocks.ldap.roleGrants | default dict | deepCopy }}
+{{- if eq (include "tenant.starrocksIcebergEnabled" .) "true" }}
+{{- $mainCatalog := include "tenant.starrocksIcebergCatalogName" . }}
+{{- $mainDbGrant := printf "IN CATALOG %s ALL ON ALL DATABASES" $mainCatalog }}
+{{- $mainTableGrant := printf "IN CATALOG %s ALL ON ALL TABLES IN ALL DATABASES" $mainCatalog }}
+{{- range $role := list "admin" "member" }}
+{{- $grants := index $roleGrants $role | default list }}
+{{- if not (has $mainDbGrant $grants) }}
+{{- $grants = append $grants $mainDbGrant }}
+{{- end }}
+{{- if not (has $mainTableGrant $grants) }}
+{{- $grants = append $grants $mainTableGrant }}
+{{- end }}
+{{- $_ := set $roleGrants $role $grants }}
+{{- end }}
+{{- /*
+При включённом Iceberg consumer не должен иметь USAGE ON ALL CATALOGS:
+иначе он получит доступ к member-каталогу lakehouse (OPA видит только
+сервисный токен каталога). Заменяем общий грант на USAGE конкретного
+read-only каталога и SELECT только в его public-базе.
+*/}}
+{{- $consumer := $roleGrants.consumer | default list }}
+{{- $filtered := list }}
+{{- range $consumer }}
+{{- if ne . "USAGE ON ALL CATALOGS" }}
+{{- $filtered = append $filtered . }}
+{{- end }}
+{{- end }}
+{{- if eq (include "tenant.starrocksIcebergReadOnlyEnabled" .) "true" }}
+{{- $roCatalog := include "tenant.starrocksIcebergReadOnlyCatalogName" . }}
+{{- $roUsage := printf "USAGE ON CATALOG %s" $roCatalog }}
+{{- $roSelect := printf "IN CATALOG %s SELECT ON ALL TABLES IN DATABASE `%s-public`" $roCatalog (include "tenant.name" .) }}
+{{- if not (has $roUsage $filtered) }}
+{{- $filtered = append $filtered $roUsage }}
+{{- end }}
+{{- if not (has $roSelect $filtered) }}
+{{- $filtered = append $filtered $roSelect }}
+{{- end }}
+{{- end }}
+{{- $_ := set $roleGrants "consumer" $filtered }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

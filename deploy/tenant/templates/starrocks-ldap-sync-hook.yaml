@@ -9,12 +9,13 @@ metadata:
     app.kubernetes.io/part-of: tenant-umbrella
     tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
-    # PostSync hook: первичное применение SQL после синка umbrella. ConfigMap
-    # <name>-starrocks-ldap-sync готовит tenant-onboarding-manager в core;
-    # пока его нет, под hook'а ждёт появления тома.
+    # PostSync hook: первичное применение SQL после синка umbrella и создания
+    # Iceberg-каталогов (wave 7). ConfigMap <name>-starrocks-ldap-sync готовит
+    # tenant-onboarding-manager в core; пока его нет, под hook'а ждёт появления
+    # тома.
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    argocd.argoproj.io/sync-wave: "7"
+    argocd.argoproj.io/sync-wave: "8"
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 900

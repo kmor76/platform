@@ -38,6 +38,17 @@ common:
     enabled: true
     mode: shared-data
     rootPassword: tenant4
+    # Iceberg REST catalog core (APISIX + OPA + Keycloak).
+    iceberg:
+      enabled: true
+      clientSecret: 23b79bf8937c26f1da16f67d672fa9ebe8db632c2e45ddc9d37b17e9d767a738
+      groups:
+        - tenant4-member
+      readOnly:
+        enabled: true
+        clientSecret: 870c580c5e65f4e0bae64ac269fa74f0d3b8f858b0485b51171a8fc4b326be94
+        groups:
+          - tenant4-consumer
     sharedData:
       s3:
         endpoint: ""          # пусто -> http://core2-seaweedfs-s3.core2.svc.cluster.local:8333

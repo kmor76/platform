@@ -153,14 +153,15 @@ data:
       fi
       # REVOKE в StarRocks падает, если грант уже отсутствует; для
       # периодического декларативного синка это эквивалентно успеху.
-      if [[ "$stmt" == REVOKE\ * && "$err" == *"There is no such grant defined"* ]]; then
+      # Строка может начинаться с "SET CATALOG <catalog>; ".
+      if [[ "$stmt" == *REVOKE\ * && "$err" == *"There is no such grant defined"* ]]; then
         echo "note: grant already absent, skipping: $stmt"
         return 0
       fi
       # DROP USER (в StarRocks 4.1 нет IF EXISTS) падает, если пользователь
       # уже удалён; повторный DROP также считаем успехом.
       local err_lc="${err,,}"
-      if [[ "$stmt" == DROP\ USER\ * && ( "$err_lc" == *"not exist"* || "$err_lc" == *"not found"* ) ]]; then
+      if [[ "$stmt" == DROP\ USER\ * && ( "$err_lc" == *"not exist"* || "$err_lc" == *"not found"* || "$err_lc" == *"cannot find user"* ) ]]; then
         echo "note: user already absent, skipping: $stmt"
         return 0
       fi
@@ -176,4 +177,83 @@ data:
       apply_statement "$line"
     done < "$SQL_FILE"
     echo "StarRocks LDAP sync SQL applied."
+
+  init-iceberg-catalog.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    HOST="${STARROCKS_HOST:?}"
+    PORT="${STARROCKS_PORT:-9030}"
+    CATALOG="${CATALOG_NAME:-lakehouse}"
+    REST_URI="${ICEBERG_REST_URI:?}"
+    TOKEN_URI="${KEYCLOAK_TOKEN_URI:?}"
+    CLIENT_ID="${ICEBERG_CLIENT_ID:?}"
+    CLIENT_SECRET="${ICEBERG_CLIENT_SECRET:?}"
+    S3_ENDPOINT="${S3_ENDPOINT:?}"
+    S3_REGION="${S3_REGION:?}"
+    S3_ACCESS_KEY="${S3_ACCESS_KEY:?}"
+    S3_SECRET_KEY="${S3_SECRET_KEY:?}"
+    S3_SSL="${S3_ENABLE_SSL:-false}"
+
+    if [[ ! "$CATALOG" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "error: invalid catalog name: $CATALOG" >&2
+      exit 1
+    fi
+
+    sql_escape() {
+      printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+    }
+
+    mysql_exec() {
+      mysql --connect-timeout=5 \
+        -h "$HOST" -P "$PORT" -u root --skip-column-names --batch -e "$1"
+    }
+
+    SQL_READY=0
+    for _ in $(seq 1 120); do
+      if mysql_exec "SELECT 1" >/dev/null 2>&1; then
+        SQL_READY=1
+        break
+      fi
+      sleep 5
+    done
+    if [[ "$SQL_READY" != "1" ]]; then
+      echo "error: StarRocks FE $HOST:$PORT is not ready for SQL" >&2
+      exit 1
+    fi
+
+    REST_URI_ESC="$(sql_escape "$REST_URI")"
+    TOKEN_URI_ESC="$(sql_escape "$TOKEN_URI")"
+    CLIENT_ID_ESC="$(sql_escape "$CLIENT_ID")"
+    CLIENT_SECRET_ESC="$(sql_escape "$CLIENT_SECRET")"
+    S3_ENDPOINT_ESC="$(sql_escape "$S3_ENDPOINT")"
+    S3_REGION_ESC="$(sql_escape "$S3_REGION")"
+    S3_ACCESS_KEY_ESC="$(sql_escape "$S3_ACCESS_KEY")"
+    S3_SECRET_KEY_ESC="$(sql_escape "$S3_SECRET_KEY")"
+
+    # scope=profile — валидный default client scope сервисного клиента;
+    # Iceberg REST по умолчанию просит scope=catalog, которого в Keycloak нет.
+    PROPS="\"type\" = \"iceberg\", \"iceberg.catalog.type\" = \"rest\", \"iceberg.catalog.uri\" = \"${REST_URI_ESC}\", \"iceberg.catalog.security\" = \"oauth2\", \"iceberg.catalog.oauth2.server-uri\" = \"${TOKEN_URI_ESC}\", \"iceberg.catalog.oauth2.credential\" = \"${CLIENT_ID_ESC}:${CLIENT_SECRET_ESC}\", \"iceberg.catalog.oauth2.scope\" = \"profile\", \"iceberg.catalog.vended-credentials-enabled\" = \"false\", \"aws.s3.endpoint\" = \"${S3_ENDPOINT_ESC}\", \"aws.s3.region\" = \"${S3_REGION_ESC}\", \"aws.s3.enable_ssl\" = \"${S3_SSL}\", \"aws.s3.enable_path_style_access\" = \"true\", \"aws.s3.access_key\" = \"${S3_ACCESS_KEY_ESC}\", \"aws.s3.secret_key\" = \"${S3_SECRET_KEY_ESC}\""
+
+    # Keycloak-клиент создаёт tenant-onboarding-manager асинхронно, поэтому
+    # CREATE/ALTER повторяем до успеха (пока OAuth2-токен не пройдёт).
+    for _ in $(seq 1 90); do
+      CATALOGS="$(mysql_exec "SHOW CATALOGS" 2>/dev/null || true)"
+      if printf '%s\n' "$CATALOGS" | awk '{print $1}' | grep -qx "$CATALOG"; then
+        if err="$(mysql_exec "ALTER CATALOG ${CATALOG} SET PROPERTIES (${PROPS})" 2>&1)"; then
+          echo "Iceberg catalog ${CATALOG} is up to date."
+          exit 0
+        fi
+      else
+        if err="$(mysql_exec "CREATE EXTERNAL CATALOG IF NOT EXISTS ${CATALOG} PROPERTIES (${PROPS})" 2>&1)"; then
+          echo "Iceberg catalog ${CATALOG} created."
+          exit 0
+        fi
+      fi
+      echo "waiting for Iceberg catalog ${CATALOG}: ${err}"
+      sleep 5
+    done
+
+    echo "error: failed to create/update Iceberg catalog ${CATALOG}" >&2
+    exit 1
 {{- end }}

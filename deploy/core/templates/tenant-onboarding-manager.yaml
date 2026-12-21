@@ -212,6 +212,8 @@ spec:
                   value: {{ $tom.s3.accountId | default "000000000000" | quote }}
                 - name: ICEBERG_REST_URI
                   value: {{ $icebergUri | quote }}
+                - name: ICEBERG_OAUTH_AUDIENCE
+                  value: {{ .Values.common.apisix.opa.auth.audience | default "iceberg" | quote }}
                 # Keycloak Admin API: OIDC-клиенты тенантов. По умолчанию —
                 # внутренний Service этого core, без зависимости от ingress.
                 - name: KEYCLOAK_URL

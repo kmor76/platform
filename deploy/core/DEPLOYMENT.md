@@ -687,6 +687,24 @@ URL стенда и клиент `iceberg`.
 dev-проверок через `grant_type=password`. Для production используйте
 authorization code + PKCE или confidential client с client credentials.
 
+Для доступа StarRocks к Iceberg REST каталогу `tenant-onboarding-manager`
+создаёт confidential-клиенты `<tenant>-starrocks` (группы member) и
+`<tenant>-starrocks-consumer` (группы consumer для read-only каталога
+`lakehouse_public`) с `serviceAccountsEnabled=true`, audience mapper
+`aud=iceberg` и hardcoded claim `groups` (аннотации
+`tenant.platform/starrocks-iceberg-*` и
+`tenant.platform/starrocks-iceberg-readonly-*`). OPA пропускает такие токены по
+`common.apisix.opa.auth.clientIdPatterns` (по умолчанию
+`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?-starrocks(?:-consumer)?$`). Проверить
+клиент можно так:
+
+```bash
+curl -s -X POST "$KC_URL/realms/$REALM/protocol/openid-connect/token" \
+  -d client_id=<tenant>-starrocks \
+  --data-urlencode "client_secret=<common.starrocks.iceberg.clientSecret>" \
+  -d grant_type=client_credentials
+```
+
 Проверка токена и групп:
 
 ```bash
@@ -794,7 +812,8 @@ curl -s -X POST http://localhost:8181/v1/data/iceberg \
 Keycloak:
 
 - `Authorization: Bearer <jwt>`;
-- проверка подписи по JWKS Keycloak, `iss`, `aud`, `azp`;
+- проверка подписи по JWKS Keycloak, `iss`, `aud`, `azp` (включая
+  сервисные клиенты `<tenant>-starrocks` по `clientIdPatterns`);
 - `<tenant>-admin`/`<tenant>-member` — read/write в namespace тенанта, `<tenant>-consumer` — read-only в `<tenant>-public`;
 - `platform-admin` — создание/drop namespace и properties;
 - `OPTIONS` — без токена;

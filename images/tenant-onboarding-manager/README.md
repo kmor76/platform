@@ -17,6 +17,10 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
    `<tenant>-starrocks-ldap-sync` (`sync.sql` + `state.json`). SQL создаёт
    LDAP-пользователей StarRocks, выдаёт/отзывает гранты и удаляет ушедших из
    групп пользователей; применяется PostSync hook'ом и CronJob'ом в tenant'е.
+7. Сервисные confidential-клиенты Keycloak для доступа StarRocks к Iceberg REST
+   каталогу (если тенант их запросил): `<tenant>-starrocks` (member-каталог) и
+   `<tenant>-starrocks-consumer` (read-only каталог `lakehouse_public`):
+   client credentials, `aud=iceberg`, hardcoded claim `groups`.
 
 ### StarRocks LDAP-синхронизация
 
@@ -37,6 +41,33 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 
 Шаг сверяется при каждом запуске, даже если тенант уже `ready`; статус —
 `tenant.platform/onboarding-starrocks-ldap: ready|failed|disabled`.
+
+### Сервисный клиент StarRocks -> Iceberg REST
+
+Контракт с tenant-чартом:
+
+- Namespace-аннотации:
+  - `tenant.platform/starrocks-iceberg-enabled` — `"true"`/`"false"`;
+  - `tenant.platform/starrocks-iceberg-client-id` — clientId в Keycloak
+    (по умолчанию `<tenant>-starrocks`);
+  - `tenant.platform/starrocks-iceberg-secret-name` — Secret с
+    `client-secret`;
+  - `tenant.platform/starrocks-iceberg-groups` — группы через запятую
+    (попадают в claim `groups` как JSON-массив);
+  - `tenant.platform/starrocks-iceberg-readonly-enabled` — `"true"`/`"false"`;
+  - `tenant.platform/starrocks-iceberg-readonly-client-id` — clientId
+    read-only клиента (по умолчанию `<tenant>-starrocks-consumer`);
+  - `tenant.platform/starrocks-iceberg-readonly-secret-name` — Secret с
+    `client-secret` (по умолчанию `<tenant>-starrocks-iceberg-ro`);
+  - `tenant.platform/starrocks-iceberg-readonly-groups` — группы read-only
+    клиента (по умолчанию должны быть `<tenant>-consumer`).
+- Secret в namespace тенанта с ключом `client-secret`.
+
+Менеджер идемпотентно создаёт/обновляет один или оба confidential-клиента с
+`serviceAccountsEnabled=true`, audience mapper (`aud=iceberg`) и hardcoded
+claim `groups`. Шаг сверяется при каждом запуске, даже если тенант уже
+`ready`; статус — `tenant.platform/onboarding-starrocks-iceberg:
+ready|failed|disabled`.
 
 ### OIDC-клиент тенанта
 
@@ -92,6 +123,7 @@ OIDC-клиент сверяется даже у уже готового tenant'
 | `LDAP_URI`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_GROUP_OU`, `LDAP_ADMIN_PASSWORD` | OpenLDAP |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ACCOUNT_ID` | SeaweedFS S3/IAM |
 | `ICEBERG_REST_URI` | Iceberg REST metastore (внутренний Service) |
+| `ICEBERG_OAUTH_AUDIENCE` | audience для сервисных клиентов StarRocks (`iceberg`) |
 | `KEYCLOAK_URL` | Keycloak Admin API (внутренний Service; пусто — OIDC-шаг падает только если тенант его запросил) |
 | `KEYCLOAK_REALM` | realm для клиентов тенантов (`platform`) |
 | `KEYCLOAK_ADMIN_USER` / `KEYCLOAK_ADMIN_PASSWORD` | fallback: bootstrap-администратор master |
@@ -110,9 +142,9 @@ OIDC-клиент сверяется даже у уже готового tenant'
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.3.1 .
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.4.2 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.3.1
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.4.2
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

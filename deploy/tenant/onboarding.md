@@ -555,8 +555,32 @@ OPA в APISIX проверяет JWT Keycloak и группы:
 | `<tenant>-member` | RW | RW |
 | `<tenant>-consumer` | — | R |
 
-Токен выпускает Keycloak-клиент `iceberg`. Пользователь должен быть в
-соответствующей LDAP-группе.
+Токен выпускает Keycloak-клиент `iceberg` (пользовательский) или сервисные
+клиенты `<tenant>-starrocks` (member-каталог `lakehouse`) и
+`<tenant>-starrocks-consumer` (read-only каталог `lakehouse_public`) — их
+создаёт `tenant-onboarding-manager`. Пользователь должен быть в соответствующей
+LDAP-группе. Для LDAP-группы `<tenant>-consumer` используется только каталог
+`<tenant>-starrocks-consumer` → `lakehouse_public` с доступом на чтение
+`<tenant>-public`.
+
+Если у тенанта включён StarRocks с Iceberg-каталогом, после синка проверьте:
+
+```bash
+kubectl -n <tenant> get secret <tenant>-starrocks-iceberg <tenant>-starrocks-iceberg-ro
+kubectl -n <tenant> get job <tenant>-starrocks-init-iceberg-catalog <tenant>-starrocks-init-iceberg-catalog-ro
+kubectl -n <tenant> logs job/<tenant>-starrocks-init-iceberg-catalog
+kubectl -n <tenant> logs job/<tenant>-starrocks-init-iceberg-catalog-ro
+kubectl get ns <tenant> -o jsonpath='{.metadata.annotations.tenant\.platform/onboarding-starrocks-iceberg}'
+```
+
+В StarRocks:
+
+```sql
+SHOW CATALOGS;
+SET CATALOG lakehouse;
+SHOW DATABASES;
+SELECT * FROM lakehouse.`<tenant>-public`.<table> LIMIT 10;
+```
 
 ## Шаг 8. Проверить tenant
 

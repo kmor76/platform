@@ -506,6 +506,8 @@ APISIX разворачивается чартом `apisix` 3.1.0 (APISIX 3.21.0
 | `common.apisix.opa.auth.jwksUrl` | JWKS Keycloak; пусто — внутренний Service `<name>-keycloak-http` |
 | `common.apisix.opa.auth.audience` | ожидаемый `aud` токена (`iceberg`) |
 | `common.apisix.opa.auth.clientId` | ожидаемый `azp` и clientId Keycloak (`iceberg`) |
+| `common.apisix.opa.auth.additionalClientIds` | дополнительные явные `azp`-клиенты (список) |
+| `common.apisix.opa.auth.clientIdPatterns` | regex-паттерны `azp` для сервисных клиентов (`<tenant>-starrocks` и `<tenant>-starrocks-consumer` создаёт onboarding) |
 
 Маршрут APISIX (`apisix.deployment.standalone.config`) проксирует только
 `/v1/*` на `<name>-iceberg-metastore.<name>.svc.cluster.local:8181` и вызывает
@@ -529,7 +531,9 @@ OPA запускается с `--set decision_logs.console=true`: каждое �
 
 - токен берётся из `Authorization: Bearer <jwt>`;
 - OPA проверяет подпись по JWKS Keycloak (`io.jwt.decode_verify`), а также
-  `iss`, `aud` и `azp`;
+  `iss`, `aud` и `azp` (`clientId`, `additionalClientIds` или
+  `clientIdPatterns` — по умолчанию `^...-starrocks(?:-consumer)?$` для
+  сервисных клиентов StarRocks);
 - JWKS кэшируется в OPA на `common.apisix.opa.auth.jwksCacheSeconds`;
 - группы: `<tenant>-admin`/`<tenant>-member` — read/write в namespace тенанта, `<tenant>-consumer` — read-only в `<tenant>-public`;
 - `platform-admin` — создание/drop namespace и properties (без доступа к данным);
@@ -687,15 +691,16 @@ Keycloak Admin API настраивается `common.tenantOnboardingManager.ke
 bootstrap-администратор `common.keycloak.adminUser/adminPassword`. Для
 production лучше создать service account с ролью `manage-clients` и задать
 `keycloak.clientId` / `keycloak.clientSecret` (client credentials). OIDC-клиент
-сверяется при каждом запуске, даже если тенант уже `ready`; остальные шаги
-пропускаются по `spec-hash`.
+и сервисный клиент StarRocks (`starrocks-iceberg`) сверяются при каждом
+запуске, даже если тенант уже `ready`; остальные шаги пропускаются по
+`spec-hash`.
 
 Статус пишется в аннотации namespace:
 
 ```text
 tenant.platform/onboarding-status: ready|failed|in-progress
 tenant.platform/onboarding-message: "<шаг>: <ошибка>"
-tenant.platform/onboarding-ldap|s3|iam|iceberg|oidc|starrocks-ldap: ready|failed|disabled
+tenant.platform/onboarding-ldap|s3|iam|iceberg|oidc|starrocks-ldap|starrocks-iceberg: ready|failed|disabled
 tenant.platform/onboarding-spec-hash: <sha256 шаблонов policy>
 tenant.platform/onboarding-updated-at: <RFC3339>
 ```

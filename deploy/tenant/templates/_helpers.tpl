@@ -254,3 +254,111 @@ uid=${USER},ou=users,<baseDn>. Не попадает в fe.conf, потому ч
 {{- define "argocd.starrocks.values" -}}
 {{- include "argocd.childValues" (dict "file" "values/starrocks.yaml" "app" "starrocks" "ctx" .) -}}
 {{- end }}
+
+{{/*
+Включён ли StarRocks Iceberg REST catalog: оба флага starrocks.enabled и
+starrocks.iceberg.enabled. Возвращает "true" или пустую строку.
+*/}}
+{{- define "tenant.starrocksIcebergEnabled" -}}
+{{- $sr := .Values.common.starrocks | default dict -}}
+{{- $iceberg := $sr.iceberg | default dict -}}
+{{- if and $sr.enabled $iceberg.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Включён ли read-only Iceberg-каталог StarRocks (public namespace).
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyEnabled" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $ro := $iceberg.readOnly | default dict -}}
+{{- if and (eq (include "tenant.starrocksIcebergEnabled" .) "true") $ro.enabled -}}true{{- end -}}
+{{- end }}
+
+{{/*
+Имя основного Iceberg-каталога StarRocks (member).
+*/}}
+{{- define "tenant.starrocksIcebergCatalogName" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $iceberg.catalogName | default "lakehouse" -}}
+{{- end }}
+
+{{/*
+Имя read-only Iceberg-каталога StarRocks (consumer).
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyCatalogName" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $ro := $iceberg.readOnly | default dict -}}
+{{- $ro.catalogName | default "lakehouse_public" -}}
+{{- end }}
+
+{{/*
+clientId сервисного клиента Keycloak для StarRocks Iceberg.
+Пусто -> <tenant>-starrocks.
+*/}}
+{{- define "tenant.starrocksIcebergClientId" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $iceberg.clientId | default (printf "%s-starrocks" (include "tenant.name" .)) -}}
+{{- end }}
+
+{{/*
+clientId read-only сервисного клиента StarRocks Iceberg.
+Пусто -> <tenant>-starrocks-consumer.
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyClientId" -}}
+{{- $ro := (((.Values.common.starrocks | default dict).iceberg | default dict).readOnly | default dict) -}}
+{{- $ro.clientId | default (printf "%s-starrocks-consumer" (include "tenant.name" .)) -}}
+{{- end }}
+
+{{/*
+Группы claim groups сервисного клиента StarRocks (через запятую).
+Пусто -> [<tenant>-member].
+*/}}
+{{- define "tenant.starrocksIcebergGroups" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $groups := $iceberg.groups | default list -}}
+{{- if not $groups -}}
+{{- $groups = list (printf "%s-member" (include "tenant.name" .)) -}}
+{{- end -}}
+{{- join "," $groups -}}
+{{- end }}
+
+{{/*
+Группы claim groups read-only сервисного клиента StarRocks (через запятую).
+Пусто -> [<tenant>-consumer].
+*/}}
+{{- define "tenant.starrocksIcebergReadOnlyGroups" -}}
+{{- $ro := (((.Values.common.starrocks | default dict).iceberg | default dict).readOnly | default dict) -}}
+{{- $groups := $ro.groups | default list -}}
+{{- if not $groups -}}
+{{- $groups = list (printf "%s-consumer" (include "tenant.name" .)) -}}
+{{- end -}}
+{{- join "," $groups -}}
+{{- end }}
+
+{{/*
+REST endpoint Iceberg-каталога core (APISIX gateway).
+Пусто -> http://<platformCore>-apisix-gateway.<platformCore>.svc.cluster.local.
+*/}}
+{{- define "tenant.starrocksIcebergRestUri" -}}
+{{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) -}}
+{{- $uri := $iceberg.restUri | default "" -}}
+{{- if not $uri -}}
+{{- $core := .Values.common.platformCore | default "" -}}
+{{- if $core -}}
+{{- $uri = printf "http://%s-apisix-gateway.%s.svc.cluster.local" $core $core -}}
+{{- end -}}
+{{- end -}}
+{{- $uri -}}
+{{- end }}
+
+{{/*
+Token endpoint Keycloak для OAuth2 client_credentials StarRocks.
+Собирается из публичного issuer (tenant.oidcIssuer), чтобы iss в токене
+совпадал с ожидаемым в OPA.
+*/}}
+{{- define "tenant.starrocksIcebergTokenUri" -}}
+{{- $issuer := include "tenant.oidcIssuer" . -}}
+{{- if $issuer -}}
+{{- printf "%s/protocol/openid-connect/token" $issuer -}}
+{{- end -}}
+{{- end }}

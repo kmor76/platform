@@ -85,6 +85,7 @@ class Config:
     keycloak_admin_password: str = ""
     keycloak_client_id: str = ""
     keycloak_client_secret: str = ""
+    iceberg_oauth_audience: str = "iceberg"
     tenant_denylist: frozenset[str] = field(default_factory=_denylist)
 
     @classmethod
@@ -119,6 +120,7 @@ class Config:
             keycloak_admin_password=_optional("KEYCLOAK_ADMIN_PASSWORD"),
             keycloak_client_id=_optional("KEYCLOAK_CLIENT_ID"),
             keycloak_client_secret=_optional("KEYCLOAK_CLIENT_SECRET"),
+            iceberg_oauth_audience=_optional("ICEBERG_OAUTH_AUDIENCE", "iceberg"),
         )
 
     @property

@@ -7,6 +7,11 @@ from typing import Any
 
 ROLES = ("admin", "member", "consumer")
 UID_RE = re.compile(r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$")
+# Грант с контекстом внешнего каталога:
+#   "IN CATALOG lakehouse_public SELECT ON ALL TABLES IN DATABASE `tenant-public`"
+# При применении превращается в "SET CATALOG <catalog>; GRANT <privilege> ..."
+# в одной MySQL-сессии: без SET CATALOG StarRocks выдаёт грант на default_catalog.
+CATALOG_GRANT_RE = re.compile(r"^IN CATALOG ([A-Za-z_][A-Za-z0-9_]*) (.+)$")
 RESERVED_UIDS = frozenset({"root", "admin", "platform-admin"})
 STATE_VERSION = 2
 
@@ -185,6 +190,17 @@ def parse_state(raw: str | None) -> SyncState:
     return SyncState(desired=users, managed=managed, grant_history=history)
 
 
+def _render_grant(grant: str, verb: str, preposition: str, identity: str) -> str:
+    match = CATALOG_GRANT_RE.fullmatch(grant)
+    if match:
+        catalog, privilege = match.groups()
+        return (
+            f"SET CATALOG {catalog}; "
+            f"{verb} {privilege} {preposition} {identity};"
+        )
+    return f"{verb} {grant} {preposition} {identity};"
+
+
 def render_sync_sql(
     desired: dict[str, list[str]],
     previous: SyncState,
@@ -227,9 +243,11 @@ def render_sync_sql(
         )
         for grant in sorted(held):
             if grant not in current_grants:
-                statements.append(f"REVOKE {grant} FROM {identity};")
+                statements.append(
+                    _render_grant(grant, "REVOKE", "FROM", identity)
+                )
         for grant in sorted(current_grants):
-            statements.append(f"GRANT {grant} TO {identity};")
+            statements.append(_render_grant(grant, "GRANT", "TO", identity))
 
     for uid in sorted(managed - set(desired)):
         identity = f"'{uid}'@'%'"
