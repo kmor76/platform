@@ -3,9 +3,15 @@
 {{- $users := $uom.users | default dict -}}
 {{/*
 Источник пользователей — оверлей этого инстанса. `users.path` в values
-оставлен для случая общего каталога на несколько core; пусто -> live/<name>/users.
+оставлен для случая общего каталога на несколько core; пусто -> каталог
+live/<cluster>/<name>/users (или live/<name>/users, если cluster не задан).
 */}}
-{{- $usersPath := $users.path | default (printf "live/%s/users" (include "core.name" .)) -}}
+{{- $cluster := .Values.common.cluster | default "" -}}
+{{- $defaultPath := printf "live/%s/users" (include "core.name" .) -}}
+{{- if $cluster -}}
+{{- $defaultPath = printf "live/%s/%s/users" $cluster (include "core.name" .) -}}
+{{- end -}}
+{{- $usersPath := $users.path | default $defaultPath -}}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

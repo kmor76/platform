@@ -98,11 +98,11 @@ root app core2-umbrella (revision feat/x)   -> common.name=core2 -> ns core2
 префикс Application/release/ресурсов (`<name>-jupyterhub`,
 `<name>-oauth2-proxy`, `<name>-spark`) и публичные хосты
 `<name>-jupyter.<common.domain>` / `<name>-demo.<common.domain>`. Второй tenant —
-второй root-Application (`tenant2-umbrella`) со своим `live/tenant2/values.local.yaml`
+второй root-Application (`tenant2-umbrella`) со своим `live/cluster2/tenant2/values.local.yaml`
 и, при необходимости, `--revision` другой ветки. Имена `common.name` должны
 быть уникальны в кластере.
 
-Значения конкретных инстансов лежат в `live/<name>/values.local.yaml`
+Значения конкретных инстансов лежат в `live/<cluster>/<name>/values.local.yaml`
 (папка = `common.name`, см. `live/README.md`). Файлы коммитятся в git вместе
 с секретами dev-стенда.
 
@@ -131,8 +131,8 @@ Values каждого дочернего чарта лежат в **отдель
 | `core/templates/tenant-onboarding-manager.yaml` | CronJob/SA/ClusterRole/Secret/ConfigMap онбординга tenant'ов |
 | `core/templates/platform-user-crd.yaml` | CRD `PlatformUser` для GitOps-онбординга пользователей |
 | `core/templates/user-onboarding-manager.yaml` | Deployment/RBAC/Secret контроллера пользователей |
-| `core/templates/users-app.yaml` | Application `<name>-users` (источник — `live/<name>/users`) |
-| `users/` | инструкция и пример `PlatformUser`; манифесты инстанса — `live/<name>/users/` (см. `users/README.md`) |
+| `core/templates/users-app.yaml` | Application `<name>-users` (источник — `live/<cluster>/<name>/users`) |
+| `users/` | инструкция и пример `PlatformUser`; манифесты инстанса — `live/<cluster>/<name>/users/` (см. `users/README.md`) |
 | `core/templates/<chart>-app.yaml` | управление развёртыванием: `repoURL`, `chart`, `targetRevision`, `releaseName`, `syncPolicy` |
 
 Общее — то, что реально используется несколькими чартами — определено один
@@ -153,7 +153,7 @@ common:
 
   openldap:
     domain: platform.local  # LDAP_ROOT = dc=...,dc=...
-    adminPassword: ...      # секрет — оверлей live/<name>/values.local.yaml
+    adminPassword: ...      # секрет — оверлей live/<cluster>/<name>/values.local.yaml
     configPassword: ...
     storageSize: 2Gi
   keycloak:
@@ -231,7 +231,7 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 | Значение | Где править |
 |---|---|
 | Namespace, storageClass, imagePullSecret | `common.*` в `deploy/core/values.yaml` |
-| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`live/core/values.local.yaml`** |
+| S3-ключи, пароли PostgreSQL/OpenLDAP/Keycloak (секреты) | **`live/cluster1/core/values.local.yaml`** |
 | Версии чартов, releaseName, `syncPolicy` | `deploy/core/templates/<chart>-app.yaml` |
 | Параметры iceberg-чарта (образ, ingress, PostgreSQL, catalog.*) | `deploy/core/values/iceberg-metastore.yaml` |
 | Параметры seaweedfs-чарта (PVC, реплики, s3.*) | `deploy/core/values/seaweedfs.yaml` |
@@ -241,8 +241,8 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 | Параметры APISIX (standalone-маршрут, OPA-плагин, Ingress) | `deploy/core/values/apisix.yaml` |
 | Политика OPA (JWT + группы) | `deploy/core/files/opa/iceberg.rego` |
 | Параметры JWT/Keycloak для OPA | `deploy/core/values.yaml` → `common.apisix.opa.auth.*` |
-| Публичный хост/включение APISIX Ingress | `common.apisix.*` в `live/core/values.local.yaml` |
-| Точечные правки/секреты чарта | оверлеи `<app>.values` в `live/core/values.local.yaml` |
+| Публичный хост/включение APISIX Ingress | `common.apisix.*` в `live/cluster1/core/values.local.yaml` |
+| Точечные правки/секреты чарта | оверлеи `<app>.values` в `live/cluster1/core/values.local.yaml` |
 
 ### 2.2. Стандартный цикл изменения
 
@@ -259,18 +259,18 @@ sync-wave: **1** — `seaweedfs`, `openldap`, `keycloak-postgresql`;
 #    deploy/core/values/apisix.yaml              — APISIX/OPA-плагин
 #    deploy/core/files/opa/iceberg.rego          — политика OPA
 #    deploy/core/templates/*-app.yaml            — версии/releaseName/syncPolicy
-#    live/core/values.local.yaml                 — инстанс: домен, секреты, оверлеи
+#    live/cluster1/core/values.local.yaml                 — инстанс: домен, секреты, оверлеи
 $EDITOR deploy/core/values.yaml
 $EDITOR deploy/core/values/iceberg-metastore.yaml
 $EDITOR deploy/core/values/seaweedfs.yaml
-$EDITOR live/core/values.local.yaml
+$EDITOR live/cluster1/core/values.local.yaml
 
 # 2. Локальная проверка (без кластера)
 helm lint deploy/core
-helm template deploy/core -f live/core/values.local.yaml > /tmp/umbrella.yaml
+helm template deploy/core -f live/cluster1/core/values.local.yaml > /tmp/umbrella.yaml
 
 # 3. Применение в кластер
-helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/cluster1/core/values.local.yaml | kubectl apply -f -
 ```
 
 После `kubectl apply` ArgoCD сам заметит изменение `Application`/`AppProject`
@@ -319,10 +319,10 @@ common:
 ### 2.5. Разворачивание из свежего клона
 
 ```bash
-cp deploy/core/values.example.yaml live/core/values.local.yaml
-$EDITOR live/core/values.local.yaml   # common.name/domain, ключи S3, пароль postgres
+cp deploy/core/values.example.yaml live/cluster1/core/values.local.yaml
+$EDITOR live/cluster1/core/values.local.yaml   # common.name/domain, ключи S3, пароль postgres
 
-helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/cluster1/core/values.local.yaml | kubectl apply -f -
 ```
 
 Предпосылки в кластере (ArgoCD, зарегистрированные репозитории, Secret
@@ -369,7 +369,7 @@ imagePullSecrets:
 специфично для чарта, остаётся на его «родных» путях.
 
 > Секреты в файл не пишите: для них есть оверлей `myService.values` в
-> `live/<name>/values.local.yaml`.
+> `live/<cluster>/<name>/values.local.yaml`.
 
 ### Шаг 3. Добавить хелпер в `_helpers.tpl`
 
@@ -441,7 +441,7 @@ spec:
 
 ```bash
 helm lint deploy/core
-helm template deploy/core -f live/core/values.local.yaml | kubectl apply -f -
+helm template deploy/core -f live/cluster1/core/values.local.yaml | kubectl apply -f -
 ```
 
 После этого в ArgoCD появится новое приложение, которое синканет

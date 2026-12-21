@@ -14,7 +14,7 @@
 #
 # Общие значения подставляются из блока `common.*` umbrella-чарта, секреты
 # (пароли каталога) — оверлеем `openldap.values` в
-# live/<name>/values.local.yaml.
+# live/<cluster>/<name>/values.local.yaml.
 #
 # Обновление до новой версии чарта:
 #   deploy/core/scripts/sync-child-values.sh openldap <version>
@@ -46,7 +46,7 @@ global:
   ## Default Passwords to use, stored as a secret. Not used if existingSecret is set.
   adminUser: "admin"
   # LOCAL: пароли каталога — из common.openldap.* (здесь плейсхолдеры
-  # CHANGE_ME, реальные значения — оверлей live/<name>/values.local.yaml).
+  # CHANGE_ME, реальные значения — оверлей live/<cluster>/<name>/values.local.yaml).
   adminPassword: "{{ .Values.common.openldap.adminPassword }}"
   configUser: "admin"
   configPassword: "{{ .Values.common.openldap.configPassword }}"

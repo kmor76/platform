@@ -1,16 +1,16 @@
 # -----------------------------------------------------------------------------
-# Оверлей экземпляра tenant3 (тестовый стенд). Коммитится в git вместе с
+# Оверлей экземпляра tenant4 (тестовый стенд). Коммитится в git вместе с
 # секретами.
 #
-# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
-# tenant3 привязан к core2.
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
+# tenant4 привязан к core2.
 #
-#   helm template deploy/tenant -f live/tenant3/values.local.yaml
+#   helm template deploy/tenant -f live/cluster2/tenant4/values.local.yaml
 #
 # См. live/README.md.
 # -----------------------------------------------------------------------------
 common:
-  name: tenant3
+  name: tenant4
   platformCore: core2
   domain: 89.169.137.103.nip.io
   hosts: {}
@@ -21,30 +21,30 @@ common:
   storageClass: ""
   imagePullSecret: ""
   oidc:
-    clientId: tenant3
-    clientSecret: 2145b4e86b152784c8eba0ca0325527e2759e14da63f9156ab68bf61d441d133
+    clientId: tenant4
+    clientSecret: da41fc844c8d539b205a867eb0017ddbaf6bb36d6bcdd0521db09a19bd3ca898
     issuerUrl: ""
     realm: platform
     allowedGroups:
-      - tenant3-member
-      - tenant3-admin
+      - tenant4-member
+      - tenant4-admin
   gateway:
     enabled: true
-    cookieSecret: pegH6pp6g6gdUQWPVhJ2C5G8wkhzileoLjgsm7yjm6A
+    cookieSecret: iu_q1AG9cLyNDZcsAZwdSLz7nyvnPlwEGTL_N2GNxAo
   demo:
     enabled: true
     image:
       repository: mendhak/http-https-echo
       tag: "43"
   jupyterhub:
-    proxySecretToken: e3a0f864a4a1bc17bc62340f801dc3193504c49ae1cec1107c207ed3ba495ae6
+    proxySecretToken: 0890de80321dfc9a1a0c88ee84582d89ad59543ab366b6049b2a058391304a4a
     oauth:
       enabled: true
       scopes: ["openid", "profile", "email", "groups"]
       usernameClaim: preferred_username
       loginService: Keycloak
       adminGroups:
-        - tenant3-admin
+        - tenant4-admin
 
 # Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
 jupyterHub:

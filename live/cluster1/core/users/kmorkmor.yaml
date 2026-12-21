@@ -1,5 +1,5 @@
-# PlatformUser инстанса core. Новый файл — live/core/users/<uid>.yaml и путь
-# в live/core/users/kustomization.yaml (шаблон — deploy/users/examples/user.yaml).
+# PlatformUser инстанса core. Новый файл — live/cluster1/core/users/<uid>.yaml и путь
+# в live/cluster1/core/users/kustomization.yaml (шаблон — deploy/users/examples/user.yaml).
 #
 # Секреты в git не хранятся: контроллер генерирует LDAP-пароль и S3 access key
 # и складывает их в Secret platform-user-<uid> в namespace <core>-users.

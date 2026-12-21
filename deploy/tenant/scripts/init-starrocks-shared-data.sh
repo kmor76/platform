@@ -9,7 +9,7 @@
 #
 # Параметры S3 берутся из Secret <name>-starrocks-s3, который создаёт
 # templates/starrocks-shared-data.yaml из common.starrocks.sharedData.s3.* в
-# live/<name>/values.local.yaml.
+# live/<cluster>/<name>/values.local.yaml.
 #
 # Использование:
 #   deploy/tenant/scripts/init-starrocks-shared-data.sh <tenant> [namespace]

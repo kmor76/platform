@@ -39,7 +39,7 @@
 # Секретные значения (proxy.secretToken, common.oidc.clientSecret,
 # common.gateway.cookieSecret) в общих values чарта не хранятся: здесь
 # плейсхолдеры CHANGE_ME. Реальные значения задавайте в
-# live/<name>/values.local.yaml (dev-стенд коммитится в git;
+# live/<cluster>/<name>/values.local.yaml (dev-стенд коммитится в git;
 # см. values.example.yaml).
 # =============================================================================
 
@@ -75,7 +75,7 @@ common:
     # cloudbeaverHost: cloudbeaver.tenant-demo.example.com
   # Публикация JupyterHub через ingress-nginx.
   # По умолчанию выключена: без реального домена Ingress бессмысленен.
-  # Включается в live/<name>/values.local.yaml.
+  # Включается в live/<cluster>/<name>/values.local.yaml.
   ingress:
     enabled: false
     # IngressClass существующего ingress-nginx.
@@ -94,7 +94,7 @@ common:
   oidc:
     # clientId в realm. Пусто -> common.name (см. tenant.oidcClientId).
     clientId: ""
-    # Секрет клиента. Реальное значение — live/<name>/values.local.yaml,
+    # Секрет клиента. Реальное значение — live/<cluster>/<name>/values.local.yaml,
     # в git — плейсхолдер.
     clientSecret: CHANGE_ME
     # Issuer Keycloak (core). Пусто -> собирается как
@@ -117,12 +117,12 @@ common:
   gateway:
     # Включить Application <name>-oauth2-proxy и Ingress'ы демо-сервиса.
     # По умолчанию false: без домена и настроенного клиента Keycloak
-    # публиковать нечего. Включается в live/<name>/values.local.yaml.
+    # публиковать нечего. Включается в live/<cluster>/<name>/values.local.yaml.
     enabled: false
     # cookie-secret oauth2-proxy: 32 случайных байта в base64url (43 символа).
     # Генерируется deploy/tenant/scripts/gen-cookie-secret.sh; `openssl rand
     # -base64 32` не подходит (44 символа с '+/=' не декодируются).
-    # Секрет: live/<name>/values.local.yaml.
+    # Секрет: live/<cluster>/<name>/values.local.yaml.
     cookieSecret: CHANGE_ME_32BYTES
 
   # Демо-сервис за gateway (mendhak/http-https-echo): отдаёт заголовки запроса,
@@ -135,7 +135,7 @@ common:
       tag: "43"
 
   # --- CloudBeaver (веб-SQL-клиент, Community Edition) -----------------------
-  # Opt-in: по умолчанию выключен. Включается в live/<name>/values.local.yaml.
+  # Opt-in: по умолчанию выключен. Включается в live/<cluster>/<name>/values.local.yaml.
   # Публикуется через OIDC-gateway на поддомене demo-хоста
   # cloudbeaver.<name>-demo.<domain> (override common.hosts.cloudbeaverHost).
   # Требует common.ingress.enabled + common.gateway.enabled; без них
@@ -145,7 +145,7 @@ common:
     enabled: false
 
   # --- StarRocks (SQL-движок по Iceberg/данным тенанта) ----------------------
-  # Opt-in: по умолчанию выключен. Включается в live/<name>/values.local.yaml.
+  # Opt-in: по умолчанию выключен. Включается в live/<cluster>/<name>/values.local.yaml.
   # Требует cluster-wide оператор StarRocks в core
   # (common.starrocksOperator.enabled в deploy/core).
   starrocks:
@@ -156,7 +156,7 @@ common:
     #                      CN без постоянного диска (кэш в emptyDir).
     mode: shared-nothing
     # Пароль root для StarRocks (dev-стенд). Пусто -> Secret не создаётся,
-    # root без пароля. Задаётся в live/<name>/values.local.yaml; Secret
+    # root без пароля. Задаётся в live/<cluster>/<name>/values.local.yaml; Secret
     # <name>-starrocks-root-password читают PostSync hook и скрипты
     # deploy/tenant/scripts/.
     rootPassword: ""
@@ -181,7 +181,7 @@ common:
         # Пусто -> <name>-private.
         bucket: ""
         path: starrocks
-        # Реальные значения — live/<name>/values.local.yaml, в git — плейсхолдеры.
+        # Реальные значения — live/<cluster>/<name>/values.local.yaml, в git — плейсхолдеры.
         accessKey: CHANGE_ME
         secretKey: CHANGE_ME
     # LDAP-аутентификация StarRocks против OpenLDAP core + синхронизация
@@ -225,7 +225,7 @@ common:
   imagePullSecret: ""
 
   # --- Секреты JupyterHub (переопределяются в
-  # live/<name>/values.local.yaml) ----
+  # live/<cluster>/<name>/values.local.yaml) ----
   jupyterhub:
     # proxy.secretToken: случайная hex-строка >= 32 символов (обязательна:
     # без неё чарт генерирует новый токен при каждом рендере -> OutOfSync).
@@ -235,7 +235,7 @@ common:
     # Прямой OAuth JupyterHub в Keycloak (GenericOAuthenticator),
     # без forward-auth oauth2-proxy. Использует общий клиент common.oidc.*.
     # По умолчанию false, чтобы helm template с дефолтными values (без домена
-    # и секретов) не падал; включается в live/<name>/values.local.yaml.
+    # и секретов) не падал; включается в live/<cluster>/<name>/values.local.yaml.
     oauth:
       enabled: false
       # Запрашиваемые scopes. groups нужен для allowed_groups и RBAC.
@@ -265,7 +265,7 @@ jupyterHub:
 gateway:
   # Оверлей поверх values/oauth2-proxy.yaml (структура — как у чарта
   # oauth2-proxy). Сюда — clientSecret (common.oidc.*) и cookieSecret
-  # (common.gateway.*) из live/<name>/values.local.yaml.
+  # (common.gateway.*) из live/<cluster>/<name>/values.local.yaml.
   values: {}
 
 starrocks:

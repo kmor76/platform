@@ -2,10 +2,10 @@
 # Оверлей экземпляра tenant2 (тестовый стенд). Коммитится в git вместе с
 # секретами.
 #
-# Папка live/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
 # tenant2 привязан к core1.
 #
-#   helm template deploy/tenant -f live/tenant2/values.local.yaml
+#   helm template deploy/tenant -f live/cluster2/tenant2/values.local.yaml
 #
 # См. live/README.md.
 # -----------------------------------------------------------------------------
