@@ -42,6 +42,10 @@ common:
   # tenant.platform/core=core2 (tenant3, tenant4).
   tenantOnboardingManager:
     additionalLabelSelector: "tenant.platform/core=core2"
+  # Cluster-wide оператор StarRocks на кластер cluster2 (opt-in).
+  # В core1 оставляем false, чтобы не запускать второй оператор.
+  starrocksOperator:
+    enabled: true
 icebergMetastore:
   values:
     catalog:
