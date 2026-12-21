@@ -43,6 +43,7 @@ images/singleuser-pyspark-iceberg/
     ├── iceberg-spark-tenant-rbac.ipynb # те же RBAC-сценарии через Spark SQL (два тенанта, две области)
     ├── iceberg-rest-k8s.ipynb  # то же, но Spark в master=k8s:// (экзекьюторы — поды)
     ├── starrocks-crud.ipynb    # StarRocks (MySQL-протокол): CREATE TABLE, INSERT, SELECT
+    ├── spark-starrocks-iceberg.ipynb # Spark + StarRocks: общие Iceberg-таблицы через REST-каталог
     └── spark-k8s-executor-template.yaml  # pod template экзекьютора для k8s-режима
 ```
 
