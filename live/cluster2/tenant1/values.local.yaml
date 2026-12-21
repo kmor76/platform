@@ -31,6 +31,32 @@ common:
   gateway:
     enabled: true
     cookieSecret: OFTWMbzgyjQtMkYLKVgH9ah8cX0DOxk2H6IJ__Jg5W8
+  cloudbeaver:
+    enabled: true
+  # StarRocks для тенанта: shared-data, данные в S3 SeaweedFS core.
+  starrocks:
+    enabled: true
+    mode: shared-data
+    rootPassword: tenant1
+    sharedData:
+      s3:
+        endpoint: ""          # пусто -> http://core1-seaweedfs-s3.core1.svc.cluster.local:8333
+        region: us-east-1
+        bucket: ""            # пусто -> tenant1-private
+        path: starrocks
+        # Dev-стенд: S3-креды пользователя tenant1user.
+        accessKey: tenant1user
+        secretKey: tenant1user
+    # LDAP-аутентификация StarRocks против OpenLDAP core.
+    ldap:
+      enabled: true
+      baseDn: dc=platform,dc=local
+    # TLS MySQL-протокола FE для JDBC/CloudBeaver (mysql_clear_password требует SSL).
+    ssl:
+      enabled: true
+      keystorePassword: 08d7989441290aaa7f0ed2d32351b64d
+      keyPassword: 08d7989441290aaa7f0ed2d32351b64d
+      keystoreBase64: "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"
   demo:
     enabled: true
     image:

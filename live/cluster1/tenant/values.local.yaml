@@ -28,7 +28,9 @@ common:
     clientSecret: 0d054945ca3ccecea24fe79452645d1cb313550dd0b1c1c2ef3f7c166c11484a
     issuerUrl: ""
     realm: platform
-    allowedGroups: []
+    allowedGroups:
+      - tenant-member
+      - tenant-admin
   gateway:
     enabled: true
     cookieSecret: Q-pJo080BothL2AYZ737X-ajs0GkpQBXdNsWTtZwCJ0
