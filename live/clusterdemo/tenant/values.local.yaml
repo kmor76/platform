@@ -1,0 +1,91 @@
+# -----------------------------------------------------------------------------
+# Оверлей экземпляра tenant (dev-стенд). Коммитится в git вместе с секретами.
+#
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Второй экземпляр — новая папка (например live/cluster2/tenant2/values.local.yaml)
+# с другим common.name и своими секретами/hosts.
+#
+#   helm template deploy/tenant -f live/cluster1/tenant/values.local.yaml
+#   argocd app create tenant-umbrella ... --path deploy/tenant \
+#     --values-literal-file live/cluster1/tenant/values.local.yaml
+#
+# proxySecretToken сгенерирован для этого экземпляра. При пересоздании можно
+# заменить на новую случайную hex-строку (openssl rand -hex 32).
+# -----------------------------------------------------------------------------
+common:
+  name: tenant
+  platformCore: core
+  domain: 89.169.147.167.nip.io
+  hosts: {}
+  ingress:
+    enabled: true
+    className: nginx
+    httpPort: 30080
+  storageClass: ""
+  imagePullSecret: ""
+  oidc:
+    clientId: tenant
+    clientSecret: 0d054945ca3ccecea24fe79452645d1cb313550dd0b1c1c2ef3f7c166c11484a
+    issuerUrl: ""
+    realm: platform
+    allowedGroups:
+      - tenant-member
+      - tenant-admin
+  gateway:
+    enabled: true
+    cookieSecret: Q-pJo080BothL2AYZ737X-ajs0GkpQBXdNsWTtZwCJ0
+  # StarRocks для тенанта (opt-in): shared-data — FE+CN, данные в S3 SeaweedFS.
+  starrocks:
+    enabled: true
+    mode: shared-data
+    rootPassword: tenant
+    # Iceberg REST catalog core (APISIX + OPA + Keycloak).
+    iceberg:
+      enabled: true
+      clientSecret: 04ee30d0db2fe4aaea76abaade42af4e5b934cf4ebbdc5249d53b4917bc37326
+      groups:
+        - tenant-member
+      readOnly:
+        enabled: true
+        clientSecret: a17a6862a9352f0a822361643fc0450df62ff34e9c9d4ec2a431c27066919761
+        groups:
+          - tenant-consumer
+    sharedData:
+      s3:
+        endpoint: ""          # пусто -> http://core-seaweedfs-s3.core.svc.cluster.local:8333
+        region: us-east-1
+        bucket: ""            # пусто -> tenant-private
+        path: starrocks
+    # LDAP-аутентификация StarRocks против core OpenLDAP; пользователи и
+    # гранты синхронизируются по группам tenant-admin/member/consumer.
+    ldap:
+      enabled: true
+      baseDn: dc=platform,dc=local
+    # TLS MySQL-протокола FE для JDBC/LDAP (mysql_clear_password требует SSL).
+    # Keystore сгенерирован keytool (alias starrocks, JKS), пароли dev-стенда.
+    ssl:
+      enabled: true
+      keystorePassword: 90ee91df422e80640daa0070ea4dbe8e
+      keyPassword: 90ee91df422e80640daa0070ea4dbe8e
+      keystoreBase64: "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"
+  demo:
+    enabled: true
+    image:
+      repository: mendhak/http-https-echo
+      tag: "43"
+  # CloudBeaver CE за OIDC-gateway: cloudbeaver.tenant-demo.89.169.137.103.nip.io.
+  cloudbeaver:
+    enabled: true
+  jupyterhub:
+    proxySecretToken: 6177696a5739af550ca3574ede3682e6a60e7e3e20c58fc7e8f4065a8fff36d7
+    oauth:
+      enabled: true
+      scopes: ["openid", "profile", "email", "groups"]
+      usernameClaim: preferred_username
+      loginService: Keycloak
+      adminGroups:
+        - tenant-admin
+
+# Доп. значения чарта jupyterhub (накладываются поверх values/jupyterhub.yaml).
+jupyterHub:
+  values: {}

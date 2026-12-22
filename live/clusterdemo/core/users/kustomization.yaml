@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# PlatformUser-манифесты ЭТОГО инстанса core (core). Application
+# <core>-users синкает live/<cluster>/<common.name>/users в namespace <core>-users;
+# контроллер user-onboarding-manager создаёт LDAP-учётку, членства в группах
+# тенантов, S3 IAM-пользователя и Secret с кредами.
+#
+# Новый пользователь:
+#   cp deploy/users/examples/user.yaml live/cluster1/core/users/<uid>.yaml
+#   # добавьте <uid>.yaml в resources ниже
+#
+# У каждого инстанса своя папка live/<cluster>/<name>/users/ — один и тот же
+# PlatformUser не должен попадать в оверлеи нескольких core.
+resources:
+  - ivanivanov.yaml

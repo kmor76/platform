@@ -1,0 +1,56 @@
+# -----------------------------------------------------------------------------
+# Оверлей экземпляра core (dev-стенд). Коммитится в git вместе с секретами.
+#
+# Папка live/<cluster>/<имя>/ = инстанс: имя папки совпадает с common.name.
+# Второй экземпляр — новая папка (например live/cluster2/core2/values.local.yaml)
+# с другим common.name и своими секретами/hosts.
+#
+#   helm template deploy/core -f live/cluster1/core/values.local.yaml
+#   argocd app create core-umbrella ... --path deploy/core \
+#     --values-literal-file live/cluster1/core/values.local.yaml
+#
+# См. live/README.md.
+# -----------------------------------------------------------------------------
+common:
+  name: core
+  cluster: clusterdemo
+  domain: 89.169.147.167.nip.io
+  hosts: {}
+  ingress:
+    httpPort: 30080
+  imagePullSecret: ""
+  storageClass: ''
+  s3:
+    accessKey: 86w1JqjGpqoVTAVcHSPw
+    secretKey: Nr02MrOypJJBnUAQg3vTsq1L
+    bucket: lakehouse
+    region: us-east-1
+    endpoint: ""
+  openldap:
+    domain: platform.local
+    serviceName: ""
+    adminPassword: l6iG6doonEGc5KBd8toE-qCA
+    configPassword: oidgP6LOzVyYv_HvfiDfk4mz
+    storageSize: 2Gi
+  keycloak:
+    adminUser: admin
+    adminPassword: XL84VIK17o56yQtXf8m_3VdL
+    database: keycloak
+    dbUser: keycloak
+    dbPassword: wyqJq3TYIr7pA-P9SLVnqXqn
+    storageSize: 5Gi
+    ingress:
+      enabled: true
+  # Multi-core: этот менеджер обрабатывает только tenant'ы со
+  # tenant.platform/core=core.
+  tenantOnboardingManager:
+    additionalLabelSelector: "tenant.platform/core=core"
+  # Cluster-wide оператор StarRocks на кластер cluster1 (opt-in).
+  # В кластере cluster2 оператор включён в core2, в core1 оставляем false.
+  starrocksOperator:
+    enabled: true
+icebergMetastore:
+  values:
+    catalog:
+      jdbc:
+        password: FndubLjgMoFbY9BKjL4K
