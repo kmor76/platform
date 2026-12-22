@@ -8,8 +8,9 @@
 # если volume уже есть, повторно CREATE не выполняет.
 #
 # Параметры S3 берутся из Secret <name>-starrocks-s3, который создаёт
-# templates/starrocks-shared-data.yaml из common.starrocks.sharedData.s3.* в
-# live/<cluster>/<name>/values.local.yaml.
+# tenant-onboarding-manager в core (технический IAM-пользователь
+# <name>-starrocks + ключ; параметры endpoint/region/bucket/path — из
+# аннотаций Namespace tenant.platform/starrocks-s3-*).
 #
 # Использование:
 #   deploy/tenant/scripts/init-starrocks-shared-data.sh <tenant> [namespace]

@@ -8,6 +8,8 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
 2. S3-бакеты `<tenant>-private`, `<tenant>-public`;
 3. IAM-группы `<tenant>-admin`, `<tenant>-member`, `<tenant>-consumer` и
    managed policy из шаблонов `deploy/core/files/s3-policies/`;
+   технического IAM-пользователя `<tenant>-starrocks` с access key и Secret
+   `<tenant>-starrocks-s3` для StarRocks shared-data (если тенант запросил);
 4. Iceberg namespaces `<tenant>-private` и `<tenant>-public` с `location`
    на соответствующие S3-бакеты;
 5. OIDC-клиент тенанта в Keycloak (если тенант его запросил);
@@ -21,6 +23,21 @@ namespace с лейблом `tenant.platform/tenant=true` и идемпотен�
    каталогу (если тенант их запросил): `<tenant>-starrocks` (member-каталог) и
    `<tenant>-starrocks-consumer` (read-only каталог `lakehouse_public`):
    client credentials, `aud=iceberg`, hardcoded claim `groups`.
+
+### Технический S3-пользователь StarRocks shared-data
+
+Контракт с tenant-чартом (аннотации Namespace):
+
+- `tenant.platform/starrocks-s3-enabled` — `"true"`/`"false"`;
+- `tenant.platform/starrocks-s3-secret-name` — имя Secret в namespace тенанта;
+- `tenant.platform/starrocks-s3-endpoint`, `-region`, `-bucket`, `-path` —
+  параметры S3.
+
+Менеджер создаёт/обновляет IAM-пользователя `<tenant>-starrocks`, добавляет
+его в IAM-группу `<tenant>-member`, обеспечивает один активный access key и
+пишет Secret с ключами `endpoint`, `region`, `bucket`, `path`, `access-key`,
+`secret-key`. Шаг сверяется и у уже `ready` тенантов; статус —
+`tenant.platform/onboarding-starrocks-s3: ready|failed|disabled`.
 
 ### StarRocks LDAP-синхронизация
 
@@ -96,9 +113,10 @@ OIDC-клиент сверяется даже у уже готового tenant'
   `cn=dummy,<base_dn>`. `user-onboarding-manager` удаляет заглушку, когда в
   группе появляется реальный пользователь.
 - **IAM-группы не связаны с LDAP автоматически.** SeaweedFS IAM groups — это
-  группы IAM-пользователей. Менеджер не создаёт IAM users/access keys.
-  Пользователей и их членство создаёт `user-onboarding-manager` (см.
-  `images/user-onboarding-manager/`).
+  группы IAM-пользователей. Пользователей и их членство создаёт
+  `user-onboarding-manager` (см. `images/user-onboarding-manager/`).
+  `tenant-onboarding-manager` дополнительно создаёт только технического
+  IAM-пользователя `<tenant>-starrocks` для shared-data StarRocks.
 - **Bucket policy не создаются.** Policy привязана к IAM-группе, а бакеты
   перечислены в `Resource`.
 - **У `<tenant>-admin` теперь есть S3-доступ**: IAM-группа и policy
@@ -142,9 +160,9 @@ OIDC-клиент сверяется даже у уже готового tenant'
 
 ```bash
 cd images/tenant-onboarding-manager
-docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.4.2 .
+docker build -t ghcr.io/kmor76/tenant-onboarding-manager:0.4.3 .
 docker login ghcr.io -u <github-логин>          # PAT со scope write:packages
-docker push ghcr.io/kmor76/tenant-onboarding-manager:0.4.2
+docker push ghcr.io/kmor76/tenant-onboarding-manager:0.4.3
 ```
 
 Тег указывается в `deploy/core/values.yaml` →

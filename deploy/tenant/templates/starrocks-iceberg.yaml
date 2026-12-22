@@ -2,6 +2,7 @@
 {{- $iceberg := ((.Values.common.starrocks | default dict).iceberg | default dict) }}
 {{- $s3 := $iceberg.s3 | default dict }}
 {{- $shared := ((.Values.common.starrocks | default dict).sharedData | default dict).s3 | default dict }}
+{{- $useSharedS3 := eq (include "tenant.starrocksIcebergUsesTechnicalS3" .) "true" }}
 {{- $clientSecret := required "common.starrocks.iceberg.clientSecret is required when starrocks.iceberg.enabled=true" $iceberg.clientSecret }}
 {{- if eq $clientSecret "CHANGE_ME" }}
 {{- fail "common.starrocks.iceberg.clientSecret must be set in live/<cluster>/<name>/values.local.yaml (openssl rand -hex 32)" }}
@@ -10,13 +11,19 @@
 {{- if not $tokenUri }}
 {{- fail "common.platformCore and common.domain (or common.oidc.issuerUrl) are required when starrocks.iceberg.enabled=true" }}
 {{- end }}
-{{- $endpoint := required "common.starrocks.iceberg.s3.endpoint (or sharedData.s3.endpoint / platformCore) is required" ($s3.endpoint | default (include "tenant.starrocksS3Endpoint" .)) }}
-{{- $region := $s3.region | default $shared.region | default "us-east-1" }}
-{{- $accessKey := required "common.starrocks.iceberg.s3.accessKey (or sharedData.s3.accessKey) is required" ($s3.accessKey | default $shared.accessKey) }}
-{{- $secretKey := required "common.starrocks.iceberg.s3.secretKey (or sharedData.s3.secretKey) is required" ($s3.secretKey | default $shared.secretKey) }}
+{{- $endpoint := "" }}
+{{- $region := "" }}
+{{- $accessKey := "" }}
+{{- $secretKey := "" }}
 {{- $ssl := "false" }}
+{{- if not $useSharedS3 }}
+{{- $endpoint = required "common.starrocks.iceberg.s3.endpoint (or sharedData.s3.endpoint / platformCore) is required" ($s3.endpoint | default (include "tenant.starrocksS3Endpoint" .)) }}
+{{- $region = $s3.region | default $shared.region | default "us-east-1" }}
+{{- $accessKey = required "common.starrocks.iceberg.s3.accessKey is required when mode=shared-nothing or explicit iceberg.s3 задан" $s3.accessKey }}
+{{- $secretKey = required "common.starrocks.iceberg.s3.secretKey is required when mode=shared-nothing or explicit iceberg.s3 задан" $s3.secretKey }}
 {{- if hasPrefix "https://" $endpoint }}
 {{- $ssl = "true" }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: Secret
@@ -31,9 +38,11 @@ type: Opaque
 stringData:
   client-id: {{ include "tenant.starrocksIcebergClientId" . | quote }}
   client-secret: {{ $clientSecret | quote }}
+{{- if not $useSharedS3 }}
   s3-endpoint: {{ $endpoint | quote }}
   s3-region: {{ $region | quote }}
   s3-access-key: {{ $accessKey | quote }}
   s3-secret-key: {{ $secretKey | quote }}
   s3-enable-ssl: {{ $ssl | quote }}
+{{- end }}
 {{- end }}

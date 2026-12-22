@@ -191,3 +191,47 @@ def test_ensure_iam_skips_matching_policy(mock_boto_client):
     client.ensure_iam("acme")
 
     iam.create_policy_version.assert_not_called()
+
+
+@patch("app.s3_client.boto3.client")
+def test_ensure_technical_user_creates_user_group_and_key(mock_boto_client):
+    client, _, iam = _client(mock_boto_client)
+    iam.get_user.side_effect = _not_found("NoSuchEntity")
+    iam.get_group.return_value = {}
+    iam.list_groups_for_user.return_value = {"Groups": []}
+    iam.list_access_keys.return_value = {"AccessKeyMetadata": []}
+    iam.create_access_key.return_value = {
+        "AccessKey": {"AccessKeyId": "AK_NEW", "SecretAccessKey": "SK_NEW"}
+    }
+
+    key, secret = client.ensure_technical_user("acme")
+
+    assert (key, secret) == ("AK_NEW", "SK_NEW")
+    iam.create_user.assert_called_once_with(UserName="acme-starrocks")
+    iam.add_user_to_group.assert_called_once_with(
+        GroupName="acme-member", UserName="acme-starrocks"
+    )
+    iam.create_access_key.assert_called_once_with(UserName="acme-starrocks")
+
+
+@patch("app.s3_client.boto3.client")
+def test_ensure_technical_user_reuses_active_key(mock_boto_client):
+    client, _, iam = _client(mock_boto_client)
+    iam.get_user.return_value = {}
+    iam.get_group.return_value = {}
+    iam.list_groups_for_user.return_value = {
+        "Groups": [{"GroupName": "acme-member"}]
+    }
+    iam.list_access_keys.return_value = {
+        "AccessKeyMetadata": [{"AccessKeyId": "AK_OLD", "Status": "Active"}]
+    }
+
+    key, secret = client.ensure_technical_user(
+        "acme",
+        existing_access_key_id="AK_OLD",
+        existing_secret_access_key="SK_OLD",
+    )
+
+    assert (key, secret) == ("AK_OLD", "SK_OLD")
+    iam.create_access_key.assert_not_called()
+    iam.add_user_to_group.assert_not_called()

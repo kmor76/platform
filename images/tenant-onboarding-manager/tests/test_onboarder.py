@@ -18,6 +18,7 @@ class FakeK8s:
         self.secrets = secrets or {}
         self.configmaps = configmaps or {}
         self.configmap_writes = []
+        self.secret_writes = []
 
     def patch_annotations(self, namespace, annotations):
         self.patches.append((namespace, annotations))
@@ -27,6 +28,14 @@ class FakeK8s:
             return self.secrets[(namespace, name)][key]
         except KeyError as exc:
             raise RuntimeError(f"secret {namespace}/{name} has no key {key}") from exc
+
+    def get_secret_data(self, namespace, name):
+        data = self.secrets.get((namespace, name))
+        return dict(data) if data is not None else None
+
+    def upsert_secret(self, namespace, name, data, labels=None):
+        self.secrets[(namespace, name)] = dict(data)
+        self.secret_writes.append((namespace, name, dict(data), labels or {}))
 
     def get_configmap_data(self, namespace, name):
         data = self.configmaps.get((namespace, name))
@@ -50,10 +59,12 @@ class FakeLdap:
 
 
 class FakeS3:
-    def __init__(self, fail_iam=False):
+    def __init__(self, fail_iam=False, fail_technical=False):
         self.buckets = []
         self.iam = []
+        self.technical_calls = []
         self.fail_iam = fail_iam
+        self.fail_technical = fail_technical
 
     def ensure_buckets(self, tenant):
         self.buckets.append(tenant)
@@ -62,6 +73,25 @@ class FakeS3:
         if self.fail_iam:
             raise RuntimeError("boom")
         self.iam.append(tenant)
+
+    def ensure_technical_user(
+        self,
+        tenant,
+        existing_access_key_id="",
+        existing_secret_access_key="",
+    ):
+        if self.fail_technical:
+            raise RuntimeError("iam technical boom")
+        self.technical_calls.append(
+            {
+                "tenant": tenant,
+                "existing_access_key_id": existing_access_key_id,
+                "existing_secret_access_key": existing_secret_access_key,
+            }
+        )
+        if existing_access_key_id and existing_secret_access_key:
+            return existing_access_key_id, existing_secret_access_key
+        return "AK_TECH", "SK_TECH"
 
 
 class FakeIceberg:
@@ -630,3 +660,113 @@ def test_starrocks_iceberg_readonly_missing_secret_fails_step():
     assert len(keycloak.service_calls) == 1
     failed = k8s.patches[-1][1]
     assert failed[status.STEP_ANNOTATIONS["starrocks-iceberg"]] == "failed"
+
+def _starrocks_s3_annotations():
+    return {
+        "tenant.platform/starrocks-s3-enabled": "true",
+        "tenant.platform/starrocks-s3-secret-name": "acme-starrocks-s3",
+        "tenant.platform/starrocks-s3-endpoint": "http://s3:8333",
+        "tenant.platform/starrocks-s3-region": "us-east-1",
+        "tenant.platform/starrocks-s3-bucket": "acme-private",
+        "tenant.platform/starrocks-s3-path": "starrocks",
+    }
+
+
+def test_starrocks_s3_secret_is_created_from_namespace_annotations():
+    k8s = FakeK8s()
+    s3 = FakeS3()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=s3,
+        iceberg=FakeIceberg(),
+    )
+
+    result = onboarder.process(
+        _namespace(annotations=_starrocks_s3_annotations())
+    )
+
+    assert result.outcome == "ready"
+    assert s3.technical_calls == [
+        {
+            "tenant": "acme",
+            "existing_access_key_id": "",
+            "existing_secret_access_key": "",
+        }
+    ]
+    assert k8s.secret_writes == [
+        (
+            "acme",
+            "acme-starrocks-s3",
+            {
+                "endpoint": "http://s3:8333",
+                "region": "us-east-1",
+                "bucket": "acme-private",
+                "path": "starrocks",
+                "access-key": "AK_TECH",
+                "secret-key": "SK_TECH",
+            },
+            {
+                "app.kubernetes.io/managed-by": "tenant-onboarding-manager",
+                "app.kubernetes.io/part-of": "tenant-umbrella",
+                "tenant.platform/instance": "acme",
+                "tenant.platform/component": "starrocks-s3",
+            },
+        )
+    ]
+    assert any(
+        patch.get("tenant.platform/onboarding-starrocks-s3") == "ready"
+        for _, patch in k8s.patches
+    )
+
+
+def test_starrocks_s3_reuses_existing_secret_without_rewrite():
+    existing = {
+        "endpoint": "http://s3:8333",
+        "region": "us-east-1",
+        "bucket": "acme-private",
+        "path": "starrocks",
+        "access-key": "AK_OLD",
+        "secret-key": "SK_OLD",
+    }
+    k8s = FakeK8s(secrets={("acme", "acme-starrocks-s3"): existing})
+    s3 = FakeS3()
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=s3,
+        iceberg=FakeIceberg(),
+    )
+
+    result = onboarder.process(
+        _namespace(annotations=_starrocks_s3_annotations())
+    )
+
+    assert result.outcome == "ready"
+    assert s3.technical_calls[0]["existing_access_key_id"] == "AK_OLD"
+    assert s3.technical_calls[0]["existing_secret_access_key"] == "SK_OLD"
+    assert k8s.secret_writes == []
+
+
+def test_starrocks_s3_failure_marks_step():
+    k8s = FakeK8s()
+    s3 = FakeS3(fail_technical=True)
+    onboarder = Onboarder(
+        _config(),
+        k8s=k8s,
+        ldap=FakeLdap(),
+        s3=s3,
+        iceberg=FakeIceberg(),
+    )
+
+    result = onboarder.process(
+        _namespace(annotations=_starrocks_s3_annotations())
+    )
+
+    assert result.outcome == "failed"
+    assert "starrocks-s3:" in result.message
+    failed = k8s.patches[-1][1]
+    assert failed[status.STATUS] == "failed"
+    assert failed[status.STEP_ANNOTATIONS["starrocks-s3"]] == "failed"

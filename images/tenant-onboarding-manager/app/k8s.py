@@ -60,6 +60,53 @@ class K8sClient:
                 f"secret {namespace}/{name} key {key!r} is not valid base64/utf-8"
             ) from exc
 
+    def get_secret_data(
+        self, namespace: str, name: str
+    ) -> dict[str, str] | None:
+        """Возвращает все ключи Secret или None, если Secret не существует."""
+        try:
+            secret = self._api.read_namespaced_secret(name, namespace)
+        except ApiException as exc:
+            if exc.status == 404:
+                return None
+            raise
+        result: dict[str, str] = {}
+        for key, value in (secret.data or {}).items():
+            try:
+                result[str(key)] = base64.b64decode(value).decode("utf-8")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise RuntimeError(
+                    f"secret {namespace}/{name} key {key!r} is not valid base64/utf-8"
+                ) from exc
+        return result
+
+    def upsert_secret(
+        self,
+        namespace: str,
+        name: str,
+        data: dict[str, str],
+        labels: dict[str, str] | None = None,
+    ) -> None:
+        metadata = client.V1ObjectMeta(
+            name=name, namespace=namespace, labels=labels or {}
+        )
+        secret = client.V1Secret(
+            metadata=metadata,
+            type="Opaque",
+            string_data=data,
+        )
+        try:
+            existing = self._api.read_namespaced_secret(name, namespace)
+        except ApiException as exc:
+            if exc.status != 404:
+                raise
+            self._api.create_namespaced_secret(namespace, secret)
+            log.info("secret created: %s/%s", namespace, name)
+            return
+        secret.metadata.resource_version = existing.metadata.resource_version
+        self._api.replace_namespaced_secret(name, namespace, secret)
+        log.info("secret updated: %s/%s", namespace, name)
+
     def get_configmap_data(self, namespace: str, name: str) -> dict[str, str] | None:
         try:
             configmap = self._api.read_namespaced_config_map(name, namespace)

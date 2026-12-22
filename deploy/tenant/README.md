@@ -45,7 +45,9 @@ default `values.yaml` этих чартов. В общем `values.yaml` ост�
   `common.cloudbeaver.enabled: true`) — CloudBeaver CE, namespace тенанта;
   публикуется через oauth2-proxy на `cloudbeaver.<name>-demo.<domain>`;
 - `Secret <name>-starrocks-s3` (при `common.starrocks.mode: shared-data`) —
-  параметры S3 SeaweedFS для `scripts/init-starrocks-shared-data.sh`;
+  создаёт `tenant-onboarding-manager` в core: технический IAM-пользователь
+  `<name>-starrocks` + access key и параметры S3 для
+  `scripts/init-starrocks-shared-data.sh`;
 - `ServiceAccount <name>-spark`, `Role`/`RoleBinding` `<name>-spark-driver` —
   RBAC для Spark-on-K8s (`templates/spark-rbac.yaml`);
 - демо-сервис `<name>-gateway-demo` (Deployment/Service/Ingress, sync-wave 3,
@@ -82,7 +84,6 @@ deploy/tenant/
     oauth2-proxy-app.yaml        # Application OIDC-gateway тенанта
     starrocks-app.yaml           # Application StarRocks-кластера тенанта
     cloudbeaver-app.yaml         # Application CloudBeaver CE тенанта
-    starrocks-shared-data.yaml   # Secret S3 для StarRocks shared-data
     starrocks-root-password.yaml # Secret root-пароля StarRocks
     starrocks-ssl.yaml         # Secret JKS-keystore для TLS MySQL-протокола FE
     starrocks-hook-scripts.yaml  # ConfigMap скриптов PostSync hook'ов и CronJob'а
@@ -124,7 +125,7 @@ deploy/tenant/
 | `common.cloudbeaver.enabled` | включить Application `<name>-cloudbeaver` (opt-in) |
 | `common.starrocks.enabled` | включить Application `<name>-starrocks` (opt-in) |
 | `common.starrocks.mode` | `shared-nothing` (FE+BE) или `shared-data` (FE+CN + S3) |
-| `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path/ключи S3 для shared-data |
+| `common.starrocks.sharedData.s3.*` | endpoint/region/bucket/path S3 для shared-data (креды создаёт tenant-onboarding-manager) |
 | `common.starrocks.iceberg.enabled` | создать сервисного клиента Keycloak и external catalog Iceberg REST в StarRocks |
 | `common.starrocks.iceberg.clientSecret` | секрет сервисного клиента Keycloak (`<name>-starrocks`) |
 | `common.starrocks.iceberg.groups` | группы claim `groups` сервисного клиента (по умолчанию `[<name>-member]`) |
@@ -307,11 +308,15 @@ common:
         region: us-east-1
         bucket: ""            # пусто -> <name>-private
         path: starrocks
-        accessKey: <access-key>
-        secretKey: <secret-key>
 ```
 
-При `mode: shared-data` tenant-чарт создаёт Secret `<name>-starrocks-s3`.
+S3 access/secret key в values не задаются: при `mode: shared-data`
+`tenant-onboarding-manager` в core создаёт технического IAM-пользователя
+`<name>-starrocks` (IAM-группа `<name>-member`) и Secret
+`<name>-starrocks-s3` с ключами и параметрами S3. Hook
+`<name>-starrocks-init-shared-data` ждёт появления Secret и ретраит
+`CREATE STORAGE VOLUME` на случай задержки IAM.
+
 Инициализация storage volume, установка root-пароля и LDAP-синхронизация
 автоматизированы ArgoCD PostSync hook Job'ами в umbrella-чарте:
 
@@ -501,7 +506,7 @@ common:
         clientSecret: <openssl rand -hex 32>
         groups:
           - <name>-consumer     # только чтение <name>-public
-      # s3.* пусто -> берутся из sharedData.s3 (mode=shared-data)
+      # s3.* пусто (mode=shared-data) -> технический S3-пользователь StarRocks
 ```
 
 Что создаётся:

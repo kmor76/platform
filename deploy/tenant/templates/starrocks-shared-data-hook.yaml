@@ -9,14 +9,16 @@ metadata:
     app.kubernetes.io/part-of: tenant-umbrella
     tenant.platform/instance: {{ include "tenant.name" . }}
   annotations:
-    # PostSync hook: выполняется после синка umbrella; ждёт готовности FE,
-    # идемпотентно создаёт storage volume и делает его DEFAULT.
+    # PostSync hook: выполняется после синка umbrella; ждёт готовности FE и
+    # появления Secret с техническими S3-кредами (его создаёт
+    # tenant-onboarding-manager), затем идемпотентно создаёт storage volume и
+    # делает его DEFAULT. Скрипт ретраит CREATE на случай гонки/задержки IAM.
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     argocd.argoproj.io/sync-wave: "6"
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 900
+  activeDeadlineSeconds: 1800
   template:
     metadata:
       labels:

@@ -72,6 +72,18 @@ STARROCKS_ICEBERG_READONLY_GROUPS = (
     "tenant.platform/starrocks-iceberg-readonly-groups"
 )
 
+# Контракт с tenant-чартом для технического S3-пользователя StarRocks
+# shared-data (создаётся менеджером, не зависит от PlatformUser):
+#   tenant.platform/starrocks-s3-enabled      — "true"/"false";
+#   tenant.platform/starrocks-s3-secret-name  — имя Secret в namespace тенанта;
+#   tenant.platform/starrocks-s3-endpoint/region/bucket/path — параметры S3.
+STARROCKS_S3_ENABLED = "tenant.platform/starrocks-s3-enabled"
+STARROCKS_S3_SECRET_NAME = "tenant.platform/starrocks-s3-secret-name"
+STARROCKS_S3_ENDPOINT = "tenant.platform/starrocks-s3-endpoint"
+STARROCKS_S3_REGION = "tenant.platform/starrocks-s3-region"
+STARROCKS_S3_BUCKET = "tenant.platform/starrocks-s3-bucket"
+STARROCKS_S3_PATH = "tenant.platform/starrocks-s3-path"
+
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
@@ -170,6 +182,10 @@ class Onboarder:
             for step, action in (
                 ("oidc", lambda: self._ensure_oidc(name, annotations)),
                 (
+                    "starrocks-s3",
+                    lambda: self._ensure_starrocks_s3(name, annotations),
+                ),
+                (
                     "starrocks-ldap",
                     lambda: self._ensure_starrocks_ldap(name, annotations),
                 ),
@@ -232,6 +248,10 @@ class Onboarder:
             ("ldap", lambda: self._ldap.ensure_groups(name)),
             ("s3", lambda: self._s3.ensure_buckets(name)),
             ("iam", lambda: self._s3.ensure_iam(name)),
+            (
+                "starrocks-s3",
+                lambda: self._ensure_starrocks_s3(name, annotations),
+            ),
             ("iceberg", lambda: self._iceberg.ensure_tenant_namespaces(name)),
             ("oidc", lambda: self._ensure_oidc(name, annotations)),
             (
@@ -303,6 +323,88 @@ class Onboarder:
             web_origins=web_origins,
         )
         log.info("tenant=%s step=oidc ready (client=%s)", name, client_id)
+        return "ready"
+
+    def _ensure_starrocks_s3(
+        self, name: str, annotations: dict[str, str]
+    ) -> str:
+        enabled = (
+            str(annotations.get(STARROCKS_S3_ENABLED, "")).strip().lower()
+            in TRUE_VALUES
+        )
+        if not enabled:
+            log.info("tenant=%s step=starrocks-s3 disabled", name)
+            return "disabled"
+
+        secret_name = (
+            annotations.get(STARROCKS_S3_SECRET_NAME)
+            or f"{name}-starrocks-s3"
+        ).strip()
+        endpoint = (
+            annotations.get(STARROCKS_S3_ENDPOINT)
+            or self._config.s3_endpoint
+        ).strip()
+        region = (
+            annotations.get(STARROCKS_S3_REGION)
+            or self._config.s3_region
+            or "us-east-1"
+        ).strip()
+        bucket = (
+            annotations.get(STARROCKS_S3_BUCKET) or f"{name}-private"
+        ).strip()
+        path = (
+            annotations.get(STARROCKS_S3_PATH) or "starrocks"
+        ).strip().strip("/")
+        if not endpoint or not bucket:
+            raise RuntimeError(
+                "starrocks-s3: endpoint and bucket must be non-empty"
+            )
+
+        existing = self._k8s.get_secret_data(name, secret_name) or {}
+        access_key, secret_key = self._s3.ensure_technical_user(
+            name,
+            existing_access_key_id=(existing.get("access-key") or "").strip(),
+            existing_secret_access_key=(existing.get("secret-key") or "").strip(),
+        )
+        desired = {
+            "endpoint": endpoint,
+            "region": region,
+            "bucket": bucket,
+            "path": path,
+            "access-key": access_key,
+            "secret-key": secret_key,
+        }
+        if existing == desired:
+            log.info(
+                "tenant=%s step=starrocks-s3 up to date (secret=%s)",
+                name,
+                secret_name,
+            )
+            return "ready"
+        if self._config.dry_run:
+            log.info(
+                "tenant=%s dry-run: would write secret %s/%s",
+                name,
+                name,
+                secret_name,
+            )
+            return "ready"
+        self._k8s.upsert_secret(
+            name,
+            secret_name,
+            desired,
+            labels={
+                "app.kubernetes.io/managed-by": "tenant-onboarding-manager",
+                "app.kubernetes.io/part-of": "tenant-umbrella",
+                "tenant.platform/instance": name,
+                "tenant.platform/component": "starrocks-s3",
+            },
+        )
+        log.info(
+            "tenant=%s step=starrocks-s3 ready (secret=%s)",
+            name,
+            secret_name,
+        )
         return "ready"
 
     def _ensure_starrocks_ldap(

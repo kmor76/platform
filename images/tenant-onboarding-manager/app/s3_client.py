@@ -25,6 +25,15 @@ def _http_status(exc: ClientError) -> int | None:
     return exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
 
 
+def _is_not_found(exc: ClientError) -> bool:
+    return _error_code(exc) in {
+        "404",
+        "NoSuchEntity",
+        "NoSuchEntityException",
+        "NotFound",
+    } or _http_status(exc) == 404
+
+
 def _parse_policy_document(raw: Any) -> dict:
     if isinstance(raw, dict):
         return raw
@@ -104,6 +113,131 @@ class S3Client:
                 log.info("S3 bucket already exists (race): %s", bucket)
                 return
             raise
+
+    # --- IAM technical users (StarRocks shared-data) ------------------------
+    def ensure_technical_user(
+        self,
+        tenant: str,
+        existing_access_key_id: str = "",
+        existing_secret_access_key: str = "",
+    ) -> tuple[str, str]:
+        """Создаёт/обновляет технического IAM-пользователя StarRocks.
+
+        Пользователь `<tenant>-starrocks` добавляется в IAM-группу
+        `<tenant>-member` (RW в private/public) и получает один активный
+        access key. Секрет переиспользуется из существующего Secret, чтобы
+        повторный reconcile не менял креды без необходимости.
+        """
+        uid = f"{tenant}-starrocks"
+        self.ensure_user(uid)
+        self.ensure_user_in_group(uid, f"{tenant}-member")
+        return self.ensure_access_key(
+            uid,
+            existing_access_key_id=existing_access_key_id,
+            existing_secret_access_key=existing_secret_access_key,
+        )
+
+    def ensure_user(self, uid: str) -> None:
+        if self.dry_run:
+            log.info("dry-run: would ensure IAM user %s", uid)
+            return
+        try:
+            self._iam.get_user(UserName=uid)
+            log.info("IAM user already exists: %s", uid)
+            return
+        except ClientError as exc:
+            if not _is_not_found(exc):
+                raise
+        try:
+            self._iam.create_user(UserName=uid)
+            log.info("IAM user created: %s", uid)
+        except ClientError as exc:
+            if _error_code(exc) in {
+                "EntityAlreadyExists",
+                "EntityAlreadyExistsException",
+            }:
+                log.info("IAM user already exists (race): %s", uid)
+                return
+            raise
+
+    def ensure_user_in_group(self, uid: str, group: str) -> None:
+        if self.dry_run:
+            log.info("dry-run: would add IAM user %s to group %s", uid, group)
+            return
+        try:
+            self._iam.get_group(GroupName=group)
+        except ClientError as exc:
+            if _is_not_found(exc):
+                raise RuntimeError(
+                    f"IAM group {group!r} does not exist; tenant onboarding is not ready"
+                ) from exc
+            raise
+        current = self._list_groups_for_user(uid)
+        if group in current:
+            log.info("IAM user already in group: %s -> %s", uid, group)
+            return
+        self._iam.add_user_to_group(GroupName=group, UserName=uid)
+        log.info("IAM user added to group: %s -> %s", uid, group)
+
+    def ensure_access_key(
+        self,
+        uid: str,
+        existing_access_key_id: str = "",
+        existing_secret_access_key: str = "",
+    ) -> tuple[str, str]:
+        if self.dry_run:
+            log.info("dry-run: would ensure IAM access key for %s", uid)
+            return existing_access_key_id, existing_secret_access_key
+        keys = self._list_access_keys(uid)
+        active = {
+            key["AccessKeyId"]
+            for key in keys
+            if key.get("Status", "Active") == "Active"
+        }
+        if (
+            existing_access_key_id
+            and existing_access_key_id in active
+            and existing_secret_access_key
+        ):
+            log.info("IAM access key already exists: %s", existing_access_key_id)
+            return existing_access_key_id, existing_secret_access_key
+        if existing_access_key_id and existing_access_key_id in active:
+            self._deactivate_key(uid, existing_access_key_id)
+        created = self._iam.create_access_key(UserName=uid)["AccessKey"]
+        access_key_id = created["AccessKeyId"]
+        secret_access_key = created["SecretAccessKey"]
+        log.info("IAM access key created: %s", access_key_id)
+        for key_id in active - {access_key_id}:
+            self._deactivate_key(uid, key_id)
+        return access_key_id, secret_access_key
+
+    def _list_groups_for_user(self, uid: str) -> list[str]:
+        try:
+            response = self._iam.list_groups_for_user(UserName=uid)
+        except ClientError as exc:
+            if _is_not_found(exc):
+                return []
+            raise
+        return [
+            group["GroupName"]
+            for group in response.get("Groups", [])
+            if group.get("GroupName")
+        ]
+
+    def _list_access_keys(self, uid: str) -> list[dict[str, Any]]:
+        try:
+            response = self._iam.list_access_keys(UserName=uid)
+        except ClientError as exc:
+            if _is_not_found(exc):
+                return []
+            raise
+        return list(response.get("AccessKeyMetadata", []))
+
+    def _deactivate_key(self, uid: str, access_key_id: str) -> None:
+        self._iam.update_access_key(
+            UserName=uid, AccessKeyId=access_key_id, Status="Inactive"
+        )
+        log.info("IAM access key deactivated: %s", access_key_id)
 
     # --- IAM groups and policies -------------------------------------------
     def ensure_iam(self, tenant: str) -> None:
