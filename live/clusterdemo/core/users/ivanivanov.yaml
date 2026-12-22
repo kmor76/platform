@@ -10,7 +10,7 @@
 apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
-  name: IvanIvanov
+  name: ivanivanov
 spec:
   uid: ivanivanov
   displayName: Ivan Ivanov
