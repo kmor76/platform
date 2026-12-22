@@ -13,4 +13,5 @@ kind: Kustomization
 # У каждого инстанса своя папка live/<cluster>/<name>/users/ — один и тот же
 # PlatformUser не должен попадать в оверлеи нескольких core.
 resources:
-  - kmorkmor.yaml
+  - ivanivanov.yaml
+  - vasyavasin.yaml

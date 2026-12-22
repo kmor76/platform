@@ -1,4 +1,5 @@
-# PlatformUser инстанса core. Новый файл — live/cluster1/core/users/<uid>.yaml и путь
+# PlatformUser инстанса core. Роль consumer: read-only в tenant-public.
+# Новый файл — live/cluster1/core/users/<uid>.yaml и путь
 # в live/cluster1/core/users/kustomization.yaml (шаблон — deploy/users/examples/user.yaml).
 #
 # Секреты в git не хранятся: контроллер генерирует LDAP-пароль и S3 access key
@@ -10,25 +11,19 @@
 apiVersion: platform.openlh.dev/v1alpha1
 kind: PlatformUser
 metadata:
-  name: kmorkmor
+  name: vasyavasin
 spec:
-  uid: kmorkmor
-  displayName: Kmor Kmorov
-  email: kmorkmor@example.com
-  # Для multi-core стенда: имя core-экземпляра, который должен обработать
-  # пользователя (в core values: common.userOnboardingManager.platformCore).
-  # platformCore: core
+  uid: vasyavasin
+  displayName: Vasya Vasin
+  email: vasyavasin@example.com
   memberships:
-    # Один тенант — одна роль. Можно перечислить несколько тенантов.
     - tenant: tenant
-      role: member
-    # - tenant: tenant2
-    #   role: consumer
+      role: consumer
   credentials:
     mode: generated
     # Фиксированный LDAP-пароль. Только для тестовых сценариев: plaintext
     # в git. Если не задан, пароль генерируется контроллером.
-    password: "kmorkmor"
+    password: "vasyavasin"
     # Тестовый стенд: S3 AccessKeyId = uid, SecretAccessKey = LDAP-пароль.
     s3ReuseLdapCredentials: true
   # Disable — при удалении снять доступы и заблокировать вход, данные сохранить.
