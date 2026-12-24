@@ -2,7 +2,8 @@
 
 Пошаговое развёртывание платформы в существующем Kubernetes-кластере через
 **ArgoCD** (CLI запускается в Docker) с помощью umbrella-чартов `deploy/core`
-и `deploy/tenant`.
+и `deploy/tenant`. Развертывание k3s+ArgoCD реализовано в соседнем проекте: 
+https://github.com/kmor76/k8s-setup
 
 В результате будут созданы:
 
