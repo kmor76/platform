@@ -14,7 +14,7 @@
 common:
   name: core
   cluster: cluster1
-  domain: 89.169.137.103.nip.io
+  domain: 84.201.130.164.nip.io
   hosts: {}
   ingress:
     httpPort: 30080
